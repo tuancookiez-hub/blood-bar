@@ -128,6 +128,7 @@ priv fn on_its_menu(b: Bar) -> bool needs { Os, Shell, TrayOs, std.Unsafe } {
 
 priv fn draw_tray(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
     let k = std.f64.clamp((b.goo.open.x - 0.7) / 0.3, 0.0, 1.0)
+    if b.s.flip && b.sheet.rows.len() > 0 { b.s.lean(lift(b, panel_now(b).y)) }
     if b.sheet.which is .Tray && k > 0.0 {
         let hidden = tray_hidden(b)
         for n in 0..hidden.len() {
@@ -138,7 +139,9 @@ priv fn draw_tray(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
         }
     }
     if b.tray_moves && icon_of(b, b.tray_drag) is .Some(i) {
+        b.s.lean(lift(b, b.goo.y))
         if over_clock(b) { b.s.block(pin_x(b, 0) - TRAY_WIDE / 2.0 + TRAY_WIDE * drop_place(b).to_f64() - 1.0, b.goo.y - 11.0, 2.0, 22.0, 1.0, red) }
+        b.s.lean(b.raw - b.py)
         b.s.icon(b.tray[i].slot, b.px - 12.0, b.py - 12.0, 24.0, 0.95)
         return
     }
@@ -147,8 +150,10 @@ priv fn draw_tray(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
         let text = if b.tray[i].tip == "" { "No name" } else { b.tray[i].tip.clone() }
         let wide = std.f64.min(b.s.width(12.5, 400i32, text) + 22.0, 420.0)
         let (x, y) = (b.px, b.goo.y - HALF - 34.0)
+        let down = lift(b, y + 13.0)
         let hidden = tray_hidden(b)
-        for n in 0..hidden.len() { if hidden[n] == i { let (cx, cy) = cell_place(b, n); x = cx + CELL_SIDE / 2.0; y = cy - 28.0 } }
+        for n in 0..hidden.len() { if hidden[n] == i { let (cx, cy) = cell_place(b, n); x = cx + CELL_SIDE / 2.0; y = cy - 28.0; down = lift(b, panel_now(b).y) } }
+        b.s.lean(down)
         let left = std.f64.clamp(x - wide / 2.0, 6.0, std.f64.max(b.s.wide() - wide - 6.0, 6.0))
         b.s.block(left - 1.0, y - 1.0, wide + 2.0, 28.0, 7.0, 0x60ff5a5cu32)
         b.s.block(left, y, wide, 26.0, 6.0, 0xff1a0305u32)

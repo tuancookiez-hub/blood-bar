@@ -185,6 +185,8 @@ pub struct Screen {
     writer: u64 = 0, styles: Vec<Style>, icons: Vec<u64>
     side: str = ""
     // Light: every colour is turned to its counterpart. And the colour of the album cover.
+    // At the top of the screen.
+    flip: bool = false,
     light: bool = false, cover_red: f64 = 0.6, cover_green: f64 = 0.6, cover_blue: f64 = 0.6
     // How large the user wants it, beside what Windows says of the screen.
     size: f64 = 1.0
@@ -300,7 +302,7 @@ fn Screen.find_place(mut s: Screen) needs { Os, std.Unsafe } {
     let (left, top, right, bottom) = if s.whole { (get_i(s.m + 4), get_i(s.m + 8), get_i(s.m + 12), get_i(s.m + 16)) } else { (get_i(s.m + 20), get_i(s.m + 24), get_i(s.m + 28), get_i(s.m + 32)) }
     let h = std.f64.min(TALL * s.scale, (bottom - top).to_f64()).to_i32()
     s.x = left
-    s.y = bottom - h
+    s.y = if s.flip { top } else { bottom - h }
     s.w = right - left
     s.h = h
 }
@@ -504,7 +506,8 @@ pub fn Screen.now(s: Screen) -> f64 needs { Os, std.Unsafe } { let _ = Os.ticks(
 pub fn Screen.catch_clicks(s: Screen, boxes: Vec<(f64, f64, f64, f64)>) needs { Os } {
     let all = Os.region_rect(0i32, 0i32, 0i32, 0i32)
     for (x, y, w, h) in boxes {
-        let one = Os.region_rect((x * s.scale).to_i32(), (y * s.scale).to_i32(), ((x + w) * s.scale).to_i32(), ((y + h) * s.scale).to_i32())
+        let from = if s.flip { s.tall() - y - h } else { y }
+        let one = Os.region_rect((x * s.scale).to_i32(), (from * s.scale).to_i32(), ((x + w) * s.scale).to_i32(), ((from + h) * s.scale).to_i32())
         let _ = Os.region_join(all, all, one, 2i32)
         let _ = Os.delete(one)
     }
@@ -533,9 +536,10 @@ pub fn Screen.begin(mut s: Screen, mut v: Vec<f32>, top: f64, grid: Vec<u16>, fr
     put_f(m + 20, 1.0)
     let _ = Com.c2(at(c, 44), c, 1, m)
     put_i(m + 32, 0i32)
-    put_i(m + 36, std.f64.max(top * s.scale, 0.0).to_i32())
+    let from = std.f64.max(top * s.scale, 0.0).to_i32()
+    put_i(m + 36, if s.flip { 0i32 } else { from })
     put_i(m + 40, s.w)
-    put_i(m + 44, s.h)
+    put_i(m + 44, if s.flip { s.h - from } else { s.h })
     let _ = Com.c2(at(c, 45), c, 1, m + 32)
     let _ = Com.c1(at(c, 43), c, s.raster)
     put_long(m + 64, s.target)
@@ -563,9 +567,10 @@ pub fn Screen.end(mut s: Screen, top: f64) needs { Com, std.Unsafe } {
     let from = std.f64.max(top * s.scale, 0.0).to_i32()
     let m = s.m
     put_i(m + 32, 0i32)
-    put_i(m + 36, if from < s.dirty_top { from } else { s.dirty_top })
+    let least = if from < s.dirty_top { from } else { s.dirty_top }
+    put_i(m + 36, if s.flip { 0i32 } else { least })
     put_i(m + 40, s.w)
-    put_i(m + 44, s.h)
+    put_i(m + 44, if s.flip { s.h - least } else { s.h })
     s.dirty_top = from
     wipe(m, 32)
     put(m, 1u32)
@@ -573,6 +578,12 @@ pub fn Screen.end(mut s: Screen, top: f64) needs { Com, std.Unsafe } {
     if r < 0i32 || Com.c3(at(s.chain, 22), s.chain, 1, 0, m) < 0i32 { s.broken = true }
 }
 
+/// Everything written from now on lies this much further down.
+pub fn Screen.lean(s: Screen, down: f64) needs { Com, std.Unsafe } {
+    if !s.flip || s.pen == 0 { return }
+    s.put_move(down)
+    let _ = Com.c1(at(s.pen, 30), s.pen, s.m)
+}
 /// Text that seldom changes is written once, on a sheet of its own as wide as the bar, and then only copied.
 pub fn Screen.sheet_begin(mut s: Screen, top: f64, height: f64) -> bool needs { Com, std.Unsafe } {
     let p = s.pen

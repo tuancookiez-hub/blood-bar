@@ -42,3 +42,11 @@ test "many drops stay finite" {
     assert f.drops.len() == 320
     for _ in 0..60u64 { let _ = f.step(pool(), 480.0, 0.05); for p in f.drops { assert std.f64.abs(p.x) < 4000.0 && std.f64.abs(p.y) < 4000.0 } }
 }
+
+test "under a bar at the top drops fall away and are gone" {
+    let f = Fluid.new(600.0, 480.0)
+    f.down = true
+    f.splash(600.0, 480.0, 26)
+    for _ in 0..400u64 { let _ = f.step([Blob { x: 600.0, half: 100.0 }], 480.0, 0.008) }
+    assert f.drops.len() == 0
+}

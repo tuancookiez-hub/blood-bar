@@ -27,7 +27,7 @@ priv const DIM: u32 = 0xffb9a7a0u32
 
 priv struct Bar {
     s: Screen, desk: Desk, goo: Goo, fluid: Fluid, apps: Vec<App>
-    px: f64, py: f64, pace: f64
+    px: f64, py: f64, raw: f64, my: f64, pace: f64
     disk: str, memory: str, cpu: str, day: str, time: str
     full: f64, load: Vec<f64>, idle: f64, busy: f64
     // Where the bar keeps its own files, and the apps taken off it.
@@ -147,7 +147,7 @@ pub fn main() -> u8 {
     } }
 }
 
-priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.Unsafe } {
+priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.Unsafe, Care } {
     let apps = pinned_apps(pins_now(s))
     let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
     let gone = lines_read(s, home, "unpinned.txt")
@@ -163,7 +163,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
     put_in_order(mut apps, lines_read(s, home, "order.txt"))
     let b = Bar {
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
-        px: -999.0, py: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
+        px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(7, (0.0, 0.0))
         home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
@@ -185,6 +185,7 @@ priv fn resize(mut b: Bar) {
     let flat = b.goo.flat
     b.goo = Goo { glass, feel, open, side, flesh, pool, flat, round, ..Goo.new(y) }
     b.fluid = Fluid.new(b.s.wide() / 2.0, y - HALF)
+    b.fluid.down = b.s.flip
     sink_to(mut b, y + b.sink.x * SUNK)
 }
 
@@ -214,7 +215,7 @@ priv fn look_at_windows(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
 
 priv fn gigabytes(n: f64) -> str { std.text.fmt_f64_fixed(n / 1073741824.0, if n < 107374182400.0 { 1 } else { 0 }) }
 priv fn percent(n: f64) -> str { "${(std.f64.clamp(n, 0.0, 1.0) * 100.0 + 0.5).to_u64()}%" }
-priv fn look_at_numbers(mut b: Bar) needs { Shell, std.Unsafe } {
+priv fn look_at_numbers(mut b: Bar) needs { Shell, std.Unsafe, Care, Os } {
     let n = numbers_now(b.s)
     let (idle, busy, first) = (n.idle - b.idle, n.busy - b.busy, b.idle == 0.0)
     b.idle = n.idle
@@ -225,6 +226,7 @@ priv fn look_at_numbers(mut b: Bar) needs { Shell, std.Unsafe } {
     b.full = 1.0 - n.memory_free / std.f64.max(n.memory, 1.0)
     let light = b.conf.shade == 1 || (b.conf.shade == 2 && !is_dark(b.s))
     b.s.light = light
+    edge_look(mut b)
     let (day, time) = clock_now(b.s)
     b.disk = "${gigabytes(n.disk_free)} GB"
     b.memory = percent(b.full)
@@ -371,7 +373,33 @@ priv fn app_at(b: Bar) -> Option<u64> {
     for i in 0..b.apps.len() { if std.f64.abs(b.px - app_x(b, i)) <= APP / 2.0 { return .Some(i) } }
     .None
 }
-priv fn point(mut b: Bar, x: f64, y: f64) {
+/// How much further down something is drawn that lies around `middle`, when the bar is at the top: its place is mirrored, itself it is not.
+priv fn lift(b: Bar, middle: f64) -> f64 { if b.s.flip { b.s.tall() - 2.0 * middle } else { 0.0 } }
+/// The place in the layout that is seen at (x, y) of the window.
+priv fn upright(b: Bar, x: f64, y: f64) -> f64 {
+    if !b.s.flip { return y }
+    let mirrored = b.s.tall() - y
+    if std.f64.abs(mirrored - b.goo.y) <= HALF { return y - lift(b, b.goo.y) }
+    if is_open(b) {
+        if has_side(b) { let p = side_place(b).panel; if std.f64.abs(x - p.x) <= p.half && std.f64.abs(mirrored - p.y) <= p.tall { return y - lift(b, p.y) } }
+        let p = panel_now(b)
+        if std.f64.abs(x - p.x) <= p.half && std.f64.abs(mirrored - p.y) <= p.tall { return y - lift(b, p.y) }
+    }
+    mirrored
+}
+/// Goes to the edge the user wants. The picture is made anew for it.
+priv fn edge_look(mut b: Bar) needs { Os, Shell, Care, std.Unsafe } {
+    if b.s.flip == b.conf.top { return }
+    // Windows does not move a strip from one edge to the other. It has to be given back first.
+    if b.s.whole { strip_leave(b.s) }
+    b.s.flip = b.conf.top
+    b.s.broken = true
+}
+priv fn point(mut b: Bar, x: f64, seen_y: f64) {
+    let y = upright(b, x, seen_y)
+    b.raw = seen_y
+    // Where the liquid feels the pointer.
+    b.my = if b.s.flip { b.s.tall() - seen_y } else { seen_y }
     b.px = x
     b.py = y
     let on = app_at(b)
@@ -390,7 +418,7 @@ priv fn point(mut b: Bar, x: f64, y: f64) {
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }
-    b.goo.aim(x, y, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
+    b.goo.aim(x, b.my, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
 }
 priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter } {
     let thing = thing_at(b)
@@ -530,8 +558,8 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
     if b.goo.glass.to < 0.5 && !b.conf.calm {
         let top = b.goo.y - HALF
         b.pace = b.pace + (vx - b.pace) * std.f64.min(1.0, dt * 30.0)
-        let above = top - b.py
-        let hand = Hand { x: b.px, y: b.py, vx: b.pace }
+        let above = top - b.my
+        let hand = Hand { x: b.px, y: b.my, vx: b.pace }
         if b.goo.torn { b.fluid.tear(b.goo.cut_x, b.goo.cut_y, b.goo.end_x, b.goo.end_y) }
         b.fluid.stir(hand, top, b.goo.stuck && above <= 4.0, dt)
         let (x, speed) = b.fluid.step(b.goo.blobs, top, dt)
@@ -613,7 +641,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     let panel = if b.sheet.rows.len() > 0 { panel_now(b) } else { Panel {} }
     if b.goo.open.x > 0.02 { top = std.f64.max(std.f64.min(top, panel.y - panel.tall * std.f64.max(b.goo.open.x, 1.0) - 40.0), 0.0) }
     if b.tip { top = std.f64.max(std.f64.min(top, y - HALF - 44.0), 0.0) }
-    if b.tray_moves { top = std.f64.max(std.f64.min(top, b.py - 20.0), 0.0) }
+    if b.tray_moves { top = std.f64.max(std.f64.min(top, b.my - 20.0), 0.0) }
     b.goo.numbers(mut v, panel)
     v[78] = b.conf.colour.to_f32()
     v[79] = if b.s.light { 1.0f32 } else { 0.0f32 }
@@ -622,6 +650,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     v[81] = if b.conf.album && b.media.any() && b.media.cover { cr.to_f32() } else { -1.0f32 }
     v[82] = cg.to_f32()
     v[83] = cb.to_f32()
+    v[84] = if b.s.flip { 1.0f32 } else { 0.0f32 }
     if b.goo.side.x > 0.005 && b.child.rows.len() > 0 && b.sheet.rows.len() > 0 {
         let s = side_place(b)
         b.goo.grown(mut v, s)
@@ -633,6 +662,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     v[51] = if free { 1.0f32 } else { 0.0f32 }
     if free { b.fluid.spread() }
     b.s.begin(mut v, top, b.fluid.grid, free)
+    b.s.lean(lift(b, y))
     for i in [0u64, 1, 2, 3, 4, 5, 6] { let (x, w) = b.parts[i]; if w > 0.0 { b.s.sheet(x, w, y - HALF, HALF * 2.0) } }
     if b.media.any() && b.media.cover { let (x, w) = b.parts[4]; b.s.picture_round(COVER, SIDE.to_f64(), x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, y - 17.0, 34.0, inner_round(b.goo.round, 7.0)) }
     for i in 0..b.apps.len() {
@@ -674,7 +704,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 { tray_grab(mut b) }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && row_of(b, i).kind is .Slider { b.sliding = true; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
-            else if y >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; press(mut b, x) }
+            else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; press(mut b, x) }
             else { b.press = -1i64 }
         }
         else if kind == TYPED { if b.todo.typing { task_type(mut b, e[3].to_u32()) } else if clips_open(b) { clips_type(mut b, e[3].to_u32()) } else { start_type(mut b, e[3].to_u32()) } }
@@ -690,7 +720,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 && b.drag != "" { let moved = b.dragging; drop_app(mut b); if moved { continue } }
             // A message leads to where it came from. The other buttons only send it away.
             if on_notice(b) { b.press = -1i64; if e[3] == 0i32 { notice_open(mut b) } else { shut(mut b) }; continue }
-            if y < b.goo.y - HALF {
+            if b.py < b.goo.y - HALF {
                 if flyout_open(b) {
                     let id = tray_under(b)
                     if id != 0 && (e[3] == 2i32 || (e[3] == 0i32 && held == id)) { choose_tray(mut b, id + TRAY_ROW, e[3] == 2i32) }
@@ -768,7 +798,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
 
         // Outside the bar nobody tells where the pointer is, so have a look: often when it is near, seldom when not.
         let (x, y) = b.s.pointer()
-        if x != b.px || y != b.py { point(mut b, x, y) }
+        if x != b.px || y != b.raw { point(mut b, x, y) }
         watch_outside(mut b)
         drag_along(mut b)
         slide_along(mut b)
@@ -814,7 +844,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
             if b.goo.dries() && now - dried > 0.25 { b.goo.age(std.f64.min(now - dried, 1.0)); dried = now; if b.goo.clot > 0.0 { b.stale = true } }
             if going || b.stale { b.s.frame_wait(); draw(mut b, mut v) }
             going = false
-            b.s.sleep(if b.goo.y - y > 400.0 || y > b.s.tall() + 200.0 { 100u32 } else { 25u32 })
+            b.s.sleep(if b.goo.y - b.my > 400.0 || b.my > b.s.tall() + 200.0 { 100u32 } else { 25u32 })
         }
     }
 }
@@ -836,7 +866,7 @@ priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, Tra
         let turn = std.f64.fract(t / 2.0)
         let up = if turn > 0.6 { std.f64.min((turn - 0.6) * 300.0, 72.0) } else { 0.0 }
         let was = b.px
-        point(mut b, from + wide * (0.5 + 0.45 * std.f64.sin(t * 1.1)), b.goo.y - up)
+        point(mut b, from + wide * (0.5 + 0.45 * std.f64.sin(t * 1.1)), if b.s.flip { b.s.tall() - b.goo.y + up } else { b.goo.y - up })
         if clicks < (t / 1.7).to_u64() { clicks = clicks + 1; press(mut b, b.px) }
         let dt = std.f64.min(now - last, 0.05)
         step(mut b, dt, if dt > 0.0 && was > 0.0 { (b.px - was) / dt } else { 0.0 })

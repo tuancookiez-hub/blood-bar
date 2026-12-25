@@ -24,6 +24,7 @@ priv const SEE_TIMER: u64 = 883
 priv const SEE_TABS: u64 = 884
 priv const SEE_MONTH: u64 = 885
 priv const WALLS_OPEN: u64 = 886
+priv const PICK_EDGE: u64 = 887
 priv const NOTES_ON: u64 = 784
 priv const QUIET: u64 = 785
 priv const DATA: u64 = 786
@@ -51,6 +52,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
         rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
+        rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
         rows.push(pick(PICK_TINT, "Glass", "Clear|Normal|Solid", c.tint))
         rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", c.colour))
@@ -162,7 +164,7 @@ priv fn draw_pick(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, 
     }
 }
 /// True when the row was one of these. `.None` of the answer's second part means the bar goes on.
-priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
+priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe, Care } {
     let names: u64 = 0
     for r in b.child.rows { if r.id == id && r.kind is .Pick { names = r.note.split("|").len() } }
     if names > 0 {
@@ -174,6 +176,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
         if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
         else if id == PICK_CALM { b.conf.calm = k == 1 }
         else if id == PICK_SHADE { b.conf.shade = k; let light = k == 1 || (k == 2 && !is_dark(b.s)); b.s.light = light }
+        else if id == PICK_EDGE { b.conf.top = k == 1; edge_look(mut b) }
         else if id == PICK_TINT { b.conf.tint = k }
         else if id == PICK_LEFT { b.conf.left = k == 1 }
         else if id == PICK_LIMITS { b.conf.limits = k }

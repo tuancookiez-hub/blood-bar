@@ -116,7 +116,7 @@ priv fn thumbs_lay(mut b: Bar) needs { Os, std.Unsafe } {
         // As large as fits, in the middle.
         let f = std.f64.min(w / t.wide, room / t.tall)
         let (tw, th) = (t.wide * f, t.tall * f)
-        let (tx, ty) = (x + (w - tw) / 2.0, y + (room - th) / 2.0)
+        let (tx, ty) = (x + (w - tw) / 2.0, y + (room - th) / 2.0 + lift(b, p.y))
         let box: Vec<i32> = if shown { [(tx * k).to_i32(), (ty * k).to_i32(), ((tx + tw) * k).to_i32(), ((ty + th) * k).to_i32()] } else { [0i32, 0i32, 0i32, 0i32] }
         wipe(m, 48)
         // Where, how solid and that it is seen. These numbers stand without gaps.

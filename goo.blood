@@ -191,7 +191,7 @@ pub fn Goo.top(g: Goo) -> f64 {
 }
 
 /// How many numbers the shader reads.
-pub const NUMBERS: u64 = 84
+pub const NUMBERS: u64 = 88
 /// The numbers the shader reads, laid out as `Bar` in win/blood.hlsl. `panel` is x, y, half width, half height.
 pub fn Goo.numbers(g: Goo, mut v: Vec<f32>, panel: Panel) {
     for i in 0..NUMBERS { v[i] = 0.0f32 }

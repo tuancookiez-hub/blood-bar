@@ -157,7 +157,7 @@ priv fn switch_pictures(mut b: Bar) needs { Os, std.Unsafe } {
         let (x, y) = shot_at(b, beside, i)
         let (w, h) = (SHOT_WIDE - 20.0, SHOT_TALL - 44.0)
         let f = std.f64.min(w / wide, h / tall)
-        let (tx, ty) = (x + 10.0 + (w - wide * f) / 2.0, y + 34.0 + (h - tall * f) / 2.0)
+        let (tx, ty) = (x + 10.0 + (w - wide * f) / 2.0, y + 34.0 + (h - tall * f) / 2.0 + lift(b, panel_now(b).y))
         let box: Vec<i32> = [(tx * k).to_i32(), (ty * k).to_i32(), ((tx + wide * f) * k).to_i32(), ((ty + tall * f) * k).to_i32()]
         wipe(m, 48)
         put(m, 13u32)

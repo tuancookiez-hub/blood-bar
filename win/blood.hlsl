@@ -13,6 +13,7 @@ cbuffer Bar : register(b0) {
     float4 H;                        // its root x and y, how far it has grown, and to which side
     float4 J;                        // 1 when the first panel grows like flesh too, 2 when it is a pool above the bar, 3 when it lies between the islands, how round every corner is, the colour, and 1 when it is light
     float4 V;                        // how solid the glass is, and the colour of the album cover; below 0 when there is none
+    float4 P;                        // 1 when the bar is at the top: then all of it is mirrored
 };
 Texture2D<float> free_blood : register(t0);
 SamplerState smooth_ : register(s0);
@@ -165,11 +166,14 @@ float field(float2 p, out float thin) {
 }
 float4 ps(float4 at : SV_Position) : SV_Target {
     float2 p = at.xy / S;
+    if (P.x > 0.5) p.y = R.y / S - p.y;
     float thin, x;
     float d = field(p, thin);
     if (d > 40) return 0;
     float2 g = float2(field(p + float2(0.7, 0), x) - field(p - float2(0.7, 0), x), field(p + float2(0, 0.7), x) - field(p - float2(0, 0.7), x)) / 1.4;
     g /= max(length(g), 1);
+    // The lamp stays above.
+    if (P.x > 0.5) g.y = -g.y;
     float t = max(-d, 0), u = 1 - min(t / 14, 1);
     // The surface is a flat pool with a round edge.
     float3 n = normalize(float3(g * u, sqrt(max(1 - u * u, 0.03))));

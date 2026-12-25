@@ -64,7 +64,7 @@ priv fn side_place(b: Bar) -> Growth {
     let dir = if p.x + p.half + 16.0 + half * 2.0 + 12.0 <= screen { 1.0 } else { -1.0 }
     let y = p.y - p.tall + RIM
     for r in b.sheet.rows { if r.id == SETTINGS { y = y + r.tall() / 2.0; break }; y = y + r.tall() }
-    Growth { panel: Panel { x: p.x + dir * (p.half + 16.0 + half), y: top - 12.0 - tall, half, tall, from: p.x }, root_x: p.x + dir * (p.half - 8.0), root_y: y, dir }
+    Growth { panel: Panel { x: p.x + dir * (p.half + 16.0 + half), y: top - 12.0 - tall, half, tall, from: p.x }, root_x: p.x + dir * (p.half - 8.0), root_y: if b.s.flip { 2.0 * p.y - y } else { y }, dir }
 }
 priv fn has_side(b: Bar) -> bool { b.goo.side.to > 0.5 }
 priv fn grow_side(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe } {
@@ -325,11 +325,14 @@ priv fn reached(b: Bar, y: f64) -> f64 {
 }
 priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u64) needs { Com, std.Unsafe, Look } {
     let (x, w, y) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM)
+    b.s.lean(lift(b, p.y))
     if s.nav > 0.0 { let k = std.f64.clamp((b.goo.side.x - 0.5) * 2.5, 0.0, 1.0); draw_nav(mut b, red, p, std.f64.min(shown, k)) }
     for i in 0..s.rows.len() {
         let r = s.rows[i].clone()
         let h = r.tall()
-        let k = if base == CHILD { std.f64.min(shown, reached(b, y + h / 2.0)) } else if b.goo.flesh { std.f64.min(shown, risen(b, p, y + h / 2.0)) } else { shown }
+        // Where the liquid of this row is, for that is what has to be there first.
+        let mid = if b.s.flip { 2.0 * p.y - y - h / 2.0 } else { y + h / 2.0 }
+        let k = if base == CHILD { std.f64.min(shown, reached(b, mid)) } else if b.goo.flesh { std.f64.min(shown, risen(b, p, mid)) } else { shown }
         // A preview that still grows shows only what fits.
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }

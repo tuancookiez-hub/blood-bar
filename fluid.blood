@@ -17,14 +17,14 @@ priv const REACH: f64 = 11.0
 priv const SIZE: f64 = 11.0
 priv const WEIGHT: f64 = 1150.0
 
-pub struct Fluid { drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64 }
+pub struct Fluid { drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64, down: bool }
 
 /// Where the pointer is, and how fast it moves.
 @derive(Copy)
 pub struct Hand { x: f64, y: f64, vx: f64 }
 
 pub fn Fluid.new(middle: f64, bar_top: f64) -> Fluid {
-    Fluid { drops: [], grid: Vec.filled<u16>(COLS * ROWS, 0u16), seed: 7u32, owed: 0.0, left: middle - COLS.to_f64() * CELL / 2.0, top: bar_top - 172.0 }
+    Fluid { drops: [], grid: Vec.filled<u16>(COLS * ROWS, 0u16), seed: 7u32, owed: 0.0, left: middle - COLS.to_f64() * CELL / 2.0, top: bar_top - 172.0, down: false }
 }
 /// Chance, from 0 to 1. The same every time, so tests can rely on it.
 @overflow(wrap)
@@ -72,7 +72,8 @@ pub fn Fluid.step(mut f: Fluid, blobs: Vec<Blob>, y: f64, dt: f64) -> (f64, f64)
         let i: u64 = 0
         while i < f.drops.len() {
             let p = f.drops[i]
-            p.vy = p.vy + WEIGHT * d
+            // Under a bar at the top it falls away from it.
+            p.vy = p.vy + (if f.down { -0.6 * WEIGHT } else { WEIGHT }) * d
             let k = 1.0 - 0.8 * d
             p.vx = p.vx * k
             p.vy = p.vy * k
@@ -82,7 +83,7 @@ pub fn Fluid.step(mut f: Fluid, blobs: Vec<Blob>, y: f64, dt: f64) -> (f64, f64)
             for b in blobs { if std.f64.abs(p.x - b.x) < b.half - 6.0 && p.y > y + 3.0 { home = true } }
             if home && p.vy > hit.1 { hit = (p.x, p.vy) }
             f.drops[i] = p
-            if (home && p.vy >= 0.0) || p.y > y + 90.0 || p.y != p.y { let last = f.drops.len() - 1; f.drops[i] = f.drops[last]; f.drops.truncate(last) } else { i = i + 1 }
+            if (home && p.vy >= 0.0) || p.y > y + 90.0 || (f.down && p.y < f.top + 12.0) || p.y != p.y { let last = f.drops.len() - 1; f.drops[i] = f.drops[last]; f.drops.truncate(last) } else { i = i + 1 }
         }
     }
     hit
@@ -143,6 +144,8 @@ fn Fluid.share(mut f: Fluid, dt: f64) {
 pub fn Fluid.spread(mut f: Fluid) {
     for i in 0..f.grid.len() { f.grid[i] = 0u16 }
     for p in f.drops {
+        // Falling, they get smaller towards the end of the grid.
+        let much = if f.down { std.f64.clamp((p.y - f.top - 12.0) / 60.0, 0.0, 1.0) } else { 1.0 }
         let (gx, gy) = ((p.x - f.left) / CELL, (p.y - f.top) / CELL)
         let r = SIZE / CELL
         let (x0, x1) = (std.f64.max(0.0, std.f64.ceil(gx - r)), std.f64.min(COLS.to_f64() - 1.0, std.f64.floor(gx + r)))
@@ -154,7 +157,7 @@ pub fn Fluid.spread(mut f: Fluid) {
                 let w = 1.0 - (dx * dx + dy * dy) / (r * r)
                 if w > 0.0 {
                     let at = row * COLS + col
-                    f.grid[at] = std.f64.min(65535.0, f.grid[at].to_f64() + w * w * 65535.0 / FULL).to_u16()
+                    f.grid[at] = std.f64.min(65535.0, f.grid[at].to_f64() + w * w * much * 65535.0 / FULL).to_u16()
                 }
             }
         }

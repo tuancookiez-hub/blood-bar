@@ -80,23 +80,38 @@ pub fn restore_taskbar(s: Screen, home: str) -> bool needs { Os, Shell, Care, st
     true
 }
 
-/// Keeps a strip at the lower edge free, so that maximised windows stop above the bar.
+/// What is asked about the edges of the screen goes to the first window of the taskbar's class, and cannot be handed on: Windows addresses it
+/// to that program alone. The bar's own one, there for the icons, steps back for a moment. The answer is that window, or 0.
+priv fn step_back(s: Screen) -> u64 needs { Os, Shell, Care, std.Unsafe } {
+    let real = taskbars(s)
+    let _ = put_text(s.m + 1024, 100, "Shell_TrayWnd")
+    let first = Os.find_window(s.m + 1024, 0)
+    if first == 0 || real.len() == 0 || real.contains(first) { return 0 }
+    let _ = Os.place(first, 1i64, 0i32, 0i32, 0i32, 0i32, 0x13u32)
+    first
+}
+priv fn step_up(h: u64) needs { Os } { if h != 0 { let _ = Os.place(h, -1i64, 0i32, 0i32, 0i32, 0i32, 0x13u32) } }
+/// Keeps a strip at the edge free, so that maximised windows stop at the bar.
 /// `room` is whether windows keep away from the bar.
-pub fn strip_take(s: Screen, room: bool) needs { Os, Care, std.Unsafe } {
+pub fn strip_take(s: Screen, room: bool) needs { Os, Shell, Care, std.Unsafe } {
+    let own = step_back(s)
     let m = s.m
     put(m + 64, 40u32)
     let _ = Os.monitor_info(s.monitor(), m + 64)
-    let (left, right, bottom) = (get_i(m + 68), get_i(m + 76), get_i(m + 80))
+    let (left, top, right, bottom) = (get_i(m + 68), get_i(m + 72), get_i(m + 76), get_i(m + 80))
+    let deep = if room { ((HALF * 2.0 + GAP * 2.0) * s.scale).to_i32() } else { 0i32 }
     let _ = Care.strip(0u32, strip_data(m, s.input))
     let d = strip_data(m, s.input)
-    put(d + 20, 3u32)
+    // 1 is the upper edge, 3 the lower.
+    put(d + 20, if s.flip { 1u32 } else { 3u32 })
     put_i(d + 24, left)
-    put_i(d + 28, if room { bottom - ((HALF * 2.0 + GAP * 2.0) * s.scale).to_i32() } else { bottom })
+    put_i(d + 28, if s.flip { top } else { bottom - deep })
     put_i(d + 32, right)
-    put_i(d + 36, bottom)
+    put_i(d + 36, if s.flip { top + deep } else { bottom })
     let _ = Care.strip(3u32, d)
+    step_up(own)
 }
-pub fn strip_leave(s: Screen) needs { Care, std.Unsafe } { let _ = Care.strip(1u32, strip_data(s.m, s.input)) }
+pub fn strip_leave(s: Screen) needs { Os, Shell, Care, std.Unsafe } { let own = step_back(s); let _ = Care.strip(1u32, strip_data(s.m, s.input)); step_up(own) }
 
 priv fn own_file(s: Screen) -> str needs { Care, std.Unsafe } { let _ = Care.own_path(0, s.m + 4096, 1000u32); get_text(s.m + 4096, 1000) }
 /// Starts another copy of this program that has nothing to do with this one.

@@ -15,6 +15,7 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - Appointments from `.ics` files in `%LOCALAPPDATA%\BloodBar\calendars`, the next one beside the date. Simple repeats are understood; times that
   name a time zone are taken as local.
 - A right click in Start pins a program to the bar, runs it as administrator or shows its file.
+- At the bottom of the screen or at the top, where the blood falls instead.
 - Four colours of blood, dark and light, and music in the colour of its album.
 - Limits of Claude, of Codex if you want, and of your own `limits.json`.
 - Screen time per program, a wallpaper picker, and Steam games in Start.

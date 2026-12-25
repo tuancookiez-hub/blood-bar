@@ -30,7 +30,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
 | [~] | Separate blobs: PC stats, apps, music, Claude, system and clock | shown | 1 |
-| [ ] | Bottom or top of the screen | no | 2 |
+| [x] | Bottom or top of the screen | no | 2 |
 | [x] | Shown on every screen, or only one | no | 2 |
 | [~] | Never hide / hide when a window is in the way / always hide; edge touch brings it back | no | 2 |
 | [x] | Keep space so maximised windows stop above the bar | no | 2 |
