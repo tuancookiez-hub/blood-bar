@@ -1,0 +1,15 @@
+namespace bloodbar
+
+test "keys along the bar" {
+    assert walk_way(37i32, false, false) == -1i64 && walk_way(39i32, false, true) == 1i64 && walk_way(9i32, true, false) == -1i64
+    assert walk_way(40i32, false, false) == 0i64 && walk_way(40i32, false, true) == 1i64
+    assert both_words("Mute", "") == "Mute" && both_words("Dark", "\u{2713}") == "Dark, chosen" && both_words("Disk", "5 GB") == "Disk, 5 GB"
+}
+priv fn a_network(name: str, signal: u32, known: bool, joined: bool) -> Spot { Spot { name: name.clone(), signal, secure: false, known, joined, profile: "" } }
+test "networks" {
+    assert utf8("a\u{e9}\u{20ac}").len() == 6
+    let l = spots_sort([a_network("x", 90u32, false, false), a_network("y", 20u32, true, false), a_network("", 99u32, false, false), a_network("z", 10u32, true, true), a_network("x", 95u32, false, false)])
+    assert l.len() == 3 && l[0].name == "z" && l[1].name == "y" && l[2].signal == 95u32
+    let p = wifi_profile("a<b", "pass&word")
+    assert p.contains("<name>a&lt;b</name>") && p.contains("pass&amp;word") && p.contains("<connectionMode>auto<") && wifi_profile("a", "").contains("<connectionMode>manual<")
+}

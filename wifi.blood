@@ -1,0 +1,215 @@
+/// Wi-Fi in quick settings: on and off, the networks around, joining one and leaving it. Only on a PC that has it. Windows keeps the passwords,
+/// the bar forgets one as soon as it is handed over. The order of things follows Smooth (GPL-3).
+namespace bloodbar
+
+pub struct Spot { name: str, signal: u32, secure: bool, known: bool, joined: bool, profile: str }
+pub struct Wifi {
+    calls: Vec<u64>, handle: u64, card: (u64, u64), tried: bool
+    on: bool, list: Vec<Spot>, next: f64, scanned: f64, blocked: bool
+    // The network whose password is being typed, and one that is being joined with a new one.
+    typing: str, draft: str, joins: str, until: f64, failed: str
+}
+pub fn Wifi.new() -> Wifi { Wifi { calls: [], handle: 0, card: (0u64, 0u64), tried: false, on: true, list: [], next: 0.0, scanned: 0.0, blocked: false, typing: "", draft: "", joins: "", until: 0.0, failed: "" } }
+priv const W_OPEN: u64 = 0
+priv const W_CARDS: u64 = 1
+priv const W_FREE: u64 = 2
+priv const W_LIST: u64 = 3
+priv const W_SCAN: u64 = 4
+priv const W_KEEP: u64 = 5
+priv const W_FORGET: u64 = 6
+priv const W_JOIN: u64 = 7
+priv const W_LEAVE: u64 = 8
+priv const W_SET: u64 = 9
+priv const W_ASK: u64 = 10
+
+priv const WIFI: u64 = 910
+priv const WIFI_ON: u64 = 900
+priv const WIFI_MORE: u64 = 901
+priv const WIFI_JOIN: u64 = 902
+priv const WIFI_MOST: u64 = 10
+/// How large one network is in Windows' list.
+priv const SPOT: u64 = 628
+
+/// Is there any Wi-Fi on this PC?
+priv fn wifi_there(mut b: Bar) -> bool needs { Com, Late, std.Unsafe } {
+    if b.wifi.handle != 0 { return true }
+    let m = b.s.m
+    if !b.wifi.tried { b.wifi.tried = true; b.wifi.calls = late(b.s, "wlanapi.dll", ["WlanOpenHandle", "WlanEnumInterfaces", "WlanFreeMemory", "WlanGetAvailableNetworkList", "WlanScan", "WlanSetProfile", "WlanDeleteProfile", "WlanConnect", "WlanDisconnect", "WlanSetInterface", "WlanQueryInterface"]) }
+    if b.wifi.calls.len() == 0 { return false }
+    wipe(m + 512, 24)
+    if Com.c3(b.wifi.calls[W_OPEN], 2, 0, m + 512, m + 520) != 0i32 { return false }
+    let h = get_long(m + 520)
+    if Com.c2(b.wifi.calls[W_CARDS], h, 0, m + 512) != 0i32 { return false }
+    let l = get_long(m + 512)
+    if l == 0 { return false }
+    if get(l) > 0u32 { b.wifi.card = (get_long(l + 8), get_long(l + 16)); b.wifi.handle = h }
+    let _ = Com.c0(b.wifi.calls[W_FREE], l)
+    b.wifi.handle != 0
+}
+priv fn spot_worth(s: Spot) -> u64 { s.signal.to_u64() + (if s.known { 1000u64 } else { 0u64 }) + (if s.joined { 10000u64 } else { 0u64 }) }
+/// Puts networks of the same name together; the joined one first, then the known ones, then by strength.
+pub fn spots_sort(list: Vec<Spot>) -> Vec<Spot> {
+    let out: Vec<Spot> = []
+    for s in list {
+        if s.name == "" { continue }
+        let there = false
+        for i in 0..out.len() {
+            if out[i].name != s.name { continue }
+            there = true
+            if s.signal > out[i].signal { out[i].signal = s.signal }
+            out[i].known = out[i].known || s.known
+            out[i].joined = out[i].joined || s.joined
+            // Better to ask for a password in vain.
+            out[i].secure = out[i].secure || s.secure
+            if out[i].profile == "" { out[i].profile = s.profile.clone() }
+        }
+        if !there { out.push(s.clone()) }
+    }
+    out.sort_by { (a: Spot, c: Spot) -> Ordering => if spot_worth(a) > spot_worth(c) { .Less } else if spot_worth(a) < spot_worth(c) { .Greater } else { .Equal } }
+    out
+}
+priv fn wifi_read(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (m, h, f) = (b.s.m, b.wifi.handle, b.wifi.calls.clone())
+    let card = put_id(m, b.wifi.card)
+    // Is its radio on? A count, then for each: number, by software, by switch. 2 is off.
+    wipe(m + 512, 24)
+    if Com.c7(f[W_ASK], h, card, 4, 0, m + 512, m + 520, 0, 0) == 0i32 {
+        let p = get_long(m + 520)
+        if p != 0 { if get(p) > 0u32 { b.wifi.on = get(p + 8) != 2u32 && get(p + 12) != 2u32 }; let _ = Com.c0(f[W_FREE], p) }
+    }
+    put_long(m + 512, 0)
+    let r = Com.c4(f[W_LIST], h, card, 0, 0, m + 512)
+    // 5: Windows wants to be told first that programs may know where this PC is.
+    b.wifi.blocked = r == 5i32
+    let l = get_long(m + 512)
+    if r != 0i32 || l == 0 { b.wifi.list = []; return }
+    let list: Vec<Spot> = []
+    for i in 0..std.num.min(get(l), 200u32).to_u64() {
+        let p = l + 8 + i * SPOT
+        let n = std.num.min(get(p + 512).to_u64(), 32)
+        let name = ""
+        if n > 0 { let t = std.bytes.Bytes.zeroed(n); let _ = Os.copy_out(mut t.slice_mut(0, n), p + 516, n); name = std.text.from_utf8_lossy(t.view_range(0, n)) }
+        let how = get(p + 620)
+        list.push(Spot { name, signal: get(p + 604), secure: get(p + 608) != 0u32, known: how & 2u32 != 0u32, joined: how & 1u32 != 0u32, profile: get_text(p, 255) })
+    }
+    let _ = Com.c0(f[W_FREE], l)
+    b.wifi.list = spots_sort(list)
+}
+priv fn xml_safe(t: str) -> str { t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+/// What Windows wants to know about a network, in its own words. An open one is never joined unasked: anybody can put up one of that name.
+pub fn wifi_profile(name: str, password: str) -> str {
+    let (n, open) = (xml_safe(name), password == "")
+    let how = if open { "<authentication>open</authentication><encryption>none</encryption><useOneX>false</useOneX></authEncryption>" }
+        else { "<authentication>WPA2PSK</authentication><encryption>AES</encryption><useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>false</protected><keyMaterial>${xml_safe(password)}</keyMaterial></sharedKey>" }
+    "<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>$n</name><SSIDConfig><SSID><name>$n</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>${if open { "manual" } else { "auto" }}</connectionMode><MSM><security><authEncryption>$how</security></MSM></WLANProfile>"
+}
+priv fn wifi_join(mut b: Bar, s: Spot, password: str) needs { Os, Com, std.Unsafe } {
+    let (m, h, f) = (b.s.m, b.wifi.handle, b.wifi.calls.clone())
+    let name = if s.known && password == "" { s.profile.clone() } else { s.name.clone() }
+    if password != "" || !s.known {
+        let xml = Os.memory(8192)
+        let _ = put_text(xml, 4000, wifi_profile(s.name, password))
+        put(m + 520, 0u32)
+        let _ = Com.c7(f[W_KEEP], h, put_id(m, b.wifi.card), 0, xml, 0, if password != "" { 1 } else { 0 }, 0, m + 520)
+        wipe(xml, 8192)
+        Os.memory_free(xml)
+        if password != "" { b.wifi.joins = s.name.clone(); b.wifi.until = b.s.now() + 15.0 }
+    }
+    let _ = put_text(m + 1024, 300, name)
+    wipe(m + 512, 40)
+    put_long(m + 520, m + 1024)
+    put(m + 544, 3u32)
+    let _ = Com.c3(f[W_JOIN], h, put_id(m, b.wifi.card), m + 512, 0)
+    b.wifi.next = 0.0
+}
+priv fn wifi_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Wifi }
+priv fn wifi_sheet(b: Bar, from: f64) -> Sheet {
+    let rows: Vec<Row> = [Row.title("Wi-Fi"), Row.switch(WIFI_ON, "Wi-Fi", b.wifi.on)]
+    if b.wifi.typing != "" {
+        let dots = ""
+        for _ in signs(b.wifi.draft) { dots.push("\u{2022}") }
+        rows.push(Row.text("Password for ${b.wifi.typing}", ""))
+        rows.push(Row { kind: .Field, id: 0, text: dots, note: "At least 8 signs", on: false })
+        rows.push(Row.button(WIFI_JOIN, "Join"))
+    } else if b.wifi.on {
+        if b.wifi.failed != "" { rows.push(Row.text("${b.wifi.failed} could not be joined", "")) }
+        if b.wifi.blocked { rows.push(Row.text("Windows shows networks once location is allowed", "")) }
+        for i in 0..b.wifi.list.len() {
+            if i == WIFI_MOST { break }
+            let s = b.wifi.list[i].clone()
+            rows.push(Row { note: if s.joined { "Joined" } else if s.name == b.wifi.joins { "Joining" } else { "${s.signal}%" }, sign: if s.signal > 70u32 { 0xE701u32 } else if s.signal > 45u32 { 0xE874u32 } else if s.signal > 20u32 { 0xE873u32 } else { 0xE872u32 }, ..Row.button(WIFI + i, if s.secure { s.name.clone() } else { "${s.name}, open" }) })
+        }
+        if b.wifi.list.len() == 0 && !b.wifi.blocked { rows.push(Row.text("Looking around", "")) }
+    }
+    rows.push(Row { note: "\u{203A}", ..Row.button(WIFI_MORE, "Network settings") })
+    Sheet { which: .Wifi, rows, wide: 340.0, from }
+}
+priv fn wifi_again(mut b: Bar) needs { Os, Com, std.Unsafe } { if wifi_open(b) { let s = wifi_sheet(b, b.sheet.from); b.sheet = move s; b.stale = true; arrange(mut b) } }
+/// False when this PC has no Wi-Fi.
+priv fn wifi_begin(mut b: Bar) -> bool needs { Os, Com, Shell, Late, std.Unsafe } {
+    if !wifi_there(mut b) { return false }
+    b.wifi.typing = ""
+    b.wifi.draft = ""
+    b.wifi.failed = ""
+    b.wifi.scanned = 0.0
+    wifi_read(mut b)
+    let s = wifi_sheet(b, sound_x(b))
+    show_sheet(mut b, move s)
+    true
+}
+priv fn wifi_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    if b.wifi.handle == 0 { return }
+    if b.wifi.typing != "" && !wifi_open(b) { b.wifi.typing = ""; b.wifi.draft = "" }
+    if (!wifi_open(b) && b.wifi.joins == "") || now < b.wifi.next { return }
+    b.wifi.next = now + 1.5
+    if now > b.wifi.scanned { b.wifi.scanned = now + 12.0; let _ = Com.c4(b.wifi.calls[W_SCAN], b.wifi.handle, put_id(b.s.m, b.wifi.card), 0, 0, 0) }
+    wifi_read(mut b)
+    if b.wifi.joins != "" {
+        let name = b.wifi.joins.clone()
+        if b.wifi.list.any({ s => s.joined && s.name == name }) { b.wifi.joins = "" }
+        else if now > b.wifi.until {
+            // A wrong password is not kept.
+            let _ = put_text(b.s.m + 1024, 300, name)
+            let _ = Com.c3(b.wifi.calls[W_FORGET], b.wifi.handle, put_id(b.s.m, b.wifi.card), b.s.m + 1024, 0)
+            b.wifi.joins = ""
+            b.wifi.failed = name.clone()
+            if !wifi_open(b) { b.notices.push(Notice { title: "$name could not be joined", text: "Is the password right?" }) }
+        }
+    }
+    wifi_again(mut b)
+}
+priv fn choose_wifi(mut b: Bar, id: u64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    let m = b.s.m
+    if id == WIFI_MORE { shut(mut b); let _ = open_as(b.s, "", "ms-settings:network-wifi", ""); return }
+    if id == WIFI_ON {
+        wipe(m + 512, 16)
+        put(m + 516, if b.wifi.on { 2u32 } else { 1u32 })
+        let _ = Com.c5(b.wifi.calls[W_SET], b.wifi.handle, put_id(m, b.wifi.card), 4, 12, m + 512, 0)
+        b.wifi.next = 0.0
+    }
+    else if id == WIFI_JOIN { wifi_type(mut b, 13u32); return }
+    else if id >= WIFI && id - WIFI < b.wifi.list.len() {
+        let s = b.wifi.list[id - WIFI].clone()
+        b.wifi.failed = ""
+        if s.joined { let _ = Com.c2(b.wifi.calls[W_LEAVE], b.wifi.handle, put_id(m, b.wifi.card), 0); b.wifi.next = 0.0 }
+        else if s.known || !s.secure { wifi_join(mut b, s, "") }
+        else { b.wifi.typing = s.name.clone(); b.wifi.draft = ""; give_keyboard(b.s, b.s.input) }
+    }
+    wifi_again(mut b)
+}
+priv fn wifi_type(mut b: Bar, c: u32) needs { Os, Com, std.Unsafe } {
+    if c == 27u32 { b.wifi.typing = ""; b.wifi.draft = "" }
+    else if c == 13u32 {
+        let n = signs(b.wifi.draft).len()
+        if n < 8 || n > 63 { return }
+        let (name, word) = (b.wifi.typing.clone(), b.wifi.draft.clone())
+        b.wifi.typing = ""
+        b.wifi.draft = ""
+        for s in b.wifi.list.clone() { if s.name == name { wifi_join(mut b, s, word); break } }
+    }
+    else if c == 8u32 { b.wifi.draft = shorter(b.wifi.draft) }
+    else if c == 127u32 { b.wifi.draft = "" }
+    else if c >= 32u32 && c < 127u32 && b.wifi.draft.len() < 63 { b.wifi.draft.push_scalar(c) }
+    else { return }
+    wifi_again(mut b)
+}

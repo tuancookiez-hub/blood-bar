@@ -1,0 +1,85 @@
+/// Things pulled out of a panel with the mouse: a preview brings its window along, and a copied text goes into any program.
+namespace bloodbar
+
+pub shareable extern service Carry {
+    priv fn zoomed(h: u64) -> i32 = "IsZoomed";
+    priv fn begin(none: u64) -> i32 = "OleInitialize";
+    priv fn wrap(folder: u64, n: u32, items: u64, inner: u64, id: u64, out: u64) -> i32 = "SHCreateDataObject";
+    priv fn go(h: u64, what: u64, source: u64, how: u32, done: u64) -> i32 = "SHDoDragDrop";
+}
+priv const ID_DATA: (u64, u64) = (0x000000000000010Eu64, 0x46000000000000C0u64)
+/// So far the pointer goes before it counts as pulling.
+priv const PULLS: f64 = 10.0
+
+/// `window` is the one on its way, `text` one that waits until its panel has gone.
+pub struct Load_ { held: bool, x: f64, y: f64, window: i64, text: str, ready: bool }
+pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64, text: "", ready: false } }
+
+/// Is the left button still down?
+priv fn holds(b: Bar) -> bool needs { Shell } { b.carry.held && (b.s.pretend is .Some(_) || Shell.key(1i32) < 0i16) }
+priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys } {
+    if b.carry.window != 0i64 { carry_window(mut b); return }
+    if b.carry.text != "" {
+        if !holds(b) { b.carry.text = ""; return }
+        if b.goo.open.x > 0.04 { return }
+        let t = b.carry.text.clone()
+        b.carry.text = ""
+        b.carry.held = false
+        carry_text(mut b, t)
+        return
+    }
+    if !b.carry.held || !is_open(b) || b.press < ON_ROW { return }
+    if std.f64.abs(b.px - b.carry.x) < PULLS && std.f64.abs(b.raw - b.carry.y) < PULLS { return }
+    let i = (b.press - ON_ROW).to_u64()
+    if i >= b.sheet.rows.len() || !holds(b) { return }
+    let id = b.sheet.rows[i].id
+    if b.sheet.which is .Preview && id >= PREVIEW && id - PREVIEW < b.menu_windows.len() {
+        let w = b.menu_windows[id - PREVIEW]
+        if Carry.zoomed(w.to_u64()) != 0i32 || Shell.small(w.to_u64()) != 0i32 { let _ = Shell.show_later(w.to_u64(), 9i32) }
+        b.press = -1i64
+        shut(mut b)
+        b.carry.window = w
+        raise(b, w)
+    }
+    else if b.sheet.which is .Clips && id >= CLIP && id - CLIP < b.clips.found.len() {
+        b.carry.text = b.clips.list[b.clips.found[id - CLIP]].text.clone()
+        b.press = -1i64
+        shut(mut b)
+    }
+}
+/// The window hangs on the pointer by the middle of its title, on any screen.
+priv fn carry_window(mut b: Bar) needs { Os, Shell, std.Unsafe } {
+    let (h, m, k) = (b.carry.window.to_u64(), b.s.m, b.s.scale)
+    if !holds(b) { b.carry.window = 0i64; b.carry.held = false; b.rescan = b.s.now() + 0.1; return }
+    if Shell.rect(h, m) == 0i32 { b.carry.window = 0i64; return }
+    let (x, y) = (b.s.x + (b.px * k).to_i32() - (get_i(m + 8) - get_i(m)) / 2i32, b.s.y + ((b.raw - 14.0) * k).to_i32())
+    // Not waiting for a program that is busy.
+    if x != get_i(m) || y != get_i(m + 4) { let _ = Os.place(h, 0i64, x, y, 0i32, 0i32, 0x4015u32) }
+}
+/// Windows does the rest, and comes back when the text was dropped. Until then the bar stands still.
+priv fn carry_text(mut b: Bar, text: str) needs { Os, Com, Look, Carry, std.Unsafe } {
+    let m = b.s.m
+    if !b.carry.ready { b.carry.ready = Carry.begin(0) >= 0i32 }
+    if !b.carry.ready { return }
+    put_long(m + 512, 0)
+    if Carry.wrap(0, 0u32, 0, 0, put_id(m, ID_DATA), m + 512) < 0i32 { return }
+    let what = get_long(m + 512)
+    defer let_go(what)
+    let h = Look.global(2u32, text.len() * 2 + 16)
+    let p = Look.global_lock(h)
+    if p == 0 { return }
+    let _ = put_text(p, text.len() + 4, text)
+    let _ = Look.global_unlock(h)
+    // What kind it is (text in 16 bits, all of it, in memory), and where it lies.
+    wipe(m, 128)
+    put(m + 16, 13u32)
+    put(m + 32, 1u32)
+    put_i(m + 36, -1i32)
+    put(m + 40, 1u32)
+    put(m + 64, 1u32)
+    put_long(m + 72, h)
+    if Com.c3(at(what, 7), what, m + 16, m + 64, 1) < 0i32 { return }
+    // A pretended pointer is not where the real one is, and there it would drop.
+    if b.s.pretend is .Some(_) { return }
+    let _ = Carry.go(b.s.input, what, 0, 1u32, m + 128)
+}

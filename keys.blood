@@ -8,6 +8,7 @@ pub shareable extern service Keys {
     priv fn hook(kind: i32, call: u64, module: u64, thread: u32) -> u64 = "SetWindowsHookExW";
     priv fn unhook(h: u64) -> i32 = "UnhookWindowsHookEx";
     priv fn attach(a: u32, b: u32, on: i32) -> i32 = "AttachThreadInput";
+    priv fn send(n: u32, what: u64, size: i32) -> u32 = "SendInput";
     @c_symbol("bb_keys") priv fn procedure() -> std.ffi.CFn<fn(i32, u64, i64) -> i64>;
 }
 /// What the hook itself may use.
@@ -181,4 +182,10 @@ priv fn give_keyboard(s: Screen, to: u64) needs { Shell, Keys, Inside, std.Unsaf
         let _ = Shell.to_front(to)
         let _ = Keys.attach(mine, theirs, 0i32)
     }
+    // Windows lets through whoever had to do with the last key: one without meaning is enough.
+    if Shell.front() == to || Shell.front() == 0 { return }
+    no_key(s.m, 0u32)
+    no_key(s.m + 40, 2u32)
+    let _ = Keys.send(2u32, s.m, 40i32)
+    let _ = Shell.to_front(to)
 }

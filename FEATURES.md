@@ -15,7 +15,7 @@ The app never connects to the internet. No updater, weather, GitHub, online cale
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on).
 
-Total: 101 feature lines, 97 planned and 4 left out.
+Total: 101 feature lines, 96 planned and 5 left out.
 
 ## Look and layout, decided
 
@@ -49,7 +49,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Icon hops until the app's window appears | no | 1 |
 | [~] | App that wants attention lights up | no | 1 |
 | [~] | Live window previews on hover, close from there | no | 2 |
-| [ ] | Drag a preview to move that window, also to another screen | no | 4 |
+| [~] | Drag a preview to move that window, also to another screen | no | 4 |
 | [~] | Drag apps to reorder | no | 2 |
 | [~] | Middle click opens a new window | no | 1 |
 | [x] | Overflow for apps that do not fit | no | 2 |
@@ -117,7 +117,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
-| [ ] | Wi-Fi: on/off, list, join with password, disconnect | partly | 3 |
+| [~] | Wi-Fi: on/off, list, join with password, disconnect | partly | 3 |
 | [~] | Bluetooth: on/off, paired devices | no | 3 |
 | [~] | Sound: volume, output device, mute | partly | 3 |
 | [~] | Volume for each app | no | 3 |
@@ -141,7 +141,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 |---|---|---|---|
 | [~] | Texts, links, colours, files, pictures; search and filter | no | 4 |
 | [~] | Paste where you were typing, copy only, keep, delete, clear | no | 4 |
-| [ ] | Drag items into any program | no | 4 |
+| [~] | Drag items into any program | no | 4 |
 | [~] | Skips what password managers mark private | no | 4 |
 
 ## AI limits
@@ -150,11 +150,11 @@ Total: 101 feature lines, 97 planned and 4 left out.
 |---|---|---|---|
 | [x] | Claude limit in words on the bar | shown | 3 |
 | [~] | Session and week, reset time, will it last at this pace | partly | 3 |
-| [~] | Codex and T3 Code limits, several accounts | no | 4 |
+| [~] | Codex limits, several accounts | no | 4 |
 | [~] | Own JSON file on this PC (no web addresses) | no | 4 |
 | [~] | Warning when nearly used up, and when it is back | no | 4 |
 | [~] | Choose left/used, which limit, rings/numbers/names, where each account shows | no | 4 |
-| [ ] | T3 Code agents: done, question, permission | no | 4 |
+| - | T3 Code agents: done, question, permission | no | left out |
 
 ## Look and settings
 
@@ -177,8 +177,8 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Win+1 to 9, with Shift for a new window | no | 3 |
 | [~] | Win+A, Win+B, Win+S | no | 3 |
 | [x] | Each key can be handed back to Windows | no | 3 |
-| [ ] | Full keyboard control | partly | 2 |
-| [ ] | Names and values for screen readers | no | 2 |
+| [~] | Full keyboard control | partly | 2 |
+| [~] | Names and values for screen readers | no | 2 |
 
 ## Safety and upkeep
 

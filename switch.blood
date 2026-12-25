@@ -59,7 +59,8 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
         if mine { shut(mut b) }
         else if c == 604u32 { quick_begin(mut b) }
         else if c == 606u32 { start_begin(mut b) }
-        else if b.replaced { let s = tray_sheet(b, b.parts[6].0 + PAD + 3.0); show_sheet(mut b, move s) }
+        else if b.walk.on { walk_end(mut b) }
+        else { walk_begin(mut b) }
         return
     }
     if c >= 620u32 && c < 629u32 {

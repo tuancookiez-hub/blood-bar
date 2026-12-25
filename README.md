@@ -16,6 +16,9 @@ taskbar or take its place. The only other language in here is the shader, `win/b
   name a time zone are taken as local.
 - A right click in Start pins a program to the bar, runs it as administrator or shows its file.
 - At the bottom of the screen or at the top, where the blood falls instead.
+- Win+B puts the keyboard on the bar: arrows, Enter and Escape reach everything, and screen readers get names for it.
+- Pull a preview off the bar to move its window, or a copied text out of the clipboard list into another program.
+- Wi-Fi in quick settings on a PC that has it.
 - Four colours of blood, dark and light, and music in the colour of its album.
 - Limits of Claude, of Codex if you want, and of your own `limits.json`.
 - Screen time per program, a wallpaper picker, and Steam games in Start.

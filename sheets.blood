@@ -34,6 +34,7 @@ priv const SHOW: u64 = 30
 priv fn is_open(b: Bar) -> bool { b.goo.open.to > 0.5 }
 priv fn show_sheet(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe } {
     thumbs_hide(mut b)
+    b.s.on_top()
     b.sheet = move s
     b.goo.side.put(0.0)
     b.goo.side.to = 0.0
@@ -204,7 +205,7 @@ priv fn ask_on(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, std.U
 priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, "settings.txt", b.conf.lines()) }
 
 /// A row was pressed. False when the bar should end.
-priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials } {
+priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
     if i >= CHILD && b.sheet.which is .Start { choose_pick(mut b, id); return true }
@@ -226,6 +227,7 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
     if b.sheet.which is .Sound { let _ = choose_sound(mut b, id); return true }
     if b.sheet.which is .Clips { choose_clip(mut b, id); return true }
     if b.sheet.which is .Walls { choose_wall(mut b, id); return true }
+    if b.sheet.which is .Wifi { choose_wifi(mut b, id); return true }
     if b.sheet.which is .Quick { choose_quick(mut b, id); return true }
     // The main bar takes the others with it.
     if id == QUIT_BAR { if b.s.side != "" { quit_other() }; return false }

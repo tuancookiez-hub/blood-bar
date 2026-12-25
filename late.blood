@@ -1,0 +1,36 @@
+/// Parts of Windows that are loaded only when somebody needs them.
+namespace bloodbar
+
+pub shareable extern service Late {
+    priv fn library(name: u64, none: u64, how: u32) -> u64 = "LoadLibraryExW";
+    priv fn find(h: u64, name: u64) -> u64 = "GetProcAddress";
+}
+/// The addresses of these functions, or nothing when one is missing.
+priv fn late(s: Screen, library: str, names: Vec<str>) -> Vec<u64> needs { Late, std.Unsafe } {
+    let _ = put_text(s.m + 1024, 100, library)
+    // From the folder of Windows and nowhere else.
+    let h = Late.library(s.m + 1024, 0, 0x800u32)
+    if h == 0 { return [] }
+    let out: Vec<u64> = []
+    for n in names { put_utf8(s.m + 1024, n); let f = Late.find(h, s.m + 1024); if f == 0 { return [] }; out.push(f) }
+    out
+}
+/// The bytes of a text.
+pub fn utf8(t: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in signs(t) {
+        if c < 0x80u32 { out.push(c.to_u8()); continue }
+        if c < 0x800u32 { out.push((0xC0u32 | (c >> 6u32)).to_u8()) }
+        else {
+            if c < 0x10000u32 { out.push((0xE0u32 | (c >> 12u32)).to_u8()) } else { out.push((0xF0u32 | (c >> 18u32)).to_u8()); out.push((0x80u32 | ((c >> 12u32) & 63u32)).to_u8()) }
+            out.push((0x80u32 | ((c >> 6u32) & 63u32)).to_u8())
+        }
+        out.push((0x80u32 | (c & 63u32)).to_u8())
+    }
+    out
+}
+priv fn put_utf8(at: u64, t: str) needs { std.Unsafe } {
+    let b = utf8(t)
+    for i in 0..b.len() { std.ffi.MutPtr.from_raw<u8>(at + i).write(b[i]) }
+    std.ffi.MutPtr.from_raw<u8>(at + b.len()).write(0u8)
+}

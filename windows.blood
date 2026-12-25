@@ -222,6 +222,8 @@ priv const TYPED: i32 = 12
 priv const KEY: i32 = 13
 priv const TAP: i32 = 14
 priv const SWITCH: i32 = 15
+/// A screen reader pressed something.
+priv const SPOKEN: i32 = 16i32
 
 /// Asks the running copy to end.
 pub fn quit_other() needs { Os, std.Unsafe } {
@@ -306,6 +308,8 @@ fn Screen.find_place(mut s: Screen) needs { Os, std.Unsafe } {
     s.w = right - left
     s.h = h
 }
+/// Above every other window, also those that always stay on top, without taking the keyboard.
+pub fn Screen.on_top(s: Screen) needs { Os } { for h in [s.shown, s.input] { let _ = Os.place(h, -1i64, 0i32, 0i32, 0i32, 0i32, 0x13u32) } }
 fn Screen.put_windows(s: Screen) needs { Os } { for h in [s.shown, s.input] { let _ = Os.place(h, -1i64, s.x, s.y, s.w, s.h, 0x10u32) } }
 
 fn Screen.release(mut s: Screen) needs { Os, Com, std.Unsafe } {
@@ -477,6 +481,7 @@ pub fn Screen.next(mut s: Screen, mut e: Vec<i32>) -> bool needs { Os, std.Unsaf
         else if code == 0x202u32 { e[0] = UP }
         else if kind == 0x102u32 { e[0] = TYPED; e[3] = (w & 0xFFFF).to_i32() }
         else if kind == 0x100u32 { let _ = Os.translate(m); e[0] = KEY; e[3] = (w & 0xFFFF).to_i32() }
+        else if told && code == 0x111u32 { e[0] = SPOKEN; e[3] = word.to_i32() }
         else if kind == 0x20Au32 { e[0] = WHEEL; e[3] = signed((w >> 16) & 0xFFFF).to_i32() }
         else if code == 0x208u32 { e[0] = UP; e[3] = 1i32 }
         else if code == 0x205u32 { e[0] = UP; e[3] = 2i32 }

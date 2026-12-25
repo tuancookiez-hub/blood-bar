@@ -31,7 +31,8 @@ priv fn preview_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } 
     if is_open(b) && !mine { b.linger = ""; return }
     let key = ""
     let at: u64 = 0
-    if b.drag == "" && app_at(b) is .Some(i) { key = b.apps[i].key.clone(); at = i }
+    // By keyboard one goes past them, and a panel would take the keys.
+    if b.drag == "" && !b.walk.on && app_at(b) is .Some(i) { key = b.apps[i].key.clone(); at = i }
     if key != "" {
         b.away = 0.0
         if key != b.linger { b.linger = key.clone(); b.linger_at = now; b.lingered = false }
@@ -138,11 +139,11 @@ priv fn thumbs_hide(mut b: Bar) needs { Os } {
     thumbs_end(mut b)
 }
 /// A window's row was pressed: at its cross to close it, elsewhere to go there.
-priv fn choose_preview(mut b: Bar, k: u64) needs { Os, Com, Shell, std.Unsafe } {
+priv fn choose_preview(mut b: Bar, k: u64) needs { Os, Com, Shell, std.Unsafe, Inside, Keys } {
     let p = panel_now(b)
     let cross = b.sheet.rows[k].kind is .Thumb && b.px > p.x + p.half - 44.0
     let w = b.menu_windows[k]
     shut(mut b)
-    if cross { close_window(w) } else { bring_up(w) }
+    if cross { close_window(w) } else { raise(b, w) }
     b.rescan = b.s.now() + 0.2
 }

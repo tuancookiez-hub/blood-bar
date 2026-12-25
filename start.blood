@@ -180,14 +180,14 @@ priv fn draw_tiles(mut b: Bar, r: Row, x: f64, y: f64, w: f64, k: f64) needs { C
         b.s.write(tx + 6.0, y + 52.0, each - 12.0, 24.0, 12.0, 400i32, 1i32, fade(BONE, k), name)
     }
 }
-priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Look } {
+priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Look, Inside, Keys } {
     let c = tile_column(b)
     if id < TILE_ALL {
         let (pins, i) = (start_pins(b), (id - TILE_PINS) * ACROSS + c)
         if i >= pins.len() { return }
         let a = b.apps[pins[i]].clone()
         b.start.ran = true
-        if a.windows.len() > 0 { bring_up(a.windows[0].id) } else if open_file(b.s, a.launch) { b.apps[pins[i]].hop = 6.0 }
+        if a.windows.len() > 0 { raise(b, a.windows[0].id) } else if open_file(b.s, a.launch) { b.apps[pins[i]].hop = 6.0 }
         shut(mut b)
         return
     }

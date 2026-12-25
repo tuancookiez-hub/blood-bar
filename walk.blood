@@ -1,0 +1,233 @@
+/// The bar by keyboard, and for screen readers. Win+B puts the keyboard on the bar: arrows go from thing to thing, Enter presses, Escape
+/// leaves. For a screen reader every thing also has an unseen button of Windows' own kind, with its name, in the same place.
+namespace bloodbar
+
+pub shareable extern service Aloud {
+    priv fn event(kind: u32, h: u64, object: i32, child: i32) = "NotifyWinEvent";
+    priv fn ask(what: u32, n: u32, out: u64, how: u32) -> i32 = "SystemParametersInfoW";
+    priv fn rename(h: u64, text: u64) -> i32 = "SetWindowTextW";
+    @c_symbol("bb_names") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
+}
+/// A screen reader pressed one of the unseen buttons: its number goes to the bar.
+@c_fn("bb_names")
+pub fn names_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
+    provide { Inside } {
+        if m == 0x111u32 { let _ = Inside.tell(Inside.thread(), TOLD, 0x111, (w & 0xFFFF).to_i64()); return 0i64 }
+        Inside.plain(h, m, w, l)
+    }
+}
+
+/// A thing that can be pressed or, when `still`, only read. `y` is where it is seen. `long` is how far a slider goes.
+pub struct Stop { name: str, x: f64, y: f64, still: bool = false, level: f64 = -1.0, long: f64 = 0.0 }
+pub struct Walk {
+    on: bool, at: u64, bar_at: u64, before: u64
+    // Where the real pointer rests, which counts again as soon as it moves.
+    real_x: f64, real_y: f64
+    open: bool, side: bool, changed: f64, lost: f64
+    // The unseen window, its buttons and what each was made for.
+    home: u64, made: Vec<u64>, names: Vec<str>, next: f64, say: str
+}
+pub fn Walk.new() -> Walk { Walk { on: false, at: 0, bar_at: 0, before: 0, real_x: 0.0, real_y: 0.0, open: false, side: false, changed: 0.0, lost: 0.0, home: 0, made: [], names: [], next: 0.0, say: "" } }
+
+pub fn both_words(a: str, b: str) -> str { if b == "" || b == "\u{203A}" { a.clone() } else if b == "\u{2713}" { "$a, chosen" } else if a == "" { b.clone() } else { "$a, $b" } }
+priv fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
+
+priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
+    let (x, w, y, down) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM, lift(b, p.y))
+    if s.nav > 0.0 { for k in 0..PAGES_OF.len() { out.push(Stop { name: both_words(PAGES_OF[k].1, if k == b.page { "\u{2713}" } else { "" }), x: p.x - p.half + NAV / 2.0, y: y + 40.0 + NAV_ITEM * (k.to_f64() + 0.5) + down }) } }
+    for r in s.rows {
+        let mid = y + r.tall() / 2.0 + down
+        y = y + r.tall()
+        if r.kind is .Switch { out.push(Stop { name: "${both_words(r.text, r.note)}, ${on_off(r.on)}", x: x + w - 17.0, y: mid }) }
+        else if r.kind is .Slider {
+            let (from, long) = (slider_from(r), w - slider_from(r) - NUMBER)
+            out.push(Stop { name: "${if r.text == "" { "Volume" } else { r.text.clone() }}, ${if r.note == "" { percent(r.level) } else { r.note.clone() }}", x: x + from + long * r.level, y: mid, level: r.level, long })
+        }
+        else if r.kind is .Chips { let names = r.note.split("|"); for i in 0..names.len() { out.push(Stop { name: names[i].clone(), x: x + w / names.len().to_f64() * (i.to_f64() + 0.5), y: mid }) } }
+        else if r.kind is .Pick { let names = r.note.split("|"); for i in 0..names.len() { out.push(Stop { name: both_words("${r.text}: ${names[i]}", if i == r.slot { "\u{2713}" } else { "" }), x: x + w - CHOICE * ((names.len() - i).to_f64() - 0.5), y: mid }) } }
+        else if r.kind is .Power { for i in 0..5u64 { out.push(Stop { name: POWERS[i].1.clone(), x: x + w - POWER_WIDE * (4.5 - i.to_f64()), y: mid }) } }
+        else if r.kind is .Head { out.push(Stop { name: "${r.text}, month before", x: x + w - 44.0, y: mid }); out.push(Stop { name: "${r.text}, next month", x: x + w - 14.0, y: mid }) }
+        else if r.kind is .Text || r.kind is .Title || r.kind is .Meter || r.kind is .Hello { if r.text != "" || r.note != "" { out.push(Stop { name: both_words(r.text, r.note), x: x + 30.0, y: mid, still: true }) } }
+        else if r.id != 0 && (r.text != "" || r.note != "") { out.push(Stop { name: both_words(r.text, r.note), x: x + 30.0, y: mid }) }
+    }
+}
+priv fn part_stop(b: Bar, mut out: Vec<Stop>, k: u64, name: str) { let (x, w) = b.parts[k]; if w > 0.0 { out.push(Stop { name: name.clone(), x: x + w / 2.0, y: b.goo.y + lift(b, b.goo.y) }) } }
+priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
+    let y = b.goo.y + lift(b, b.goo.y)
+    part_stop(b, mut out, 0, "Disk, ${b.disk} free")
+    part_stop(b, mut out, 1, "Memory, ${b.memory}")
+    part_stop(b, mut out, 2, "Processor, ${b.cpu}")
+    if b.parts[3].1 > 0.0 {
+        out.push(Stop { name: "Start", x: start_x(b), y })
+        for i in 0..b.apps.len() {
+            let (x, n) = (app_x(b, i), b.apps[i].windows.len())
+            if x > -4000.0 { out.push(Stop { name: both_words(b.apps[i].name, if b.apps[i].calls { "wants attention" } else if n == 0 { "" } else if n == 1 { "open" } else { "$n windows" }), x, y }) }
+        }
+        if b.more { out.push(Stop { name: "More apps", x: more_x(b), y }) }
+    }
+    if b.media.any() && b.parts[4].1 > 0.0 {
+        out.push(Stop { name: both_words(b.media.title, b.media.artist), x: knob_x(b, 0) - 90.0, y })
+        for (k, name) in [(0u64, "Previous song"), (1u64, if b.media.playing { "Pause" } else { "Play" }), (2u64, "Next song")] { out.push(Stop { name: name.clone(), x: knob_x(b, k), y }) }
+    }
+    if b.parts[5].1 > 0.0 { let t = "AI limits"; for (word, _, _) in b.plan { t.push(" "); t.push(word) }; part_stop(b, mut out, 5, t) }
+    if b.parts[6].1 > 0.0 {
+        if b.replaced {
+            out.push(Stop { name: "Hidden icons", x: b.parts[6].0 + PAD + 2.0, y })
+            let pins = tray_pins(b)
+            for k in 0..pins.len() { if k < b.pins { out.push(Stop { name: if b.tray[pins[k]].tip == "" { "Icon without a name" } else { b.tray[pins[k]].tip.clone() }, x: pin_x(b, k), y }) } }
+        }
+        if b.sound.any() { out.push(Stop { name: if b.sound.muted { "Quick settings, muted" } else { "Quick settings, volume ${percent(b.sound.level)}" }, x: sound_x(b), y }) }
+        out.push(Stop { name: "Clock, ${b.day}, ${b.time}", x: b.parts[6].0 + b.parts[6].1 - 40.0, y })
+    }
+}
+/// What the keyboard goes through: the panel that is open, or else the bar.
+priv fn stops(b: Bar) -> Vec<Stop> {
+    let out: Vec<Stop> = []
+    if is_open(b) { if has_side(b) { row_stops(b, b.child, side_place(b).panel, mut out) } else { row_stops(b, b.sheet, panel_now(b), mut out) } } else { bar_stops(b, mut out) }
+    out.retain(|s| !s.still)
+    out
+}
+
+// ---- the keyboard ----
+priv fn walk_to(mut b: Bar, i: i64) {
+    let l = stops(b)
+    if l.len() == 0 { return }
+    b.walk.at = std.num.clamp(i, 0i64, l.len().to_i64() - 1i64).to_u64()
+    let s = l[b.walk.at].clone()
+    if !is_open(b) { b.walk.bar_at = b.walk.at }
+    b.walk.say = s.name.clone()
+    b.walk.next = 0.0
+    point(mut b, s.x, s.y)
+    b.stale = true
+}
+priv fn walk_begin(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    if is_open(b) { shut(mut b) }
+    let front = Shell.front()
+    if front != b.s.input { b.walk.before = front }
+    b.walk.on = true
+    b.walk.open = false
+    b.walk.side = false
+    b.walk.lost = 0.0
+    let first: i64 = 0i64
+    let l = stops(b)
+    for i in 0..l.len() { if l[i].name == "Start" { first = i.to_i64() } }
+    give_keyboard(b.s, b.s.input)
+    walk_to(mut b, first)
+}
+priv fn walk_end(mut b: Bar) needs { Shell, Keys, Inside, std.Unsafe } {
+    b.walk.on = false
+    let (x, y) = (b.walk.real_x, b.walk.real_y)
+    point(mut b, x, y)
+    b.stale = true
+    if Shell.front() == b.s.input && b.walk.before != 0 { give_keyboard(b.s, b.walk.before) }
+}
+/// Presses what is there, the way the mouse does.
+priv fn walk_press(b: Bar, x: f64, y: f64, right: bool) needs { Os } {
+    let l = ((y * b.s.scale).to_i64() * 65536i64) + (x * b.s.scale).to_i64()
+    if right { let _ = Os.post(b.s.input, 0x205u32, 0, l); return }
+    let _ = Os.post(b.s.input, 0x201u32, 1, l)
+    let _ = Os.post(b.s.input, 0x202u32, 0, l)
+}
+/// Which way a key goes along the bar or down a panel: -1, 1, or 0 when it is for something else.
+pub fn walk_way(key: i32, shift: bool, open: bool) -> i64 {
+    if key == 9i32 { return if shift { -1i64 } else { 1i64 } }
+    if key == 37i32 || (open && key == 38i32) { return -1i64 }
+    if key == 39i32 || (open && key == 40i32) { return 1i64 }
+    0i64
+}
+priv fn walk_key(mut b: Bar, key: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    let l = stops(b)
+    if key == 27i32 { if is_open(b) { shut(mut b) } else if b.s.now() - b.walk.changed > 0.35 { walk_end(mut b) }; return }
+    if l.len() == 0 { return }
+    let i = std.num.min(b.walk.at, l.len() - 1)
+    let s = l[i].clone()
+    let way = walk_way(key, Shell.key(0x10i32) < 0i16, is_open(b))
+    let writes = b.todo.typing || b.wifi.typing != ""
+    if writes && key != 9i32 && key != 38i32 && key != 40i32 { return }
+    // Left and right move a slider.
+    if s.level >= 0.0 && (key == 37i32 || key == 39i32) { walk_press(b, s.x + s.long * (std.f64.clamp(s.level + 0.05 * way.to_f64(), 0.0, 1.0) - s.level), s.y, false); b.walk.say = "?"; return }
+    if way != 0i64 { walk_to(mut b, i.to_i64() + way) }
+    else if key == 36i32 { walk_to(mut b, 0i64) }
+    else if key == 35i32 { walk_to(mut b, 100000i64) }
+    else if (key == 13i32 || key == 32i32 || key == 38i32 || key == 40i32) && s.level < 0.0 { walk_press(b, s.x, s.y, false) }
+    else if key == 0x5Di32 { walk_press(b, s.x, s.y, true) }
+}
+priv fn walk_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    if !b.walk.on { return }
+    // Somebody else has the keyboard now.
+    if Shell.front() == b.s.input { b.walk.lost = 0.0 } else if b.walk.lost == 0.0 { b.walk.lost = now } else if now - b.walk.lost > 0.7 { b.walk.on = false; return }
+    let (open, side) = (is_open(b), has_side(b))
+    if open != b.walk.open || side != b.walk.side {
+        if open && (b.goo.open.x < 0.95 || (side && b.goo.side.x < 0.9)) { return }
+        b.walk.open = open
+        b.walk.side = side
+        b.walk.changed = now
+        let i = if open { 0i64 } else { b.walk.bar_at.to_i64() }
+        walk_to(mut b, i)
+    }
+    else if b.walk.say == "?" { let i = b.walk.at.to_i64(); walk_to(mut b, i) }
+}
+
+// ---- screen readers ----
+priv fn names_end(mut b: Bar) needs { Os } { if b.walk.home != 0 { let _ = Os.destroy(b.walk.home) }; b.walk.home = 0; b.walk.made.clear(); b.walk.names.clear() }
+/// Keeps the unseen buttons as the bar is. Only while a screen reader runs or the keyboard is on the bar.
+priv fn names_look(mut b: Bar, now: f64) needs { Os, Aloud, TrayOs, std.Unsafe } {
+    if now < b.walk.next { return }
+    b.walk.next = now + 0.5
+    let m = b.s.m
+    put(m, 0u32)
+    let _ = Aloud.ask(0x46u32, 0u32, m, 0u32)
+    if get(m) == 0u32 && !b.walk.on { names_end(mut b); return }
+    let (k, module) = (b.s.scale, Os.module(0))
+    if b.walk.home == 0 {
+        let _ = put_text(m + 1024, 60, "BloodBarNames")
+        wipe(m, 80)
+        put(m, 80u32)
+        put_long(m + 8, Aloud.procedure().raw())
+        put_long(m + 24, module)
+        put_long(m + 64, m + 1024)
+        let _ = Os.class(m)
+        let _ = put_text(m + 2048, 60, "Blood Bar")
+        // Nothing of it is seen, and the mouse goes through.
+        b.walk.home = Os.window(0x080800A8u32, m + 1024, m + 2048, 0x80000000u32, b.s.x, b.s.y, b.s.w, b.s.h, 0, 0, module, 0)
+        if b.walk.home == 0 { return }
+        let _ = Os.see_through(b.walk.home, 0u32, 0u8, 2u32)
+    }
+    let _ = Os.place(b.walk.home, -1i64, b.s.x, b.s.y, b.s.w, b.s.h, 0x50u32)
+    let all = every_stop(b)
+    while b.walk.made.len() > all.len() { let last = b.walk.made.len() - 1; let _ = Os.destroy(b.walk.made[last]); b.walk.made.truncate(last); b.walk.names.truncate(last) }
+    let new = false
+    for i in 0..all.len() {
+        let s = all[i].clone()
+        let what = "${if s.still { "t" } else { "b" }}|${(s.x * k).to_i64()}|${(s.y * k).to_i64()}|${s.name}"
+        let there = i < b.walk.made.len()
+        if there && b.walk.names[i] == what { continue }
+        let (x, y) = ((s.x * k).to_i32() - 18i32, (s.y * k).to_i32() - 14i32)
+        let _ = put_text(m + 2048, 300, s.name.replace("&", "&&"))
+        if there && b.walk.names[i].starts_with("t") == s.still {
+            let _ = Aloud.rename(b.walk.made[i], m + 2048)
+            let _ = Os.place(b.walk.made[i], 0i64, x, y, 36i32, 28i32, 0x14u32)
+            b.walk.names[i] = what
+            continue
+        }
+        let _ = put_text(m + 1024, 20, if s.still { "Static" } else { "Button" })
+        let h = Os.window(0u32, m + 1024, m + 2048, 0x50000000u32, x, y, 36i32, 28i32, b.walk.home, i + 1, module, 0)
+        new = true
+        if there { let _ = Os.destroy(b.walk.made[i]); b.walk.made[i] = h; b.walk.names[i] = what } else { b.walk.made.push(h); b.walk.names.push(what) }
+    }
+    // They are read in the order they lie in.
+    if new { for i in 0..b.walk.made.len() { let _ = Os.place(b.walk.made[i], if i == 0 { 0i64 } else { b.walk.made[i - 1].to_i64() }, 0i32, 0i32, 0i32, 0i32, 0x13u32) } }
+    if b.walk.say != "" && b.walk.say != "?" {
+        // The keyboard is there now.
+        for i in 0..all.len() { if all[i].name == b.walk.say { Aloud.event(0x8005u32, b.walk.made[i], -4i32, 0i32); break } }
+        b.walk.say = ""
+    }
+}
+/// What is open, and the bar.
+priv fn every_stop(b: Bar) -> Vec<Stop> {
+    let out: Vec<Stop> = []
+    if is_open(b) { row_stops(b, b.sheet, panel_now(b), mut out); if has_side(b) { row_stops(b, b.child, side_place(b).panel, mut out) } }
+    bar_stops(b, mut out)
+    out
+}
+priv fn names_pressed(b: Bar, n: i32) needs { Os } { let all = every_stop(b); if n > 0i32 && n.to_u64() <= all.len() { let s = all[n.to_u64() - 1].clone(); if !s.still { walk_press(b, s.x, s.y, false) } } }

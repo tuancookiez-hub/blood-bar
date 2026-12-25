@@ -123,7 +123,7 @@ priv fn quick_begin(mut b: Bar) needs { Os, Com, Shell, Dials, std.Unsafe } {
     let s = quick_sheet(b, sound_x(b))
     show_sheet(mut b, move s)
 }
-priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, std.Unsafe, Keys, Inside } {
+priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, std.Unsafe, Keys, Inside, Late } {
     if id == MUTE { b.sound.mute(!b.sound.muted); sound_show(mut b); return }
     if id == DARK { let on = !b.quick.dark; if spawn(b.s, "--dark ${word(on)}") { b.quick.dark = on } }
     else if id == HUSH { b.conf.quiet = !b.conf.quiet; save(b) }
@@ -139,6 +139,7 @@ priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, s
     else if id == NIGHT {
         let p = panel_now(b)
         let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 5.0), 0.0, 4.0).to_u64()
+        if k == 3 && wifi_begin(mut b) { return }
         if k == 4 { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return }
         shut(mut b)
         let _ = open_as(b.s, "", if k == 0 { "ms-settings:nightlight" } else if k == 1 { "ms-settings-connectabledevices:devicediscovery" } else if k == 2 { "ms-settings:easeofaccess" } else { "ms-settings:network" }, "")
