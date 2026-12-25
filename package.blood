@@ -6,7 +6,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "@indirect", "K32EnumProcesses", "K32GetProcessMemoryInfo", "GetActiveProcessorCount", "GetLogicalDrives", "GetDriveTypeW", "GetLocalTime",
-            "MessageBeep", "GetFileAttributesExW", "RegOpenKeyExW", "RegEnumKeyExW", "RegCloseKey", "GetClipboardSequenceNumber", "IsClipboardFormatAvailable", "RegisterClipboardFormatW", "GetClipboardData", "GlobalSize", "GetNumberOfPhysicalMonitorsFromHMONITOR", "GetPhysicalMonitorsFromHMONITOR", "DestroyPhysicalMonitors", "GetMonitorBrightness", "SetMonitorBrightness",
+            "MessageBeep", "SystemTimeToTzSpecificLocalTime", "PdhOpenQueryW", "PdhAddEnglishCounterW", "PdhCollectQueryData", "PdhGetFormattedCounterArrayW", "PdhCloseQuery", "GetFileAttributesExW", "RegOpenKeyExW", "RegEnumKeyExW", "RegCloseKey", "GetClipboardSequenceNumber", "IsClipboardFormatAvailable", "RegisterClipboardFormatW", "GetClipboardData", "GlobalSize", "GetNumberOfPhysicalMonitorsFromHMONITOR", "GetPhysicalMonitorsFromHMONITOR", "DestroyPhysicalMonitors", "GetMonitorBrightness", "SetMonitorBrightness",
             "PowerGetActiveScheme", "PowerSetActiveScheme", "LocalFree", "IsHungAppWindow", "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard", "GlobalAlloc", "GlobalLock", "GlobalUnlock", "WindowFromPoint", "bb_keys", "SetWindowsHookExW", "UnhookWindowsHookEx", "CallNextHookEx", "SendInput", "AttachThreadInput", "LockWorkStation", "SetSuspendState", "bb_window", "bb_tray", "bb_monitors", "EnumDisplayMonitors", "GetDpiForMonitor", "AllowSetForegroundWindow", "ChangeWindowMessageFilterEx", "CopyIcon", "DestroyIcon", "GetIconInfo", "IsWindow",
             "SendMessageTimeoutW", "SendNotifyMessageW", "SetWindowLongPtrW", "memmove", "CreateDirectoryW", "GetAsyncKeyState", "WriteFile",
             "CreateEventW", "CreateProcessW", "DeleteFileW", "FindWindowExW", "GetCurrentProcessId", "GetModuleFileNameW", "OpenEventW", "RegDeleteKeyValueW",
@@ -23,6 +23,6 @@ Package {
             "SetForegroundWindow", "SetLayeredWindowAttributes", "SetProcessDpiAwarenessContext", "SetWindowPos", "SetWindowRgn", "ShellExecuteW",
             "ShowWindow", "ShowWindowAsync", "TrackMouseEvent", "TranslateMessage", "WaitForSingleObjectEx", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer",
         ]
-        windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "advapi32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "powrprof", "dxva2"] }
+        windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "advapi32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "powrprof", "dxva2", "pdh"] }
     }
 }

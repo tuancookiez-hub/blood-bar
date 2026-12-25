@@ -74,7 +74,7 @@ priv fn sides_look(mut b: Bar, now: f64) -> bool needs { Os, Shell, Care, Sides,
 /// Everything the bars share, as it stands in the files.
 priv fn shared_files(s: Screen, home: str) -> str needs { Os, std.Unsafe } {
     let all = ""
-    for f in ["settings.txt", "order.txt", "music.txt", "unpinned.txt"] { for l in lines_read(s, home, f) { all.push(l); all.push("\n") }; all.push("|") }
+    for f in ["settings.txt", "order.txt", "music.txt", "unpinned.txt", ADDED] { for l in lines_read(s, home, f) { all.push(l); all.push("\n") }; all.push("|") }
     all
 }
 /// Takes over what another bar, or the user by hand, has changed.
@@ -92,6 +92,7 @@ priv fn sync(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let gone = lines_read(b.s, b.home, "unpinned.txt")
     for i in 0..b.apps.len() { if b.gone.contains(b.apps[i].key) && !gone.contains(b.apps[i].key) { b.apps[i].pinned = true } }
     b.gone = gone
+    add_pins(mut b.apps, lines_read(b.s, b.home, ADDED))
     take_pins(mut b.apps, b.gone)
     let chosen = lines_read(b.s, b.home, "music.txt")
     if chosen.len() > 0 { let _ = chosen.remove(0) catch { _ => "" }; b.players = .Some(chosen) }

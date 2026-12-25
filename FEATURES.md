@@ -63,7 +63,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Memory, with the apps using the most | partly | 1 |
 | [~] | Processor, with the apps working hardest | partly | 1 |
 | [~] | Disks, with free space and a clean-up link | partly | 1 |
-| [ ] | Network speed, up and down | no | 4 |
+| [~] | Network speed, up and down | no | 4 |
 | [~] | Clock and date, automatic / 12h / 24h | shown | 1 |
 | - | Weather beside the clock, with forecast panel (Open-Meteo) | no | left out: online |
 | [ ] | Screen time per app and per day | no | 4 |
@@ -79,7 +79,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [ ] | Bar colour from the album cover, scrolling long titles | no | 4 |
 | [~] | Volume shown in the bar when it changes, instead of the Windows bubble | no | 3 |
 | [~] | Running timer | no | 3 |
-| [ ] | Next calendar event | no | 4 |
+| [~] | Next calendar event | no | 4 |
 | [~] | New notification | no | 3 |
 | [~] | Microphone or camera in use | no | 3 |
 | [ ] | Login code with one-click copy | no | 4 |
@@ -94,8 +94,8 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | To-do list | no | 4 |
 | [~] | Notification list: open, dismiss, clear all | no | 3 |
 | [~] | Month calendar | shown | 3 |
-| [ ] | Day agenda: add and delete own events | no | 4 |
-| [ ] | Calendars from .ics files on this PC (no web addresses) | no | 4 |
+| [~] | Day agenda: add and delete own events | no | 4 |
+| [~] | Calendars from .ics files on this PC (no web addresses) | no | 4 |
 | [ ] | Choose which parts the panel shows | no | 4 |
 
 ## Start and search
@@ -109,7 +109,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Search Windows settings | no | 3 |
 | [~] | Sums; typed web addresses and web searches open in the browser | no | 3 |
 | [~] | Words: timer 10, yt, gh, wiki, maps, so, crates | no | 3 |
-| [ ] | Right-click: pin, administrator, file location, uninstall after a question | no | 3 |
+| [~] | Right-click: pin, administrator, file location, uninstall after a question | no | 3 |
 | [~] | Lock, sleep, sign out, restart, shut down | no | 3 |
 | [ ] | Account settings link | no | 3 |
 
@@ -163,7 +163,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Blood and Glass themes | shown | 1 |
 | [ ] | Dark and light | no | 4 |
 | [ ] | Live blur / wallpaper blur / solid, tint strength | no | 4 |
-| [ ] | Accent colour, typeface | no | 4 |
+| [~] | Accent colour, typeface | no | 4 |
 | [~] | Springy or calm, three speeds; follows Windows' no-animation setting | partly | 2 |
 | [~] | Settings window: general, bar, look, AI limits, privacy | partly | 1 |
 | [~] | First-run welcome | no | 4 |

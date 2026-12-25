@@ -57,7 +57,7 @@ priv fn on_notice(b: Bar) -> bool {
     std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall
 }
 /// Goes to where the message came from: the program's window, the program itself, or the part of the bar it belongs to.
-priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.Unsafe } {
+priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.Unsafe, Meter } {
     let from = b.showing.clone()
     b.showing = ""
     shut(mut b)

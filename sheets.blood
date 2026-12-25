@@ -88,7 +88,7 @@ priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
     let many = a.windows.len()
     let rows: Vec<Row> = [Row.title(a.name), Row.button(OPEN, if many > 0 { "Open another window" } else { "Open" })]
     if a.key.contains(":\\") { rows.push(Row.button(ADMIN, "Run as administrator")); rows.push(Row.button(FOLDER, "Show its file")) }
-    if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else if b.gone.contains(a.key) { rows.push(Row.button(PIN, "Pin to this bar")) }
+    if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else { rows.push(Row.button(PIN, "Pin to this bar")) }
     if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
     Sheet { which: .AppMenu, rows, wide: 230.0, from: app_x(b, i) }
 }
@@ -205,6 +205,7 @@ priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home,
 priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
+    if i >= CHILD && b.sheet.which is .Start { choose_pick(mut b, id); return true }
     if i >= CHILD && choose_setting(mut b, id) { return true }
     if id == QUIT_HERE { if b.s.side != "" { quit_other() }; return false }
     if b.sheet.which is .Start && id >= TILE_PINS && id < TILE_ALL + 20 { choose_tile(mut b, id); return true }
@@ -269,8 +270,8 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
     if id == OPEN { if open_file(b.s, b.apps[n].launch) { b.apps[n].hop = 6.0 } }
     else if id == ADMIN { let _ = open_as(b.s, "runas", b.apps[n].launch, "") }
     else if id == FOLDER { let _ = open_as(b.s, "", "explorer.exe", "/select,\"$key\"") }
-    else if id == UNPIN { b.apps[n].pinned = false; b.gone.push(key); let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone) }
-    else if id == PIN { b.apps[n].pinned = true; b.gone.retain(|k| k != key); let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone) }
+    else if id == UNPIN { unpin_app(mut b, key) }
+    else if id == PIN { let a = b.apps[n].clone(); pin_app(mut b, key, a.id, a.name, a.launch) }
     b.listed = "?"
     b.rescan = b.s.now() + 0.05
     true
@@ -330,7 +331,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -374,7 +375,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.sign(x + w - 50.0, y + 9.0, 12.0, fade(BONE, k), 0xE76Bu32)
                 b.s.sign(x + w - 20.0, y + 9.0, 12.0, fade(BONE, k), 0xE76Cu32)
             }
-            .Month => draw_month(mut b, red, x, y, w, k, r.slot.to_i64())
+            .Month => draw_month(mut b, red, x, y, w, k, r.slot.to_i64(), r.text)
             .Chips => {
                 let names = r.note.split("|")
                 let cw = w / names.len().to_f64()

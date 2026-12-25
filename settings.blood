@@ -9,6 +9,8 @@ priv const PICK_LOOK: u64 = 782
 priv const PICK_CALM: u64 = 783
 priv const PICK_PLACE: u64 = 789
 priv const PICK_SIZE: u64 = 856
+priv const PICK_COLOUR: u64 = 860
+priv const NEXT_UP: u64 = 858
 priv const NOTES_ON: u64 = 784
 priv const QUIET: u64 = 785
 priv const DATA: u64 = 786
@@ -31,9 +33,11 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
             rows.push(with_note(Row.switch(REPLACE, "Replace the taskbar", b.replaced), "The Windows taskbar hides while this runs"))
         }
         rows.push(with_note(Row.switch(SCREENS, "On every screen", c.screens), "Each screen has a bar of its own"))
+        if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(DAY_FILES, "Calendar files (.ics)") })) }
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
         rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
+        rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", c.colour))
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
         rows.push(card(round_row(c.round)))
         rows.push(pick(PICK_CALM, "Motion", "Lively|Calm", if c.calm { 1 } else { 0 }))
@@ -41,6 +45,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
     } else if b.page == 2 {
         rows.push(pick(HIDE_BAR, "Hide by itself", "Never|If in the way|Always", c.hide))
         rows.push(Row.text("Touch the edge of the screen to bring it back", ""))
+        if main { rows.push(card(Row.switch(NEXT_UP, "Next appointment beside the date", c.next_up))) }
         rows.push(Row.title("Islands"))
         for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
     } else if b.page == 3 {
@@ -109,7 +114,7 @@ priv fn draw_nav(mut b: Bar, red: u32, p: Panel, shown: f64) needs { Com, std.Un
         let y = top + 40.0 + NAV_ITEM * i.to_f64()
         let on = i == b.page
         let under = over is .Some(n) && n == i
-        if on || under { b.s.block(x + 8.0, y + 1.0, NAV - 14.0, NAV_ITEM - 2.0, inner_round(b.goo.round, INSET), fade(if on { 0x38ff5a5cu32 } else { 0x18ffffffu32 }, shown)) }
+        if on || under { b.s.block(x + 8.0, y + 1.0, NAV - 14.0, NAV_ITEM - 2.0, inner_round(b.goo.round, INSET), fade(if on { (red & 0xffffffu32) | 0x38000000u32 } else { 0x18ffffffu32 }, shown)) }
         b.s.sign(x + 18.0, y + 9.0, 15.0, fade(if on { red } else { DIM }, shown), PAGES_OF[i].0)
         b.s.write(x + 46.0, y, NAV - 56.0, NAV_ITEM, 13.0, if on { 600i32 } else { 400i32 }, 0i32, fade(BONE, shown), PAGES_OF[i].1)
     }
@@ -129,14 +134,15 @@ priv fn draw_pick(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, 
 }
 /// True when the row was one of these. `.None` of the answer's second part means the bar goes on.
 priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
-    if id == PICK_LOOK || id == PICK_CALM || id == PICK_PLACE || id == PICK_SIZE || id == HIDE_BAR {
+    if id == PICK_LOOK || id == PICK_CALM || id == PICK_PLACE || id == PICK_SIZE || id == PICK_COLOUR || id == HIDE_BAR {
         let p = side_place(b).panel
-        let n: u64 = if id == HIDE_BAR { 3 } else if id == PICK_SIZE { 4 } else { 2 }
+        let n: u64 = if id == HIDE_BAR { 3 } else if id == PICK_SIZE || id == PICK_COLOUR { 4 } else { 2 }
         let at = (b.px - (p.x + p.half - 18.0 - CHOICE * n.to_f64())) / CHOICE
         if at < 0.0 || at >= n.to_f64() { return true }
         let k = at.to_u64()
         if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
         else if id == PICK_CALM { b.conf.calm = k == 1 }
+        else if id == PICK_COLOUR { b.conf.colour = k }
         else if id == PICK_SIZE { b.conf.size = k; size_look(mut b) }
         // Shows itself once the settings are closed.
         else if id == PICK_PLACE { b.conf.inside = k == 1; b.notices.push(Notice { title: "Messages look like this", text: if b.conf.inside { "In the bar" } else { "Above the bar" } }) }
@@ -146,6 +152,8 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == QUIET { b.conf.quiet = !b.conf.quiet }
     else if id == FILES_ON { b.conf.files = !b.conf.files }
     else if id == VOLUME_KEYS { b.conf.volume = !b.conf.volume }
+    else if id == NEXT_UP { b.conf.next_up = !b.conf.next_up; b.events.next = 0.0 }
+    else if id == DAY_FILES { calendars_open(mut b); return true }
     else if id == CLIPS_ON { b.conf.clips = !b.conf.clips }
     else if id == CLIPS_KEY { b.conf.clips_key = !b.conf.clips_key }
     else if id == TABS_SWITCH { b.conf.tabs = !b.conf.tabs }

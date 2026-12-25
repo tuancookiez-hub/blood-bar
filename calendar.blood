@@ -59,8 +59,9 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     if b.s.side == "" {
         let open: u64 = 0
         for t in b.todo.list { if !t.done { open = open + 1 } }
-        rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n > 0 { "$n waiting" } else { "" } } else if open > 0 { "$open open" } else { "" }, note: "Messages|To do", on: false, slot: b.todo.tab })
-        if b.todo.tab == 1 { for r in task_rows(b) { rows.push(r.clone()) } }
+        rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n > 0 { "$n waiting" } else { "" } } else if open > 0 { "$open open" } else { "" }, note: "Messages|To do|Day", on: false, slot: b.todo.tab })
+        if b.todo.tab == 2 { for r in day_rows(b) { rows.push(r.clone()) } }
+        else if b.todo.tab == 1 { for r in task_rows(b) { rows.push(r.clone()) } }
         else if !b.conf.notes { rows.push(Row.button(TURN_ON, "Show notifications here")) }
         else if b.inbox.denied { rows.push(Row.button(HOW, "Windows does not share them. Open its settings")) }
         else if n == 0 { rows.push(Row.text("Nothing new", "")) }
@@ -74,7 +75,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
         }
     }
     rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false })
-    rows.push(Row { slot: at.to_u64(), kind: .Month, id: 0, text: "", note: "", on: false })
+    rows.push(Row { slot: at.to_u64(), kind: .Month, id: if b.s.side == "" { MONTH_DAYS } else { 0 }, text: month_marks(b, day_number(at / 12i64, at % 12i64 + 1i64, 1i64), month_length(at / 12i64, at % 12i64 + 1i64).to_u64()), note: "", on: false })
     Sheet { which: .Calendar, rows, wide: 400.0, from }
 }
 priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
@@ -94,10 +95,12 @@ priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.U
         return
     }
     if id == TASK_TABS {
-        let k = (b.px - (x + w - CHOICE * 2.0)) / CHOICE
-        if k >= 0.0 && k < 2.0 { b.todo.tab = k.to_u64(); calendar_again(mut b) }
+        let k = (b.px - (x + w - CHOICE * 3.0)) / CHOICE
+        if k >= 0.0 && k < 3.0 { b.todo.tab = k.to_u64(); calendar_again(mut b) }
         return
     }
+    if id == MONTH_DAYS { choose_day(mut b, x, w); calendar_again(mut b); return }
+    if id == DAY_FILES { calendars_open(mut b); return }
     if id == TASK_FIELD { task_field(mut b); return }
     if id >= TASK && id < TASK + TASKS_MOST { choose_task(mut b, id - TASK, b.px >= x + w - 26.0); return }
     if id == TURN_ON { b.conf.notes = true; b.inbox.next = 0.0; b.inbox.asked = false; save(b); calendar_again(mut b); return }
@@ -116,9 +119,11 @@ priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.U
     calendar_again(mut b)
 }
 
+/// The date, and before it what comes within the hour.
+priv fn day_words(b: Bar) -> str { if b.events.soon == "" { b.plain_day.clone() } else { "${b.events.soon}   ${b.plain_day}" } }
 /// The date, and before it what is left of the timer.
 priv fn day_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
-    b.day = if b.timer_ends > 0.0 { "\u{23F1} ${time_left(std.f64.ceil(timer_rest(b)))}   ${b.plain_day}" } else { b.plain_day.clone() }
+    b.day = if b.timer_ends > 0.0 { "\u{23F1} ${time_left(std.f64.ceil(timer_rest(b)))}   ${b.plain_day}" } else { day_words(b) }
     b.unwritten = true
     b.stale = true
     arrange(mut b)
@@ -138,19 +143,20 @@ priv fn timer_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
     calendar_again(mut b)
 }
 
-priv fn draw_month(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64, at: i64) needs { Com, Look, std.Unsafe } {
+priv fn draw_month(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64, at: i64, marks: str) needs { Com, Look, std.Unsafe } {
     let (year, month, cell) = (at / 12i64, at % 12i64 + 1i64, w / 7.0)
     let (ty, tm, td) = today(b.s)
     for c in 0..7u64 { b.s.write(x + cell * c.to_f64(), y, cell, DAY_TALL - 4.0, 11.5, 600i32, 1i32, fade(DIM, k), WEEKDAYS[(c + b.week_from) % 7]) }
     let skip = (weekday(day_number(year, month, 1i64)) + 7 - b.week_from) % 7
-    let first = day_number(year, month, 1i64)
+    let (first, marked) = (day_number(year, month, 1i64), signs(marks))
     for d in 0..month_length(year, month).to_u64() {
         let n = d + skip
         let (dx, dy) = (x + cell * (n % 7).to_f64(), y + DAY_TALL * (n / 7 + 1).to_f64() - 3.0)
         let now = year == ty && month == tm && d.to_i64() + 1i64 == td
         if now { b.s.block(dx + cell / 2.0 - 14.0, dy, 28.0, DAY_TALL - 2.0, inner_round(b.goo.round, INSET), fade(red, k)) }
-        // A day on which something is to be done.
-        if b.todo.list.any({ t => !t.done && t.day == first + d.to_i64() }) { b.s.block(dx + cell / 2.0 - 2.0, dy + DAY_TALL - 7.0, 4.0, 4.0, 2.0, fade(if now { 0xff1a0305u32 } else { red }, k)) }
+        else if b.todo.tab == 2 && first + d.to_i64() == b.picked_day { b.s.block(dx + cell / 2.0 - 14.0, dy, 28.0, DAY_TALL - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
+        // A day on which something is planned.
+        if d < marked.len() && marked[d] == 49u32 { b.s.block(dx + cell / 2.0 - 2.0, dy + DAY_TALL - 7.0, 4.0, 4.0, 2.0, fade(if now { 0xff1a0305u32 } else { red }, k)) }
         b.s.write(dx, dy, cell, DAY_TALL - 2.0, 13.0, if now { 600i32 } else { 400i32 }, 1i32, fade(if now { 0xff1a0305u32 } else { BONE }, k), "${d + 1}")
     }
 }

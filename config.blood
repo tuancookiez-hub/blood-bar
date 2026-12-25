@@ -8,8 +8,8 @@ pub const SIZES: Vec<(str, f64)> = [("small", 0.85), ("normal", 1.0), ("large", 
 /// `replace` is whether the bar takes the place of the Windows taskbar, `screens` whether every screen has a bar,
 /// `keys` whether the Windows key opens the bar's Start, `warn` whether to tell when a limit runs out,
 /// `tabs` whether Alt+Tab opens the list of the bar, and `hide` is the place in `HIDES`.
-pub struct Config { glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, notes: bool, quiet: bool, clips: bool, clips_key: bool, inside: bool, files: bool, volume: bool, size: u64, hide: u64, round: f64, shown: Vec<bool> }
-pub fn Config.new() -> Config { Config { glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, size: 1, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(7, true) } }
+pub struct Config { glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, notes: bool, quiet: bool, clips: bool, clips_key: bool, inside: bool, files: bool, volume: bool, next_up: bool, size: u64, colour: u64, hide: u64, round: f64, shown: Vec<bool> }
+pub fn Config.new() -> Config { Config { glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, size: 1, colour: 0, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(7, true) } }
 
 /// Lines that make no sense are passed over, so a damaged file never keeps the bar from starting.
 pub fn Config.read(lines: Vec<str>) -> Config {
@@ -19,6 +19,7 @@ pub fn Config.read(lines: Vec<str>) -> Config {
         if f.len() != 2 { continue }
         let (key, word) = (f[0].trim(), f[1].trim())
         if key == "roundness" { let r = std.num.parse_f64(word) ?? -1.0; if r >= 0.0 && r <= HALF { c.round = std.f64.floor(r) }; continue }
+        if key == "colour" { for i in 0..COLOURS.len() { if COLOURS[i].0 == word { c.colour = i } }; continue }
         if key == "size" { for i in 0..SIZES.len() { if SIZES[i].0 == word { c.size = i } }; continue }
         if key == "hide bar" { for i in 0..HIDES.len() { if HIDES[i].0 == word { c.hide = i } }; continue }
         if word != "on" && word != "off" { continue }
@@ -31,6 +32,7 @@ pub fn Config.read(lines: Vec<str>) -> Config {
         else if key == "remember copies" { c.clips = on }
         else if key == "messages in the bar" { c.inside = on }
         else if key == "find files" { c.files = on }
+        else if key == "next appointment" { c.next_up = on }
         else if key == "volume keys" { c.volume = on }
         else if key == "windows v" { c.clips_key = on }
         else if key == "notifications" { c.notes = on }
@@ -43,7 +45,7 @@ pub fn Config.read(lines: Vec<str>) -> Config {
 }
 priv fn word(on: bool) -> str { if on { "on" } else { "off" } }
 pub fn Config.lines(c: Config) -> Vec<str> {
-    let out: Vec<str> = ["glass = ${word(c.glass)}", "calm = ${word(c.calm)}", "replace taskbar = ${word(c.replace)}", "every screen = ${word(c.screens)}", "windows key = ${word(c.keys)}", "warn of limits = ${word(c.warn)}", "alt tab = ${word(c.tabs)}", "notifications = ${word(c.notes)}", "remember copies = ${word(c.clips)}", "windows v = ${word(c.clips_key)}", "find files = ${word(c.files)}", "volume keys = ${word(c.volume)}", "size = ${SIZES[c.size].0}", "messages in the bar = ${word(c.inside)}", "do not disturb = ${word(c.quiet)}", "hide bar = ${HIDES[c.hide].0}", "roundness = ${c.round.to_u64()}"]
+    let out: Vec<str> = ["glass = ${word(c.glass)}", "calm = ${word(c.calm)}", "replace taskbar = ${word(c.replace)}", "every screen = ${word(c.screens)}", "windows key = ${word(c.keys)}", "warn of limits = ${word(c.warn)}", "alt tab = ${word(c.tabs)}", "notifications = ${word(c.notes)}", "remember copies = ${word(c.clips)}", "windows v = ${word(c.clips_key)}", "find files = ${word(c.files)}", "volume keys = ${word(c.volume)}", "next appointment = ${word(c.next_up)}", "size = ${SIZES[c.size].0}", "colour = ${COLOURS[c.colour].0}", "messages in the bar = ${word(c.inside)}", "do not disturb = ${word(c.quiet)}", "hide bar = ${HIDES[c.hide].0}", "roundness = ${c.round.to_u64()}"]
     for i in 0..PARTS.len() { if i != 3 { out.push("show ${PARTS[i].0} = ${word(c.shown[i])}") } }
     out
 }

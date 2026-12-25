@@ -39,7 +39,7 @@ priv struct Bar {
     // How far the bar has sunk, 0 to 1, until when it was needed, and whether a window is in its way.
     sink: Spring, sink_done: bool, up_at: f64, way: bool, way_next: f64, keeps_room: bool
     // The notifications, and the page of the settings.
-    inbox: Inbox, page: u64, quick: Quick, clips: Clips, todo: Todo, files: Files
+    inbox: Inbox, page: u64, quick: Quick, clips: Clips, todo: Todo, files: Files, events: Events, picked_day: i64, picked: Picked, net: Net
     // Who uses the microphone and the camera.
     ear: str, eye: str, use_next: f64
     // How far the islands have parted for a message, before which one, and how wide it is.
@@ -90,7 +90,7 @@ priv const HELP: str = "bloodbar [option]
   --list            what is pinned and open, as Windows tells it"
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek } {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter } {
         let args = std.os.args()
         if args.contains("--quit") { quit_other(); return 0u8 }
         let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
@@ -144,13 +144,14 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
     let shared = shared_files(s, home)
     let kept = lines_read(s, home, "tray.txt")
     let conf = Config.read(lines_read(s, home, "settings.txt"))
+    add_pins(mut apps, lines_read(s, home, ADDED))
     take_pins(mut apps, gone)
     put_in_order(mut apps, lines_read(s, home, "order.txt"))
     let b = Bar {
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(7, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -213,7 +214,7 @@ priv fn look_at_numbers(mut b: Bar) needs { Shell, std.Unsafe } {
     b.memory = percent(b.full)
     b.cpu = percent(load)
     b.plain_day = day
-    if b.timer_ends <= 0.0 { b.day = b.plain_day.clone() }
+    if b.timer_ends <= 0.0 { b.day = day_words(b) }
     b.time = time
     b.stale = true
     b.unwritten = true
@@ -371,7 +372,7 @@ priv fn point(mut b: Bar, x: f64, y: f64) {
     }
     b.goo.aim(x, y, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
 }
-priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials } {
+priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter } {
     let thing = thing_at(b)
     if button != 1i32 && pin_at(b) is .Some(i) {
         if is_open(b) { shut(mut b) }
@@ -524,8 +525,8 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
 priv fn write_sheet(mut b: Bar) needs { Com, std.Unsafe } {
     let (y, glass, high) = (b.goo.y, b.goo.glass.to > 0.5, HALF * 2.0)
     let row = y - HALF
-    let red = if glass { 0xff8fc7ffu32 } else { 0xffff5a5cu32 }
-    let hole = if glass { 0xff10151au32 } else { 0xff140204u32 }
+    let red = accent(b, glass)
+    let hole = if glass { 0xff10151au32 } else { 0xff0c0406u32 }
     if !b.s.sheet_begin(row, high) { return }
     let x = b.parts[0].0 + PAD
     b.s.sign(x, y - 10.0, 16.0, DIM, 0xEDA2u32)
@@ -587,7 +588,7 @@ priv fn write_sheet(mut b: Bar) needs { Com, std.Unsafe } {
 
 priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     if b.unwritten { write_sheet(mut b) }
-    let (y, red) = (b.goo.y, if b.goo.glass.x > 0.5 { 0xff8fc7ffu32 } else { 0xffff5a5cu32 })
+    let (y, red) = (b.goo.y, accent(b, b.goo.glass.x > 0.5))
     let free = b.fluid.drops.len() > 0
     let top = std.f64.max(std.f64.min(b.goo.top(), b.fluid.high() - 24.0), 0.0)
     let panel = if b.sheet.rows.len() > 0 { panel_now(b) } else { Panel {} }
@@ -595,6 +596,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     if b.tip { top = std.f64.max(std.f64.min(top, y - HALF - 44.0), 0.0) }
     if b.tray_moves { top = std.f64.max(std.f64.min(top, b.py - 20.0), 0.0) }
     b.goo.numbers(mut v, panel)
+    v[78] = b.conf.colour.to_f32()
     if b.goo.side.x > 0.005 && b.child.rows.len() > 0 && b.sheet.rows.len() > 0 {
         let s = side_place(b)
         b.goo.grown(mut v, s)
@@ -634,7 +636,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
 }
 
 /// What Windows told since the last time. False when it is time to go.
-priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials } {
+priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter } {
     let e = Vec.filled<i32>(4, 0i32)
     while b.s.next(mut e) {
         let (kind, x, y) = (e[0], e[1].to_f64(), e[2].to_f64())
@@ -669,6 +671,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
                     if id != 0 && (e[3] == 2i32 || (e[3] == 0i32 && held == id)) { choose_tray(mut b, id + TRAY_ROW, e[3] == 2i32) }
                     continue
                 }
+                if e[3] == 2i32 && start_open(b) && b.hover is .Some(i) && i < CHILD { start_menu(mut b, i); continue }
                 if e[3] == 0i32 && is_open(b) && b.hover is .Some(i) && b.press == ON_ROW + i.to_i64() { if !choose_row(mut b, i) { return false } }
                 continue
             }
@@ -707,7 +710,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
     true
 }
 
-priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek } {
+priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let last = b.s.now()
     // The list of programs is read when the bar has settled.
@@ -759,6 +762,8 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
         tasks_look(mut b, now)
         files_look(mut b, now)
         use_look(mut b, now)
+        events_look(mut b, now)
+        net_rest(mut b)
         clips_watch(mut b, now)
         switch_look(mut b, now)
         hide_look(mut b, now)
@@ -786,7 +791,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
 }
 
 /// Moves the pointer along the bar by itself, without touching the real one, and tells how it went.
-priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek } {
+priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let gaps: Vec<f64> = []
     let (work, clicks, most) = (0.0f64, 0u64, 0u64)

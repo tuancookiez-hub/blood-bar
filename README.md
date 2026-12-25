@@ -12,6 +12,10 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - Start with a grid of programs, search, your own files by name, sums (`15% of 80`), timers (`timer 10`, `timer 1h 30`) and web searches, which open in your browser.
 - Messages: the islands part, tendrils of blood reach out of them and fill the gap. A click goes to the program that sent it.
 - The clock opens a timer, your notifications, a to-do list with reminders and a calendar.
+- Appointments from `.ics` files in `%LOCALAPPDATA%\BloodBar\calendars`, the next one beside the date. Simple repeats are understood; times that
+  name a time zone are taken as local.
+- A right click in Start pins a program to the bar, runs it as administrator or shows its file.
+- Four colours of blood.
 - Quick settings: volume, brightness, Bluetooth, dark mode, do not disturb and power plan.
 - Clipboard history for texts, in memory only. What password managers mark as private is skipped.
 - Volume for every app, the icons of the notification area, a bar on every screen, hiding by itself, and Alt+Tab with live windows.

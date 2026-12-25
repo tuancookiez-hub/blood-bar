@@ -174,7 +174,7 @@ priv fn draw_tiles(mut b: Bar, r: Row, x: f64, y: f64, w: f64, k: f64) needs { C
         let (name, slot) = if pinned { (b.apps[pins[i]].name.clone(), b.apps[pins[i]].slot) } else { let p = b.start.programs[b.start.found[i]].clone(); (p.name.clone(), picture_slot(b, p.id)) }
         let tx = x + each * c.to_f64()
         let chosen = !pinned && b.start.moved && i == b.start.chosen
-        if chosen || (here && over == c) { b.s.block(tx + 3.0, y + 2.0, each - 6.0, TILE - 4.0, inner_round(b.goo.round, INSET), fade(if chosen { 0x38ff5a5cu32 } else { 0x20ffffffu32 }, k)) }
+        if chosen || (here && over == c) { b.s.block(tx + 3.0, y + 2.0, each - 6.0, TILE - 4.0, inner_round(b.goo.round, INSET), fade(if chosen { (accent(b, b.goo.glass.x > 0.5) & 0xffffffu32) | 0x38000000u32 } else { 0x20ffffffu32 }, k)) }
         if k > 0.3 { b.s.icon(slot, tx + each / 2.0 - 18.0, y + 10.0, 36.0, k) }
         b.s.write(tx + 6.0, y + 52.0, each - 12.0, 24.0, 12.0, 400i32, 1i32, fade(BONE, k), name)
     }
@@ -214,6 +214,8 @@ priv fn start_sheet(b: Bar) -> Sheet {
 priv fn start_show(mut b: Bar) { let s = start_sheet(b); b.sheet = move s; b.stale = true }
 priv fn start_find(mut b: Bar) {
     b.start.moved = false
+    // Its menu goes with the list.
+    if has_side(b) { b.goo.side.to = 0.0 }
     let (first, last) = answers_for(b.start.query)
     let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
     for i in find(b.start.programs, b.start.query) { all.push(i) }

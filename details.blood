@@ -88,6 +88,7 @@ priv fn programs_sheet(b: Bar, memory: bool, from: f64) -> Sheet needs { Shell, 
     let used = n.memory - n.memory_free
     let rows: Vec<Row> = if memory { [Row.title("Memory"), Row.meter(0, "In use", "${gigabytes(used)} GB of ${gigabytes(n.memory)} GB", b.full)] }
         else { [Row.title("Processor"), Row.meter(0, "In use", b.cpu, b.load[b.load.len() - 1])] }
+    if !memory && b.net.text != "" { rows.push(Row.text("Network", b.net.text)) }
     rows.push(Row.title(if memory { "Using the most" } else { "Working the hardest" }))
     let list = b.detail.list.clone()
     list.sort_by { (a: Usage, c: Usage) -> Ordering => { let (x, y) = if memory { (a.memory, c.memory) } else { (a.cpu, c.cpu) }; if x > y { .Less } else if x < y { .Greater } else { .Equal } } }
@@ -108,7 +109,7 @@ priv fn part_at(b: Bar) -> Option<u64> {
 priv fn opens_here(b: Bar) -> bool { on_start(b) || on_more(b) || match part_at(b) { .Some(k) => k != 3 && k != 4, .None => false } }
 
 /// Opens what belongs to an island. The panel that was there has just been told to go.
-priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe } {
+priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe, Meter } {
     let (x, w) = b.parts[k]
     let (from, still) = (x + w / 2.0, b.goo.open.x > 0.5)
     if k == 0 {
@@ -120,22 +121,25 @@ priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe
         b.detail.was.clear()
         look_at_programs(mut b)
         b.detail.next = b.s.now() + 1.0
+        if k == 2 { net_begin(mut b) }
         let s = programs_sheet(b, k == 1, from)
         show_sheet(mut b, move s)
     } else if k == 6 {
         if b.sheet.which is .Calendar && still { return }
         b.month = 0i64
+        b.picked_day = day_today(b.s)
         b.week_from = first_weekday(b.s)
         let s = calendar_sheet(b, from)
         show_sheet(mut b, move s)
     }
 }
 /// The numbers go on while the panel is open.
-priv fn detail_look(mut b: Bar, now: f64) needs { Os, Shell, Look, std.Unsafe } {
+priv fn detail_look(mut b: Bar, now: f64) needs { Os, Shell, Look, std.Unsafe, Meter } {
     let memory = b.sheet.which is .Memory
     if !is_open(b) || !(memory || b.sheet.which is .Processor) || now < b.detail.next { return }
     b.detail.next = now + 2.0
     look_at_programs(mut b)
+    if !memory { net_look(mut b) }
     let s = programs_sheet(b, memory, b.sheet.from)
     b.sheet = move s
     b.stale = true

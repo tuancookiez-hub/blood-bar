@@ -131,6 +131,6 @@ priv fn draw_dial(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64) needs { 
     }
     let bx = x + CELL_WIDE * 3.0
     let ready = b.dial >= 1.0
-    b.s.block(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, round, fade(if !ready { 0x18ffffffu32 } else if over == 3 { 0xffff7a7cu32 } else { red }, k))
+    b.s.block(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, round, fade(if !ready { 0x18ffffffu32 } else if over == 3 { (red & 0xffffffu32) | 0xd8000000u32 } else { red }, k))
     b.s.write(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, 13.5, 600i32, 1i32, fade(if ready { 0xff1a0305u32 } else { DIM }, k), "Start")
 }

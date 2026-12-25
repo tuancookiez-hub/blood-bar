@@ -1,0 +1,37 @@
+namespace bloodbar
+
+priv fn december(d: i64) -> i64 { day_number(2026i64, 12i64, d) }
+
+test "dates and back" { for d in [0i64, 59, 60, 11016, 20813, 20814, 30000] { let (y, m, k) = date_of(d); assert day_number(y, m, k) == d } }
+test "a calendar file" {
+    let l = read_ics([
+        "BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:a", "SUMMARY:Lunch\\, with a very", "  long name", "DTSTART;TZID=\"Europe/Berlin\":20261228T123000", "DTEND:20261228T133000", "BEGIN:VALARM", "SUMMARY:wrong", "END:VALARM", "END:VEVENT",
+        "BEGIN:VEVENT", "UID:b", "SUMMARY:Holiday", "DTSTART;VALUE=DATE:20261224", "DTEND;VALUE=DATE:20261227", "END:VEVENT",
+        "BEGIN:VEVENT", "UID:c", "SUMMARY:Run", "DTSTART:20261201T070000", "RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=5", "EXDATE:20261203T070000", "END:VEVENT",
+        "BEGIN:VEVENT", "UID:c", "SUMMARY:Run late", "DTSTART:20261208T090000", "RECURRENCE-ID:20261208T070000", "END:VEVENT",
+        "BEGIN:VEVENT", "UID:d", "SUMMARY:Off", "STATUS:CANCELLED", "DTSTART:20261201T070000", "END:VEVENT", "END:VCALENDAR"])
+    assert l.len() == 4
+    assert l[0].text == "Lunch, with a very long name" && l[0].at == 750i64 && event_on(l[0], december(28i64)) && !event_on(l[0], december(29i64))
+    assert event_on(l[1], december(24i64)) && event_on(l[1], december(26i64)) && !event_on(l[1], december(27i64))
+    assert event_on(l[2], december(1i64)) && !event_on(l[2], december(3i64)) && !event_on(l[2], december(8i64)) && event_on(l[2], december(10i64)) && event_on(l[2], december(15i64)) && !event_on(l[2], december(17i64))
+    assert event_on(l[3], december(8i64))
+}
+test "months and years" {
+    // The second Monday of a month, and its last Friday.
+    let e = Event { day: day_number(2026i64, 1i64, 12i64), every: 3, days: 1, nth: 2i64 }
+    assert event_on(e, day_number(2026i64, 2i64, 9i64)) && !event_on(e, day_number(2026i64, 2i64, 16i64))
+    let f = Event { day: day_number(2026i64, 1i64, 30i64), every: 3, days: 16, nth: -1i64 }
+    assert event_on(f, day_number(2026i64, 2i64, 27i64)) && !event_on(f, day_number(2026i64, 2i64, 20i64))
+    let g = Event { day: day_number(2020i64, 5i64, 4i64), every: 4 }
+    assert event_on(g, day_number(2027i64, 5i64, 4i64)) && !event_on(g, day_number(2027i64, 5i64, 5i64))
+}
+test "own pins" {
+    let apps: Vec<App> = []
+    add_pins(mut apps, ["c:\\a\\a.exe\tid\tA\tshell:AppsFolder\\id", "broken"])
+    add_pins(mut apps, ["c:\\a\\a.exe\tid\tA\tshell:AppsFolder\\id"])
+    assert apps.len() == 1 && apps[0].pinned && apps[0].name == "A"
+    assert speed_words(1500000.0) == "1.5 MB/s" && speed_words(2400.0) == "2 KB/s"
+    let c = Config.new()
+    c.colour = 2
+    assert Config.read(c.lines()).colour == 2
+}

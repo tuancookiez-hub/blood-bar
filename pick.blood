@@ -1,0 +1,185 @@
+/// The menu of a program in Start, the user's own pins, the colour of the blood, and how fast the network runs.
+namespace bloodbar
+
+priv const ID_SHELL_ITEM_2: (u64, u64) = (0x4307919f7e9fb0d3u64, 0x930c3160189b2eabu64)
+/// Where an entry of Start leads: its program file.
+priv const LINK_TARGET: (u64, u64) = (0x4a422b51b9b4b3fcu64, 0x25cfaf464132d8b5u64)
+
+/// What was right-clicked in Start. `file` is empty for programs from the Store.
+pub struct Picked { name: str, id: str, key: str, launch: str, file: str, program: bool }
+pub fn Picked.new() -> Picked { Picked { name: "", id: "", key: "", launch: "", file: "", program: false } }
+
+priv const P_OPEN: u64 = 1
+priv const P_ADMIN: u64 = 2
+priv const P_FOLDER: u64 = 3
+priv const P_PIN: u64 = 4
+priv const P_UNPIN: u64 = 5
+priv const P_REMOVE: u64 = 6
+
+/// The program file behind an entry of Start, or nothing.
+priv fn program_target(s: Screen, id: str) -> str needs { Os, Com, std.Unsafe } {
+    let m = s.m
+    let _ = put_text(m + 1024, 1000, "shell:AppsFolder\\$id")
+    put_long(m + 512, 0)
+    if Os.item(m + 1024, 0, put_id(m, ID_SHELL_ITEM_2), m + 512) < 0i32 { return "" }
+    let item = get_long(m + 512)
+    let _ = put_id(m, LINK_TARGET)
+    put(m + 16, 2u32)
+    put_long(m + 512, 0)
+    let out = ""
+    if Com.c2(at(item, 17), item, m, m + 512) >= 0i32 && get_long(m + 512) != 0 { let p = get_long(m + 512); out = get_text(p, 1000); Os.memory_free(p) }
+    let_go(item)
+    if out.contains(":\\") { out } else { "" }
+}
+priv fn is_pinned(b: Bar, key: str) -> bool { b.apps.any({ a => a.pinned && a.key == key }) }
+
+/// Opens the menu for what is under the pointer in Start.
+priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
+    let r = row_of(b, i)
+    let (p, n) = (Picked.new(), b.start.programs.len())
+    if r.kind is .Tiles && r.id < TILE_ALL {
+        let (pins, k) = (start_pins(b), (r.id - TILE_PINS) * ACROSS + tile_column(b))
+        if k >= pins.len() { return }
+        let a = b.apps[pins[k]].clone()
+        p = Picked { name: a.name.clone(), id: a.id.clone(), key: a.key.clone(), launch: a.launch.clone(), file: if a.key.contains(":\\") { a.key.clone() } else { "" }, program: true }
+    } else {
+        if r.kind is .Tiles { let k = b.start.first + (r.id - TILE_ALL) * ACROSS + tile_column(b); if k < b.start.found.len() { n = b.start.found[k] } }
+        else if r.kind is .Picture && r.id >= PROGRAM { n = r.id - PROGRAM }
+        if n >= ANSWER {
+            // A file that was found.
+            if n - ANSWER >= b.start.answers.len() { return }
+            let act = b.start.answers[n - ANSWER].act.clone()
+            if !act.starts_with("open:") || !act.contains(":\\") { return }
+            let path = act.replace("open:", "")
+            let parts = path.split("\\")
+            p = Picked { name: parts[parts.len() - 1].clone(), id: "", key: "", launch: path.clone(), file: path, program: false }
+        } else {
+            if n >= b.start.programs.len() { return }
+            let g = b.start.programs[n].clone()
+            let file = program_target(b.s, g.id)
+            p = Picked { name: g.name.clone(), id: g.id.clone(), key: key_of(file, g.id), launch: program_file(g), file, program: true }
+        }
+    }
+    let rows: Vec<Row> = [Row.title(short_text(p.name, 28)), Row.button(P_OPEN, "Open")]
+    if p.program && p.file != "" { rows.push(Row.button(P_ADMIN, "Run as administrator")) }
+    if p.file != "" { rows.push(Row.button(P_FOLDER, "Show its file")) }
+    if p.program && p.key != "" { rows.push(if is_pinned(b, p.key) { Row.button(P_UNPIN, "Unpin from this bar") } else { Row.button(P_PIN, "Pin to this bar") }) }
+    if p.program { rows.push(Row.button(P_REMOVE, "Uninstall in Windows settings")) }
+    b.picked = p
+    let from = b.sheet.from
+    grow_side(mut b, Sheet { which: .AppMenu, rows, wide: 250.0, from })
+}
+priv fn choose_pick(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
+    let p = b.picked.clone()
+    if id == P_PIN || id == P_UNPIN {
+        if id == P_PIN { pin_app(mut b, p.key, p.id, p.name, p.launch) } else { unpin_app(mut b, p.key) }
+        b.goo.side.to = 0.0
+        start_show(mut b)
+        arrange(mut b)
+        return
+    }
+    if id != P_OPEN && id != P_ADMIN && id != P_FOLDER && id != P_REMOVE { return }
+    b.start.ran = true
+    shut(mut b)
+    if id == P_OPEN { let _ = open_file(b.s, p.launch) }
+    else if id == P_ADMIN { let _ = open_as(b.s, "runas", p.launch, "") }
+    else if id == P_FOLDER { let _ = open_as(b.s, "", "explorer.exe", "/select,\"${p.file}\"") }
+    else { let _ = open_as(b.s, "", "ms-settings:appsfeatures", "") }
+}
+
+// ---- the user's own pins ----
+priv const ADDED: str = "added.txt"
+/// Lines of program, app name, name, and what to open.
+pub fn add_pins(mut apps: Vec<App>, added: Vec<str>) {
+    for l in added {
+        let f = l.split("\t")
+        if f.len() != 4 || f[0] == "" { continue }
+        let there = false
+        for a in mut apps { if a.key == f[0] || same_program(a.key, f[0]) { a.pinned = true; there = true } }
+        if !there { apps.push(new_app(f[0], f[1], f[2], f[3], true)) }
+    }
+}
+priv fn pin_app(mut b: Bar, key: str, id: str, name: str, launch: str) needs { Os, std.Unsafe } {
+    b.gone.retain(|k| k != key)
+    let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone)
+    let line = "$key\t$id\t$name\t$launch"
+    add_pins(mut b.apps, [line.clone()])
+    let all = lines_read(b.s, b.home, ADDED)
+    all.retain(|l| !l.starts_with("$key\t"))
+    all.push(line)
+    let _ = lines_write(b.s, b.home, ADDED, all)
+    b.listed = "?"
+    b.rescan = b.s.now() + 0.05
+}
+priv fn unpin_app(mut b: Bar, key: str) needs { Os, std.Unsafe } {
+    for i in 0..b.apps.len() { if b.apps[i].key == key { b.apps[i].pinned = false } }
+    if !b.gone.contains(key) { b.gone.push(key.clone()) }
+    let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone)
+    let all = lines_read(b.s, b.home, ADDED)
+    all.retain(|l| !l.starts_with("$key\t"))
+    let _ = lines_write(b.s, b.home, ADDED, all)
+    b.listed = "?"
+    b.rescan = b.s.now() + 0.05
+}
+
+// ---- the colour ----
+/// The name in the file, in the settings, and the bright form of it for words and marks. The liquid itself is coloured in win/blood.hlsl.
+pub const COLOURS: Vec<(str, str, u32)> = [("blood", "Blood", 0xffff5a5cu32), ("ink", "Ink", 0xff6fa8ffu32), ("venom", "Venom", 0xff86dd5cu32), ("violet", "Violet", 0xffc48affu32)]
+priv fn accent(b: Bar, glass: bool) -> u32 { if glass { 0xff8fc7ffu32 } else { COLOURS[b.conf.colour].2 } }
+
+// ---- the network ----
+/// Windows' own counters. The bar itself has no part in what goes over the line.
+pub shareable extern service Meter {
+    priv fn open(from: u64, user: u64, out: u64) -> u32 = "PdhOpenQueryW";
+    priv fn add(q: u64, path: u64, user: u64, out: u64) -> u32 = "PdhAddEnglishCounterW";
+    priv fn collect(q: u64) -> u32 = "PdhCollectQueryData";
+    priv fn list(c: u64, how: u32, size: u64, n: u64, out: u64) -> u32 = "PdhGetFormattedCounterArrayW";
+    priv fn end(q: u64) -> u32 = "PdhCloseQuery";
+}
+pub struct Net { query: u64, down: u64, up: u64, text: str }
+pub fn Net.new() -> Net { Net { query: 0, down: 0, up: 0, text: "" } }
+pub fn speed_words(bytes: f64) -> str {
+    if bytes >= 1000000.0 { "${std.text.fmt_f64_fixed(bytes / 1000000.0, 1)} MB/s" } else { "${(bytes / 1000.0 + 0.5).to_u64()} KB/s" }
+}
+priv fn net_begin(mut b: Bar) needs { Meter, std.Unsafe } {
+    let m = b.s.m
+    b.net.text = "Measuring\u{2026}"
+    if b.net.query != 0 { return }
+    put_long(m + 512, 0)
+    if Meter.open(0, 0, m + 512) != 0u32 { b.net.text = ""; return }
+    b.net.query = get_long(m + 512)
+    let _ = put_text(m + 1024, 100, "\\Network Interface(*)\\Bytes Received/sec")
+    put_long(m + 512, 0)
+    let _ = Meter.add(b.net.query, m + 1024, 0, m + 512)
+    b.net.down = get_long(m + 512)
+    let _ = put_text(m + 1024, 100, "\\Network Interface(*)\\Bytes Sent/sec")
+    put_long(m + 512, 0)
+    let _ = Meter.add(b.net.query, m + 1024, 0, m + 512)
+    b.net.up = get_long(m + 512)
+    let _ = Meter.collect(b.net.query)
+}
+priv fn net_list(c: u64, m: u64) -> Vec<f64> needs { Meter, std.Unsafe } {
+    let out: Vec<f64> = []
+    put(m, 60000u32)
+    put(m + 4, 0u32)
+    if c == 0 || Meter.list(c, 0x200u32, m, m + 4, m + LIST) != 0u32 { return out }
+    for i in 0..std.num.min(get(m + 4).to_u64(), 100) {
+        let at = m + LIST + i * 24
+        out.push(if get(at + 8) <= 1u32 { std.ffi.Ptr.from_raw<f64>(at + 16).read() } else { 0.0 })
+    }
+    out
+}
+/// Only while the panel is open. The busiest line counts: a tunnel would be counted twice in a sum.
+priv fn net_look(mut b: Bar) needs { Meter, std.Unsafe } {
+    if b.net.query == 0 || Meter.collect(b.net.query) != 0u32 { return }
+    let (down, up) = (net_list(b.net.down, b.s.m), net_list(b.net.up, b.s.m))
+    if down.len() == 0 || down.len() != up.len() { return }
+    let best: u64 = 0
+    for i in 0..down.len() { if down[i] + up[i] > down[best] + up[best] { best = i } }
+    b.net.text = "\u{2193} ${speed_words(down[best])}   \u{2191} ${speed_words(up[best])}"
+}
+priv fn net_rest(mut b: Bar) needs { Meter } {
+    if b.net.query == 0 || (is_open(b) && b.sheet.which is .Processor) { return }
+    let _ = Meter.end(b.net.query)
+    b.net = Net.new()
+}
