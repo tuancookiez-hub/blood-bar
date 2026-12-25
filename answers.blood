@@ -1,0 +1,129 @@
+/// What Start finds besides programs: sums, timers, pages of the Windows settings, and web searches. The bar itself never goes online:
+/// an address is only handed to the browser, when the user chooses it.
+namespace bloodbar
+
+/// `act` says what to do: `copy:`, `timer:` or `open:` and with what.
+pub struct Answer { text: str, sign: u32, act: str }
+/// Places in the list of what was found from here on are answers and not programs.
+priv const ANSWER: u64 = 1000000
+
+priv const PAGES: Vec<(str, str)> = [("Display", "display"), ("Sound", "sound"), ("Bluetooth and devices", "bluetooth"), ("Wi-Fi", "network-wifi"), ("Network and internet", "network"), ("Wallpaper", "personalization-background"), ("Colours", "personalization-colors"), ("Installed apps", "appsfeatures"), ("Uninstall a program", "appsfeatures"), ("Default apps", "defaultapps"), ("Startup apps", "startupapps"), ("Windows Update", "windowsupdate"), ("Power and sleep", "powersleep"), ("Storage", "storagesense"), ("Mouse", "mousetouchpad"), ("Keyboard", "easeofaccess-keyboard"), ("Language and region", "regionlanguage"), ("Date and time", "dateandtime"), ("Printers and scanners", "printers"), ("Accounts", "yourinfo"), ("Privacy and security", "privacy"), ("Notifications", "notifications"), ("Night light", "nightlight"), ("Taskbar", "taskbar"), ("About this PC", "about")]
+priv const PLACES: Vec<(str, str, str)> = [("yt", "YouTube", "https://www.youtube.com/results?search_query="), ("gh", "GitHub", "https://github.com/search?q="), ("wiki", "Wikipedia", "https://en.wikipedia.org/w/index.php?search="), ("maps", "Google Maps", "https://www.google.com/maps/search/"), ("so", "Stack Overflow", "https://stackoverflow.com/search?q="), ("crates", "crates.io", "https://crates.io/search?q=")]
+
+// ---- sums ----
+priv struct Sum { c: Vec<u32>, i: u64, deep: u64, bad: bool }
+priv fn Sum.next(s: Sum) -> u32 { if s.i < s.c.len() { s.c[s.i] } else { 0u32 } }
+priv fn Sum.eat(mut s: Sum, c: u32) -> bool { if s.next() == c { s.i = s.i + 1; true } else { false } }
+priv fn Sum.sum(mut s: Sum) -> f64 {
+    s.deep = s.deep + 1
+    if s.deep > 60 { s.bad = true; return 0.0 }
+    let v = s.product()
+    while !s.bad { if s.eat(43u32) { v = v + s.product() } else if s.eat(45u32) { v = v - s.product() } else { break } }
+    s.deep = s.deep - 1
+    v
+}
+priv fn Sum.product(mut s: Sum) -> f64 {
+    let v = s.signed_one()
+    while !s.bad { if s.eat(42u32) { v = v * s.signed_one() } else if s.eat(47u32) { v = v / s.signed_one() } else if s.next() == 40u32 { v = v * s.signed_one() } else { break } }
+    v
+}
+priv fn Sum.signed_one(mut s: Sum) -> f64 {
+    let less = false
+    while s.next() == 45u32 || s.next() == 43u32 { if s.next() == 45u32 { less = !less }; s.i = s.i + 1 }
+    let v = s.atom()
+    while s.eat(37u32) { v = v / 100.0 }
+    if s.eat(94u32) {
+        s.deep = s.deep + 1
+        if s.deep > 60 { s.bad = true; return 0.0 }
+        v = std.f64.pow(v, s.signed_one())
+        s.deep = s.deep - 1
+    }
+    if less { -v } else { v }
+}
+priv fn Sum.atom(mut s: Sum) -> f64 {
+    if s.eat(40u32) { let v = s.sum(); if !s.eat(41u32) { s.bad = true }; return v }
+    let word = ""
+    while (s.next() >= 48u32 && s.next() <= 57u32) || s.next() == 46u32 { word.push_scalar(s.next()); s.i = s.i + 1 }
+    if word != "" { return std.num.parse_f64(word) catch { _ => { s.bad = true; 0.0 } } }
+    while s.next() >= 97u32 && s.next() <= 122u32 { word.push_scalar(s.next()); s.i = s.i + 1 }
+    if word == "pi" { return 3.141592653589793 }
+    if word == "" || !s.eat(40u32) { s.bad = true; return 0.0 }
+    let v = s.sum()
+    if !s.eat(41u32) { s.bad = true }
+    if word == "sqrt" { std.f64.sqrt(v) } else if word == "sin" { std.f64.sin(v) } else if word == "cos" { std.f64.cos(v) } else if word == "ln" { std.f64.ln(v) }
+    else if word == "log" { std.f64.log10(v) } else if word == "abs" { std.f64.abs(v) } else if word == "round" { std.f64.floor(v + 0.5) } else { s.bad = true; 0.0 }
+}
+/// `2*(3+4)`, `15% of 80`, `sqrt(2)`. A number alone is no sum.
+pub fn sum_of(text: str) -> Option<str> {
+    let t = text.trim().lower().replace(" of ", "*").replace(" ", "").replace(",", ".")
+    if t.ends_with("=") { t = shorter(t) }
+    let (c, digits, others) = (signs(t), false, false)
+    for x in c { if x >= 48u32 && x <= 57u32 { digits = true } else if x != 46u32 { others = true } }
+    if !others || (!digits && !t.contains("pi")) { return .None }
+    let s = Sum { c, i: 0, deep: 0, bad: false }
+    let v = s.sum()
+    if s.bad || s.i < s.c.len() || !(std.f64.abs(v) < 1.0e15) { return .None }
+    if v == std.f64.floor(v) { return .Some("${v.to_i64()}") }
+    let out = std.text.fmt_f64_fixed(v, 10)
+    while out.ends_with("0") { out = shorter(out) }
+    if out.ends_with(".") { out = shorter(out) }
+    .Some(out)
+}
+
+// ---- the web ----
+/// Letters, digits and a few signs stay; every other byte becomes % and two digits.
+pub fn web_text(t: str) -> str {
+    let out = ""
+    for i in 0..t.len() {
+        let c = t.byte(i).to_u32()
+        if (c >= 97u32 && c <= 122u32) || (c >= 65u32 && c <= 90u32) || (c >= 48u32 && c <= 57u32) || c == 45u32 || c == 46u32 || c == 95u32 { out.push_scalar(c); continue }
+        out.push("%")
+        for d in [c >> 4u32, c & 15u32] { out.push_scalar(if d < 10u32 { 48u32 + d } else { 55u32 + d }) }
+    }
+    out
+}
+/// Something like `example.com/page`.
+pub fn is_address(t: str) -> bool {
+    if t.starts_with("https://") || t.starts_with("http://") { return !t.contains(" ") && t.len() > 10 }
+    if t.contains(" ") || t.contains("\\") || t.contains(":") || t.contains("@") { return false }
+    let parts = t.split("/")[0].split(".")
+    if parts.len() < 2 { return false }
+    for p in parts { if p == "" { return false } }
+    let end = parts[parts.len() - 1].lower()
+    if end.len() < 2 || end == "exe" || end == "txt" { return false }
+    for c in signs(end) { if c < 97u32 || c > 122u32 { return false } }
+    true
+}
+
+/// Those that come before the programs, and those after.
+priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
+    let (first, last): (Vec<Answer>, Vec<Answer>) = ([], [])
+    let q = query.trim().clone()
+    if q == "" { return (first, last) }
+    if q.lower().starts_with("timer ") {
+        let n = std.num.parse_f64(q.lower().replace("timer ", "").replace("min", "").trim()) ?? 0.0
+        if n >= 1.0 && n <= 1440.0 { first.push(Answer { text: "Start a timer for ${n.to_u64()} minutes", sign: 0xE916u32, act: "timer:${n.to_u64()}" }) }
+    }
+    if sum_of(q) is .Some(v) { first.push(Answer { text: "= $v     Enter copies it", sign: 0xE8EFu32, act: "copy:$v" }) }
+    if is_address(q) { first.push(Answer { text: "Open $q", sign: 0xE774u32, act: if q.contains("://") { "open:$q" } else { "open:https://$q" } }) }
+    for (key, name, base) in PLACES {
+        if q.lower().starts_with("$key ") {
+            let words = q.split(" ")
+            let rest = ""
+            for i in 1..words.len() { if words[i] != "" { if rest != "" { rest.push(" ") }; rest.push(words[i]) } }
+            if rest != "" { first.push(Answer { text: "$name: $rest", sign: 0xE774u32, act: "open:$base${web_text(rest)}" }) }
+        }
+    }
+    let pages: u64 = 0
+    for (name, page) in PAGES { if pages < 4 && score(q, name) > 0i64 { pages = pages + 1; last.push(Answer { text: "$name, Windows settings", sign: 0xE713u32, act: "open:ms-settings:$page" }) } }
+    last.push(Answer { text: "Search the web for $q", sign: 0xE721u32, act: "open:https://www.google.com/search?q=${web_text(q)}" })
+    (first, last)
+}
+priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsafe } {
+    if a.act.starts_with("open:") { b.start.ran = open_as(b.s, "", a.act.strip_prefix("open:") catch { _ => "" }, "") }
+    else if a.act.starts_with("copy:") {
+        let t = a.act.replace("copy:", "")
+        if copy_text(b.s, t) { b.notices.push(Notice { title: t.clone(), text: "Copied" }) }
+    } else if a.act.starts_with("timer:") { timer_start(mut b, std.num.parse_f64(a.act.replace("timer:", "")) ?? 5.0) }
+    shut(mut b)
+}

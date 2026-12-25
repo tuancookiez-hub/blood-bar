@@ -1,0 +1,7 @@
+namespace bloodbar
+
+test "corners of screens, also left of and above the main one" {
+    assert corner("3440,0") == .Some(3440)
+    assert corner("-1920,-200") == .Some(0xFFFFFF38FFFFF880u64)
+    assert corner("") is .None && corner("5") is .None && corner("a,b") is .None
+}

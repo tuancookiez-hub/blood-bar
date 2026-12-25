@@ -1,0 +1,10 @@
+.blood/
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
+out/
+# Pictures of a real desktop stay out until each was looked at.
+design/*.png
+notes/

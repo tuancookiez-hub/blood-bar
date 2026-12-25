@@ -1,0 +1,49 @@
+namespace bloodbar
+
+priv fn four_put(mut b: Vec<u8>, at: u64, v: u32) { for k in 0..4u64 { b[at + k] = ((v >> (k * 8).to_u32()) & 255u32).to_u8() } }
+priv fn message(what: u32, uid: u32, flags: u32, tip: str) -> Vec<u8> {
+    let b = Vec.filled<u8>(964, 0u8)
+    four_put(mut b, 0, 0x34753423u32); four_put(mut b, 4, what); four_put(mut b, 12, 0xFFFFFF00u32)
+    four_put(mut b, 16, uid); four_put(mut b, 20, flags); four_put(mut b, 24, 1234u32)
+    for i in 0..tip.len() { b[32 + i * 2] = tip.byte(i) }
+    b
+}
+priv fn tell(mut l: Vec<TrayIcon>, mut last: u64, b: Vec<u8>) -> u64 { let .Some(r) = Request.read(b) else { return 99 }; take_request(mut l, r, mut last) }
+
+test "the life of a tray icon" {
+    let l: Vec<TrayIcon> = []
+    let last: u64 = 0
+    // Changing one nobody knows does nothing.
+    assert tell(mut l, mut last, message(1u32, 7u32, 5u32, "x")) == 0
+    assert tell(mut l, mut last, message(0u32, 7u32, 5u32, "Player")) == 0
+    assert l.len() == 1 && l[0].tip == "Player" && l[0].window == -256i64 && l[0].callback == 1234u32
+    assert tell(mut l, mut last, message(0u32, 8u32, 5u32, "Other")) == 1
+    assert l[0].id != l[1].id
+    assert tell(mut l, mut last, message(1u32, 7u32, 4u32, "Paused")) == 0
+    assert l[0].tip == "Paused"
+    let other = l[1].id
+    let _ = tell(mut l, mut last, message(2u32, 7u32, 0u32, ""))
+    assert l.len() == 1 && l[0].id == other
+}
+test "rubbish is refused" {
+    assert Request.read([]) is .None
+    assert Request.read(Vec.filled<u8>(50, 1u8)) is .None
+    let short = message(0u32, 1u32, 4u32, "abc")
+    short.truncate(40)
+    let .Some(r) = Request.read(short) else { assert false; return }
+    assert r.tip.len() <= 4 && r.version == 0u32
+}
+test "apps keep the order they were dragged into" {
+    let apps = pinned_apps("a.lnk\tC:\\a.exe\t\ta\t1\nb.lnk\tC:\\b.exe\t\tb\t2\nc.lnk\tC:\\c.exe\t\tc\t3\n")
+    put_in_order(mut apps, ["c:\\c.exe", "c:\\gone.exe", "c:\\a.exe"])
+    assert apps[0].name == "c" && apps[1].name == "a" && apps[2].name == "b"
+}
+test "a tray icon goes where it is dropped" {
+    let k: Vec<str> = ["a", "b", "c"]
+    put_key(mut k, "c", "a")
+    assert k == ["c", "a", "b"]
+    put_key(mut k, "d", "b")
+    assert k == ["c", "a", "d", "b"]
+    put_key(mut k, "c", "")
+    assert k == ["a", "d", "b", "c"]
+}

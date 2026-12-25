@@ -1,0 +1,409 @@
+/// What stands in each panel, and what its rows do.
+namespace bloodbar
+
+priv const TASKS: u64 = 1
+priv const SETTINGS: u64 = 2
+priv const QUIT_BAR: u64 = 3
+priv const KEEP: u64 = 4
+priv const BACK: u64 = 5
+priv const REPLACE: u64 = 6
+/// Seconds to answer whether to keep the bar instead of the taskbar.
+priv const ASKS: f64 = 30.0
+priv const STARTUP: u64 = 7
+priv const OPEN: u64 = 10
+priv const ADMIN: u64 = 11
+priv const FOLDER: u64 = 12
+priv const UNPIN: u64 = 13
+priv const PIN: u64 = 14
+priv const CLOSE: u64 = 15
+priv const ROUND: u64 = 16
+priv const GLASS: u64 = 20
+priv const CALM: u64 = 21
+priv const SCREENS: u64 = 22
+priv const KEYS_SWITCH: u64 = 23
+priv const TABS_SWITCH: u64 = 780
+priv const HIDE_BAR: u64 = 781
+priv const WARN: u64 = 24
+/// Beside the place of an app that did not fit.
+priv const MORE: u64 = 4000
+/// Beside the number of a tray icon.
+priv const TRAY_ROW: u64 = 1000
+/// Beside the number of an island.
+priv const SHOW: u64 = 30
+
+priv fn is_open(b: Bar) -> bool { b.goo.open.to > 0.5 }
+priv fn show_sheet(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe } {
+    thumbs_hide(mut b)
+    b.sheet = move s
+    b.goo.side.put(0.0)
+    b.goo.side.to = 0.0
+    // What a right click opens grows out of the bar, and anew when it was open elsewhere.
+    b.goo.flesh = b.sheet.which is .AppMenu || b.sheet.which is .BarMenu
+    b.goo.open.w = if b.goo.flesh && !b.conf.calm { 17.0 } else if b.goo.flesh { 26.0 } else { 13.0 }
+    b.goo.open.z = if b.goo.flesh { 1.0 } else { 0.85 }
+    if b.goo.flesh { b.goo.open.put(0.0) }
+    b.goo.open.to = 1.0
+    b.hover = .None
+    // Forget what was pressed before, or it would close at once.
+    for k in [1i32, 2i32, 27i32] { let _ = Shell.key(k) }
+    b.stale = true
+    arrange(mut b)
+}
+priv fn shut(mut b: Bar) needs { Os, Com, std.Unsafe } { thumbs_hide(mut b); b.goo.open.to = 0.0; if b.goo.flesh { b.goo.open.w = 20.0 }; b.goo.side.to = 0.0; b.goo.side.w = 16.0; b.hover = .None; b.stale = true; arrange(mut b) }
+
+/// Where the second panel lies, beside the first one, and where it grows from.
+priv fn side_place(b: Bar) -> Growth {
+    let (top, screen) = (b.goo.y - HALF, b.s.wide())
+    let p = b.sheet.place(top, screen)
+    let (half, tall) = (b.child.wide / 2.0, b.child.tall() / 2.0)
+    // To the right, unless the screen ends there.
+    let dir = if p.x + p.half + 16.0 + half * 2.0 + 12.0 <= screen { 1.0 } else { -1.0 }
+    let y = p.y - p.tall + RIM
+    for r in b.sheet.rows { if r.id == SETTINGS { y = y + r.tall() / 2.0; break }; y = y + r.tall() }
+    Growth { panel: Panel { x: p.x + dir * (p.half + 16.0 + half), y: top - 12.0 - tall, half, tall, from: p.x }, root_x: p.x + dir * (p.half - 8.0), root_y: y, dir }
+}
+priv fn has_side(b: Bar) -> bool { b.goo.side.to > 0.5 }
+priv fn grow_side(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe } {
+    b.child = move s
+    b.goo.side.to = 1.0
+    b.goo.side.w = if b.conf.calm { 24.0 } else { 12.0 }
+    b.goo.pulse(b.sheet.from, 0.7)
+    b.stale = true
+    arrange(mut b)
+}
+/// Rows of the second panel count from here.
+priv const CHILD: u64 = 100
+priv fn row_of(b: Bar, i: u64) -> Row { if i >= CHILD { b.child.rows[i - CHILD].clone() } else { b.sheet.rows[i].clone() } }
+priv fn row_on(mut b: Bar, i: u64, on: bool) { if i >= CHILD { b.child.rows[i - CHILD].on = on } else { b.sheet.rows[i].on = on } }
+
+/// The menu keeps the app's key and its windows as they are now. The apps may change places while it is open.
+priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
+    let a = b.apps[i].clone()
+    b.menu_key = a.key.clone()
+    b.menu_windows = [w.id for w in a.windows]
+    let many = a.windows.len()
+    let rows: Vec<Row> = [Row.title(a.name), Row.button(OPEN, if many > 0 { "Open another window" } else { "Open" })]
+    if a.key.contains(":\\") { rows.push(Row.button(ADMIN, "Run as administrator")); rows.push(Row.button(FOLDER, "Show its file")) }
+    if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else if b.gone.contains(a.key) { rows.push(Row.button(PIN, "Pin to this bar")) }
+    if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
+    Sheet { which: .AppMenu, rows, wide: 230.0, from: app_x(b, i) }
+}
+priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(TASKS, "Task Manager"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 200.0, from } }
+priv fn round_row(r: f64) -> Row { Row { text: "Roundness", note: "${r.to_u64()}", ..Row.slider(ROUND, r / HALF) } }
+/// The corners follow the slider while it is held.
+priv fn round_along(mut b: Bar) {
+    let p = if has_side(b) { side_place(b).panel } else { b.sheet.place(b.goo.y - HALF, b.s.wide()) }
+    let r = std.f64.floor(slider_after(p, b.px, LABEL) * HALF + 0.5)
+    if r == b.conf.round { return }
+    b.conf.round = r
+    b.goo.round = r
+    for i in 0..b.sheet.rows.len() { if b.sheet.rows[i].id == ROUND { b.sheet.rows[i] = round_row(r) } }
+    for i in 0..b.child.rows.len() { if b.child.rows[i].id == ROUND { b.child.rows[i] = round_row(r) } }
+    b.stale = true
+}
+priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
+    // Only the main bar can do these.
+    let rows: Vec<Row> = if b.s.side == "" { [Row.title("Taskbar"), Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), Row.switch(KEYS_SWITCH, "Windows key opens Start here", b.conf.keys), Row.switch(TABS_SWITCH, "Alt+Tab opens here", b.conf.tabs)] } else { [] }
+    for r in [Row.title("Look"), Row.switch(GLASS, "Glass instead of blood", b.conf.glass), round_row(b.conf.round), Row.switch(CALM, "Calm, without splashes", b.conf.calm), Row.switch(SCREENS, "On every screen", b.conf.screens), Row.switch(WARN, "Warn when Claude runs out", b.conf.warn), Row { note: HIDES[b.conf.hide].1.clone(), ..Row.button(HIDE_BAR, "Hide the bar") }, Row.title("On the bar")] { rows.push(r.clone()) }
+    for i in 0..PARTS.len() { if i != 3 { rows.push(Row.switch(SHOW + i, PARTS[i].1, b.conf.shown[i])) } }
+    Sheet { which: .Settings, rows, wide: 320.0, from }
+}
+priv fn claude_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
+    let now = date_now(b.s)
+    let rows: Vec<Row> = [Row.title("Claude limit")]
+    for (name, limit) in [("5 hours", b.claude.limits.short), ("Week", b.claude.limits.week)] {
+        if limit is .Some(l) {
+            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(name, "started over")) }
+            else {
+                rows.push(Row.text(name, "${(l.used + 0.5).to_u64()}% used"))
+                if l.ends > 0.0 { rows.push(Row.text("Starts over", until(l.ends - now))) }
+            }
+        }
+    }
+    if b.claude.limits.asked > 0.0 { rows.push(Row.text("Claude Code checked", "${((now - b.claude.limits.asked) / 60.0).to_u64()} min ago")) }
+    else { rows.push(Row.text("Claude Code has saved no numbers yet", "")) }
+    Sheet { which: .Claude, rows, wide: 280.0, from }
+}
+
+/// Gives the keyboard back when the program did not want it.
+priv fn tray_return(mut b: Bar, now: f64) needs { Shell, TrayOs, Care, Keys, Inside, std.Unsafe } {
+    if b.tray_back <= 0.0 || now < b.tray_back { return }
+    b.tray_back = 0.0
+    if b.start.on || b.tray_before == 0 { return }
+    let front = Shell.front()
+    // A window nobody sees must not keep the keyboard once its menu is closed. Menus that are not Windows' own are left alone.
+    if front == b.tray_own && Shell.visible(front) == 0i32 {
+        if menu_shown(b.s) { b.tray_menu = true }
+        else if b.tray_menu {
+            // Straight back is refused at times; by way of the bar it goes.
+            give_keyboard(b.s, b.s.input)
+            give_keyboard(b.s, b.tray_before)
+            if Shell.front() != front && Shell.front() != b.s.input { b.tray_menu = false; return }
+        }
+        b.tray_back = now + 0.1
+        return
+    }
+    if front == b.s.input && TrayOs.there(b.tray_before) != 0i32 {
+        give_keyboard(b.s, b.tray_before)
+        if Shell.front() == b.s.input { b.tray_back = now + 0.1 }
+    }
+}
+/// Is one of Windows' own menus open?
+priv fn menu_shown(s: Screen) -> bool needs { Shell, Care, std.Unsafe } {
+    let h: u64 = 0
+    for _ in 0..20u64 {
+        let _ = put_text(s.m + 1024, 20, "#32768")
+        h = Care.next_window(0, h, s.m + 1024, 0)
+        if h == 0 { return false }
+        if Shell.visible(h) != 0i32 { return true }
+    }
+    false
+}
+/// A tray icon was clicked. The second click soon after the first is a double one, and the panel is still there for it.
+priv fn choose_tray(mut b: Bar, id: u64, right: bool) needs { Os, Com, Shell, TrayOs, Keys, Inside, std.Unsafe } {
+    // Only who is in front may let another come to the front, and without that many programs close their menu at once.
+    let front = Shell.front()
+    if front != b.s.input { b.tray_before = front }
+    give_keyboard(b.s, b.s.input)
+    b.tray_back = b.s.now() + 0.7
+    b.tray_menu = false
+    b.tray_own = 0
+    for i in b.tray { if i.id + TRAY_ROW == id { b.tray_own = i.window.to_u64() } }
+    let now = b.s.now()
+    let twice = !right && b.tray_was == id && now - b.tray_when < 0.5
+    b.tray_was = id
+    b.tray_when = now
+    for i in b.tray { if i.id + TRAY_ROW == id { tray_click(b, i, right, twice) } }
+    // As with Windows: it stays for the program's menu, and goes when a program was opened. A second click may still follow.
+    b.tip = false
+    b.tip_at = now + 2.0
+    b.tray_shut = if right { 0.0 } else if twice { now } else { now + 0.6 }
+}
+/// The apps that did not fit on the bar.
+priv fn more_sheet(mut b: Bar) -> Sheet {
+    b.hidden.clear()
+    let rows: Vec<Row> = [Row.title("More apps")]
+    for i in 0..b.apps.len() {
+        if app_x(b, i) > -4000.0 || b.hidden.len() == 14 { continue }
+        rows.push(Row { on: b.apps[i].windows.any({ w => w.front }), ..Row.picture(MORE + b.hidden.len(), b.apps[i].name, b.apps[i].slot) })
+        b.hidden.push(b.apps[i].key.clone())
+    }
+    Sheet { which: .More, rows, wide: 240.0, from: more_x(b) }
+}
+priv fn keep_sheet(from: f64, left: f64) -> Sheet {
+    Sheet { which: .Ask, rows: [Row.title("Keep it this way?"), Row.text("Otherwise the old taskbar returns in", "${std.f64.max(left, 0.0).to_u64()} s"), Row.button(KEEP, "Keep"), Row.button(BACK, "Go back")], wide: 320.0, from }
+}
+/// Asks until it is answered or the time is up. Anything else that is opened meanwhile only covers the question.
+priv fn ask_on(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, std.Unsafe } {
+    if b.ask_until <= 0.0 { return }
+    if now > b.ask_until { b.ask_until = 0.0; give_back(mut b); if is_open(b) { shut(mut b) }; return }
+    let s = keep_sheet(b.ask_from, b.ask_until - now)
+    if !is_open(b) { show_sheet(mut b, move s); return }
+    if b.sheet.which is .Ask && b.sheet.rows[1].note != s.rows[1].note { b.sheet = move s; b.stale = true }
+}
+priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, "settings.txt", b.conf.lines()) }
+
+/// A row was pressed. False when the bar should end.
+priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside } {
+    let (id, from) = (row_of(b, i).id, b.sheet.from)
+    if b.sheet.which is .Switch { choose_shot(mut b); return true }
+    if i >= CHILD && (id == TABS_SWITCH || id == HIDE_BAR) {
+        if id == TABS_SWITCH { b.conf.tabs = !b.conf.tabs; row_on(mut b, i, b.conf.tabs) }
+        else { b.conf.hide = (b.conf.hide + 1) % HIDES.len(); b.child.rows[i - CHILD].note = HIDES[b.conf.hide].1.clone() }
+        save(b)
+        b.stale = true
+        return true
+    }
+    if choose_detail(mut b, id) { return true }
+    if id >= PREVIEW && id < TRAY_ROW { choose_preview(mut b, id - PREVIEW); return true }
+    if b.sheet.which is .More {
+        let key = b.hidden[id - MORE].clone()
+        shut(mut b)
+        for k in 0..b.apps.len() { if b.apps[k].key == key { use_app(mut b, k, 0i32); break } }
+        return true
+    }
+    if b.sheet.which is .Start {
+        if id == POWER { if power_at(b) is .Some(k) { start_power(mut b, k, b.s.now()) } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
+        return true
+    }
+    if b.sheet.which is .Sound { let _ = choose_sound(mut b, id); return true }
+    // The main bar takes the others with it.
+    if id == QUIT_BAR { if b.s.side != "" { quit_other() }; return false }
+    if id == SETTINGS {
+        if has_side(b) { b.goo.side.to = 0.0; b.goo.side.w = 9.0; b.stale = true; arrange(mut b) }
+        else { let s = settings_sheet(b, from); grow_side(mut b, move s) }
+        return true
+    }
+    if id == STARTUP { let on = !row_of(b, i).on; start_with_windows(b.s, on); let now = starts_with_windows(b.s); row_on(mut b, i, now); b.stale = true; return true }
+    if id == REPLACE {
+        if b.replaced { give_back(mut b); b.conf.replace = false; b.ask_until = 0.0; save(b); shut(mut b) }
+        else if replace(mut b) {
+            // Only what is kept is saved. Whoever cannot see the bar any more need only wait.
+            b.ask_until = b.s.now() + ASKS
+            b.ask_from = from
+            let s = keep_sheet(from, ASKS)
+            show_sheet(mut b, move s)
+        }
+        return true
+    }
+    if id == KEEP { b.ask_until = 0.0; b.conf.replace = true; save(b); shut(mut b); return true }
+    if id == BACK { b.ask_until = 0.0; give_back(mut b); shut(mut b); return true }
+    if id >= GLASS {
+        if id == GLASS { b.conf.glass = !b.conf.glass; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
+        else if id == CALM { b.conf.calm = !b.conf.calm }
+        else if id == KEYS_SWITCH { b.conf.keys = !b.conf.keys }
+        else if id == WARN { b.conf.warn = !b.conf.warn }
+        else if id == SCREENS { b.conf.screens = !b.conf.screens }
+        else { let k = id - SHOW; b.conf.shown[k] = !b.conf.shown[k] }
+        let on = !row_of(b, i).on
+        row_on(mut b, i, on)
+        save(b)
+        b.unwritten = true
+        b.stale = true
+        arrange(mut b)
+        return true
+    }
+    shut(mut b)
+    if id == TASKS { let _ = open_as(b.s, "", "taskmgr.exe", ""); return true }
+    if id == CLOSE { for w in b.menu_windows { close_window(w) }; b.rescan = b.s.now() + 0.3; return true }
+    let n = b.apps.len()
+    for k in 0..b.apps.len() { if b.apps[k].key == b.menu_key { n = k } }
+    if n == b.apps.len() { return true }
+    let key = b.menu_key.clone()
+    if id == OPEN { if open_file(b.s, b.apps[n].launch) { b.apps[n].hop = 6.0 } }
+    else if id == ADMIN { let _ = open_as(b.s, "runas", b.apps[n].launch, "") }
+    else if id == FOLDER { let _ = open_as(b.s, "", "explorer.exe", "/select,\"$key\"") }
+    else if id == UNPIN { b.apps[n].pinned = false; b.gone.push(key); let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone) }
+    else if id == PIN { b.apps[n].pinned = true; b.gone.retain(|k| k != key); let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone) }
+    b.listed = "?"
+    b.rescan = b.s.now() + 0.05
+    true
+}
+
+priv fn in_side(b: Bar) -> bool { if !has_side(b) { return false }; let p = side_place(b).panel; std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall }
+/// Closes the panel after a press elsewhere, or Escape.
+priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
+    // In a test the real mouse belongs to somebody else.
+    if !is_open(b) || b.sliding || b.tray_drag != 0 || b.sheet.which is .Ask || b.s.pretend is .Some(_) { return }
+    let (left, right, escape) = (Shell.key(1i32) != 0i16, Shell.key(2i32) != 0i16, Shell.key(27i32) != 0i16)
+    let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
+    let inside = std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall || in_side(b)
+    let on_bar = std.f64.abs(b.py - b.goo.y) <= HALF && b.goo.blobs.any({ o => std.f64.abs(b.px - o.x) <= o.half })
+    if b.sheet.which is .Tray {
+        if escape && b.s.now() - b.menu_at < 0.4 { return }
+        if (left || right) && !inside && !on_bar && on_its_menu(b) { return }
+    }
+    if escape || ((left || right) && !inside && !on_bar) { shut(mut b) }
+}
+
+priv fn fade(c: u32, k: f64) -> u32 { (c & 0xffffffu32) | (((c >> 24u32).to_f64() * std.f64.clamp(k, 0.0, 1.0)).to_u32() << 24u32) }
+priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look } {
+    let shown = if b.goo.flesh { std.f64.min(b.goo.open.x * 4.0, 1.0) } else { (b.goo.open.x - 0.7) / 0.3 }
+    if shown <= 0.0 || b.sheet.rows.len() == 0 { return }
+    let p = panel_now(b)
+    if b.sheet.which is .Preview { shown = std.f64.min(shown, std.f64.clamp(b.glide.seen.x, 0.0, 1.0)) }
+    let first = b.sheet.clone()
+    draw_rows(mut b, red, first, p, shown, 0)
+    if b.goo.side.x > 0.4 && b.child.rows.len() > 0 {
+        let second = b.child.clone()
+        let q = side_place(b)
+        draw_rows(mut b, red, second, q.panel, shown, CHILD)
+    }
+}
+priv fn eased(from: f64, to: f64, x: f64) -> f64 { let t = std.f64.clamp((x - from) / (to - from), 0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+/// The same for a menu that grows upwards out of the bar: its lowest row comes first.
+priv fn risen(b: Bar, p: Panel, y: f64) -> f64 {
+    let (up, wide) = (eased(0.22, 0.88, b.goo.open.x), eased(0.34, 0.97, b.goo.open.x))
+    std.f64.clamp((y - (p.y + p.tall - 2.0 * p.tall * up) - 16.0) / 14.0 + up * up * up, 0.0, 1.0) * std.f64.clamp((wide - 0.93) / 0.07, 0.0, 1.0)
+}
+/// How far the row at `y` of the second panel can be seen: only where the flesh is already. The numbers are those of `grown` in win/blood.hlsl.
+priv fn reached(b: Bar, y: f64) -> f64 {
+    let g = side_place(b)
+    let (wide, high) = (eased(0.22, 0.88, b.goo.side.x), eased(0.34, 0.97, b.goo.side.x))
+    let middle = g.root_y + (g.panel.y - g.root_y) * high
+    std.f64.clamp((g.panel.tall * high - 20.0 - std.f64.abs(y - middle)) / 18.0 + high * high, 0.0, 1.0) * std.f64.clamp((wide - 0.9) / 0.1, 0.0, 1.0)
+}
+priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u64) needs { Com, std.Unsafe, Look } {
+    let (x, w, y) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0, p.y - p.tall + RIM)
+    for i in 0..s.rows.len() {
+        let r = s.rows[i].clone()
+        let h = r.tall()
+        let k = if base == CHILD { std.f64.min(shown, reached(b, y + h / 2.0)) } else if b.goo.flesh { std.f64.min(shown, risen(b, p, y + h / 2.0)) } else { shown }
+        // A preview that still grows shows only what fits.
+        if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
+        if k <= 0.0 { y = y + h; continue }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Shots) && !(r.kind is .Chips) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        match r.kind {
+            .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
+            .Text => {
+                b.s.write(x, y, w, h, 13.0, 400i32, 0i32, fade(DIM, k), r.text)
+                b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), r.note)
+            }
+            .Icons => {}
+            .Shots => draw_shots(mut b, red, k)
+            .Meter => {
+                b.s.write(x, y + 2.0, w, 24.0, 13.0, 600i32, 0i32, fade(BONE, k), r.text)
+                b.s.write(x, y + 2.0, w, 24.0, 12.5, 400i32, 2i32, fade(DIM, k), r.note)
+                b.s.block(x, y + 28.0, w, 6.0, 3.0, fade(0x50efe6dcu32, k))
+                if r.level > 0.005 { b.s.block(x, y + 28.0, std.f64.max(w * std.f64.min(r.level, 1.0), 6.0), 6.0, 3.0, fade(red, k)) }
+            }
+            .Head => {
+                b.s.write(x, y, w - 60.0, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
+                b.s.sign(x + w - 50.0, y + 9.0, 12.0, fade(BONE, k), 0xE76Bu32)
+                b.s.sign(x + w - 20.0, y + 9.0, 12.0, fade(BONE, k), 0xE76Cu32)
+            }
+            .Month => draw_month(mut b, red, x, y, w, k, r.slot.to_i64())
+            .Chips => {
+                for j in 0..4u64 {
+                    let (cx, cw) = (x + w / 4.0 * j.to_f64(), w / 4.0)
+                    let on = b.hover is .Some(n) && n == i + base && b.px >= cx && b.px < cx + cw
+                    b.s.block(cx + 2.0, y + 4.0, cw - 4.0, h - 8.0, inner_round(b.goo.round, INSET), fade(if on { 0x38ffffffu32 } else { 0x1cffffffu32 }, k))
+                    b.s.write(cx, y + 4.0, cw, h - 8.0, 12.5, 600i32, 1i32, fade(BONE, k), "${TIMES[j]} min")
+                }
+            }
+            .Picture => {
+                // The one that Enter starts.
+                if r.on && r.note == "" { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
+                if r.sign != 0u32 { b.s.sign(x - 1.0, y + h / 2.0 - 10.0, 16.0, fade(red, k), r.sign) }
+                if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 9.0, 18.0, k) }
+                b.s.write(x + 28.0, y, w - 28.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+            }
+            .Thumb => {
+                b.s.write(x, y, w - 26.0, 28.0, 13.0, 600i32, 0i32, fade(BONE, k), r.text)
+                b.s.sign(x + w - 16.0, y + 7.0, 10.0, fade(DIM, k), 0xE8BBu32)
+            }
+            .Button => {
+                b.s.write(x, y, w, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                b.s.write(x, y, w, h, 15.0, 600i32, 2i32, fade(DIM, k), r.note)
+            }
+            .Field => {
+                b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 8.0, inner_round(b.goo.round, INSET), fade(0x40000000u32, k))
+                b.s.sign(x + 2.0, y + 10.0, 14.0, fade(DIM, k), 0xE721u32)
+                if r.text == "" { b.s.write(x + 30.0, y, w - 30.0, h - 6.0, 14.0, 400i32, 0i32, fade(DIM, k), r.note) }
+                else { b.s.write(x + 30.0, y, w - 30.0, h - 6.0, 14.0, 600i32, 0i32, fade(BONE, k), r.text) }
+                b.s.block(x + 31.0 + if r.text == "" { -4.0 } else { b.s.width(14.0, 600i32, r.text) }, y + 11.0, 1.5, 16.0, 0.7, fade(red, k))
+            }
+            .Power => {
+                b.s.write(x, y + 4.0, w, h - 4.0, 13.0, 600i32, 0i32, fade(red, k), r.text)
+                for j in 0..5u64 { b.s.sign(x + w - POWER_WIDE * (4.5 - j.to_f64()) - 9.0, y + 12.0, 14.0, fade(if r.slot == j + 1 { red } else { BONE }, k), POWERS[j].0) }
+            }
+            .Slider => {
+                let from = slider_from(r)
+                if from > 0.0 { b.s.write(x, y, from, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text) }
+                let (x, w) = (x + from, w - from)
+                let (long, sy) = (w - NUMBER, y + h / 2.0)
+                b.s.block(x, sy - 3.0, long, 6.0, 3.0, fade(0x50efe6dcu32, k))
+                if r.level > 0.01 { b.s.block(x, sy - 3.0, std.f64.max(long * r.level, 6.0), 6.0, 3.0, fade(red, k)) }
+                b.s.block(x + long * r.level - 8.0, sy - 8.0, 16.0, 16.0, 8.0, fade(BONE, k))
+                b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), if r.note == "" { percent(r.level) } else { r.note.clone() })
+            }
+            .Switch => {
+                b.s.write(x, y, w - 44.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                let (sx, sy) = (x + w - 34.0, y + h / 2.0 - 9.0)
+                b.s.block(sx, sy, 34.0, 18.0, 9.0, fade(if r.on { red } else { 0x50efe6dcu32 }, k))
+                b.s.block(sx + if r.on { 18.0 } else { 2.0 }, sy + 2.0, 14.0, 14.0, 7.0, fade(BONE, k))
+            }
+        }
+        y = y + h
+    }
+}

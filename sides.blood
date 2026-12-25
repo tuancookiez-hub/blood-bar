@@ -1,0 +1,103 @@
+/// A bar on every other screen. Each is a copy of this program that the main bar starts and watches. It ends by itself when the main bar
+/// or its screen is gone. They all read the same files, so what is changed on one shows on the others.
+namespace bloodbar
+
+pub shareable extern service Sides {
+    priv fn monitors(dc: u64, part: u64, call: u64, to: i64) -> i32 = "EnumDisplayMonitors";
+    @c_symbol("bb_monitors") priv fn procedure() -> std.ffi.CFn<fn(u64, u64, u64, i64) -> i32>;
+}
+/// Writes down each screen Windows tells of: how many, and then their handles.
+@c_fn("bb_monitors")
+pub fn monitor_procedure(h: u64, dc: u64, part: u64, to: i64) -> i32 {
+    provide { std.Unsafe } {
+        let (list, n) = (to.to_u64(), get_long(to.to_u64()))
+        if n < 8 { put_long(list + 8 + n * 8, h); put_long(list, n + 1) }
+        1i32
+    }
+}
+
+/// A corner of a screen as "x,y", and as Windows takes it.
+pub fn corner(t: str) -> Option<u64> {
+    let f = t.split(",")
+    if f.len() != 2 { return .None }
+    let x = std.text.parse_i64(f[0]) catch { _ => { return .None } }
+    let y = std.text.parse_i64(f[1]) catch { _ => { return .None } }
+    .Some((x & 0xFFFFFFFFi64).to_u64() | ((y & 0xFFFFFFFFi64).to_u64() << 32))
+}
+/// The corners of all screens but the main one.
+priv fn other_screens(s: Screen) -> Vec<str> needs { Os, Sides, std.Unsafe } {
+    let m = s.m + 8192
+    put_long(m, 0)
+    let _ = Sides.monitors(0, 0, Sides.procedure().raw(), m.to_i64())
+    let out: Vec<str> = []
+    for i in 0..get_long(m) {
+        put(s.m, 40u32)
+        // The last number says which is the main one.
+        if Os.monitor_info(get_long(m + 8 + i * 8), s.m) != 0i32 && get(s.m + 36) & 1u32 == 0u32 { out.push("${get_i(s.m + 4)},${get_i(s.m + 8)}") }
+    }
+    out
+}
+priv fn side_window(s: Screen, side: str) -> u64 needs { Os, std.Unsafe } { let _ = put_text(s.m + 1024, 200, input_name(side)); Os.find_window(s.m + 1024, 0) }
+
+/// Ends the other bars.
+priv fn sides_close(b: Bar) needs { Os, Sides, std.Unsafe } {
+    for o in other_screens(b.s) { let h = side_window(b.s, o); if h != 0 { let _ = Os.post(h, 0x10u32, 0, 0i64) } }
+}
+/// The main bar looks every second whether each screen has what it should have. False when this is another bar and nothing holds it here.
+priv fn sides_look(mut b: Bar, now: f64) -> bool needs { Os, Shell, Care, Sides, std.Unsafe } {
+    if now < b.sides_next { return true }
+    b.sides_next = now + 1.0
+    if b.s.side != "" { return side_window(b.s, "") != 0 && other_screens(b.s).contains(b.s.side) }
+    keys_look(mut b, now)
+    // They were started for the other way round: beside the Windows taskbar, or in its place.
+    if b.sides_whole != b.replaced { sides_close(b); b.sides_whole = b.replaced; return true }
+    let here = b.conf.screens
+    if !here { sides_close(b) }
+    else {
+        for o in other_screens(b.s) {
+            if side_window(b.s, o) != 0 { continue }
+            here = false
+            // Not again at once, should it be unable to stay.
+            if now < b.sides_wait { continue }
+            b.sides_wait = now + 4.0
+            let way = if b.replaced { " --whole" } else { "" }
+            let _ = spawn(b.s, "--screen=$o$way")
+        }
+    }
+    if b.replaced {
+        // Their taskbars go only when a bar is there instead.
+        for h in bars_of(b.s, SECOND) { if (Shell.visible(h) != 0i32) == here { let _ = Shell.show_later(h, if here { 0i32 } else { 8i32 }) } }
+    }
+    true
+}
+
+/// Everything the bars share, as it stands in the files.
+priv fn shared_files(s: Screen, home: str) -> str needs { Os, std.Unsafe } {
+    let all = ""
+    for f in ["settings.txt", "order.txt", "music.txt", "unpinned.txt"] { for l in lines_read(s, home, f) { all.push(l); all.push("\n") }; all.push("|") }
+    all
+}
+/// Takes over what another bar, or the user by hand, has changed.
+priv fn sync(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let now = shared_files(b.s, b.home)
+    if now == b.shared || b.dragging { return }
+    b.shared = now
+    let replace = b.conf.replace
+    b.conf = Config.read(lines_read(b.s, b.home, "settings.txt"))
+    // This is the main bar's own business.
+    b.conf.replace = replace
+    b.goo.round = b.conf.round
+    b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 }
+    let gone = lines_read(b.s, b.home, "unpinned.txt")
+    for i in 0..b.apps.len() { if b.gone.contains(b.apps[i].key) && !gone.contains(b.apps[i].key) { b.apps[i].pinned = true } }
+    b.gone = gone
+    take_pins(mut b.apps, b.gone)
+    let chosen = lines_read(b.s, b.home, "music.txt")
+    if chosen.len() > 0 { let _ = chosen.remove(0) catch { _ => "" }; b.players = .Some(chosen) }
+    put_in_order(mut b.apps, lines_read(b.s, b.home, "order.txt"))
+    b.listed = "?"
+    b.rescan = b.s.now()
+    b.unwritten = true
+    b.stale = true
+    arrange(mut b)
+}

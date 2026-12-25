@@ -1,0 +1,218 @@
+/// The music that plays, as programs tell Windows, and how much of the Claude plan is used, as Claude Code writes it down.
+/// Both are read on this computer; nothing is asked from the internet.
+namespace bloodbar
+
+priv const ID_MEDIA: (u64, u64) = (0x57de11a02050c4eeu64, 0x458233707cc9d7aeu64)
+priv const ID_ASYNC: (u64, u64) = (0x0000000000000036u64, 0x46000000000000c0u64)
+priv const ID_STREAM: (u64, u64) = (0x000000000000000cu64, 0x46000000000000c0u64)
+priv const ID_PICTURES_CLASS: (u64, u64) = (0x433d5f24317d06e8u64, 0xc2abd868ce79f7bdu64)
+priv const ID_PICTURES: (u64, u64) = (0x4314c395ec5ec8a9u64, 0x70ff35a9d754779cu64)
+priv const ID_COLOURS: (u64, u64) = (0x4bfe4e036fddc324u64, 0x10c98d76773d85b1u64)
+
+/// The cover is kept among the icons, in the last place.
+pub const COVER: u64 = 127
+priv const SIDE: u64 = 64
+
+pub enum Order { Back, Toggle, Next }
+
+pub struct Media {
+    manager: u64, session: u64
+    // What is being waited for: 0 nothing, 1 the manager, 2 title and artist, 3 the cover.
+    waits: u64, op: u64, since: f64, next: f64
+    title: str, artist: str, playing: bool, cover: bool
+    // The cover can come later than the title, so it is fetched some more times.
+    fresh: u64
+}
+pub fn Media.new() -> Media { Media { manager: 0, session: 0, waits: 0, op: 0, since: 0.0, next: 0.0, title: "", artist: "", playing: false, cover: false, fresh: 0 } }
+pub fn Media.any(a: Media) -> bool { a.title != "" }
+
+/// A text of the newer parts of Windows, which is let go.
+priv fn take_text(h: u64) -> str needs { Os, std.Unsafe } {
+    if h == 0 { return "" }
+    let s = get_text(Os.letters(h, 0), 300)
+    let _ = Os.letters_free(h)
+    s
+}
+/// Calls method `n`, which answers with one object or number.
+priv fn ask_for(o: u64, n: u64, m: u64) -> u64 needs { Com, std.Unsafe } {
+    put_long(m + 512, 0)
+    if o == 0 || Com.c1(at(o, n), o, m + 512) < 0i32 { return 0 }
+    get_long(m + 512)
+}
+fn Media.wait_for(mut a: Media, op: u64, what: u64, now: f64) { a.op = op; a.waits = if op == 0 { 0 } else { what }; a.since = now }
+
+/// Goes one step further. True when there is something new to show.
+pub fn Media.tick(mut a: Media, mut s: Screen, now: f64) -> bool needs { Os, Com, std.Unsafe } {
+    let m = s.m
+    if a.op != 0 {
+        // 0 is still busy, 1 is done.
+        let state = 3u32
+        if Com.c2(at(a.op, 0), a.op, put_id(m, ID_ASYNC), m + 512) >= 0i32 {
+            let info = get_long(m + 512)
+            put(m + 520, 3u32)
+            let _ = Com.c1(at(info, 7), info, m + 520)
+            state = get(m + 520)
+            let_go(info)
+        }
+        if state == 0u32 && now - a.since < 5.0 { return false }
+        let got = if state == 1u32 { ask_for(a.op, 8, m) } else { 0 }
+        let_go(a.op)
+        a.op = 0
+        let what = a.waits
+        a.waits = 0
+        if got == 0 { return false }
+        if what == 1 { a.manager = got; return false }
+        if what == 2 { return a.read(got, m, now) }
+        let good = s.cover_load(got)
+        let_go(got)
+        a.cover = good || a.cover
+        return good
+    }
+    if now < a.next { return false }
+    a.next = now + 1.0
+    if a.manager == 0 {
+        let name = "Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager"
+        let n = put_text(m + 1024, 200, name)
+        put_long(m + 512, 0)
+        if Os.letters_new(m + 1024, n.to_u32(), m + 512) < 0i32 { return false }
+        let h = get_long(m + 512)
+        put_long(m + 512, 0)
+        let r = Os.factory(h, put_id(m, ID_MEDIA), m + 512)
+        let _ = Os.letters_free(h)
+        if r < 0i32 { a.next = now + 60.0; return false }
+        let f = get_long(m + 512)
+        a.wait_for(ask_for(f, 6, m), 1, now)
+        let_go(f)
+        return false
+    }
+    let_go(a.session)
+    a.session = ask_for(a.manager, 6, m)
+    if a.session == 0 {
+        let had = a.any()
+        a.title = ""; a.artist = ""; a.playing = false; a.cover = false
+        return had
+    }
+    let info = ask_for(a.session, 9, m)
+    let was = a.playing
+    if info != 0 { a.playing = (ask_for(info, 7, m) & 0xFFFFFFFF) == 4; let_go(info) }
+    a.wait_for(ask_for(a.session, 7, m), 2, now)
+    was != a.playing
+}
+/// Takes title and artist from `song`, and asks for its cover.
+fn Media.read(mut a: Media, song: u64, m: u64, now: f64) -> bool needs { Os, Com, std.Unsafe } {
+    let title = take_text(ask_for(song, 6, m))
+    let artist = take_text(ask_for(song, 9, m))
+    let new = title != a.title || artist != a.artist
+    if new { a.title = title; a.artist = artist; a.fresh = 3; a.cover = false }
+    if a.fresh > 0 {
+        a.fresh = a.fresh - 1
+        let cover = ask_for(song, 15, m)
+        if cover != 0 { a.wait_for(ask_for(cover, 6, m), 3, now); let_go(cover) }
+    }
+    let_go(song)
+    new
+}
+pub fn Media.tell(mut a: Media, what: Order, s: Screen) needs { Com, std.Unsafe } {
+    let n: u64 = match what { .Back => 17, .Toggle => 20, .Next => 16 }
+    let_go(ask_for(a.session, n, s.m))
+    a.next = 0.0
+}
+
+/// Reads a picture from `stream`, small, into the cover's place.
+fn Screen.cover_load(mut s: Screen, stream: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let m = s.m
+    if s.pen == 0 || Os.plain_stream(stream, put_id(m, ID_STREAM), m + 512) < 0i32 { return false }
+    let file = get_long(m + 512)
+    defer let_go(file)
+    if Os.com_make(put_id(m, ID_PICTURES_CLASS), 0, 1u32, put_id(m + 16, ID_PICTURES), m + 512) < 0i32 { return false }
+    let make = get_long(m + 512)
+    defer let_go(make)
+    if Com.c4(at(make, 4), make, file, 0, 1, m + 512) < 0i32 { return false }
+    let decoder = get_long(m + 512)
+    defer let_go(decoder)
+    if Com.c2(at(decoder, 13), decoder, 0, m + 512) < 0i32 { return false }
+    let frame = get_long(m + 512)
+    defer let_go(frame)
+    let colours = ask_for(make, 10, m)
+    let small = ask_for(make, 11, m)
+    defer let_go(colours)
+    defer let_go(small)
+    if colours == 0 || small == 0 { return false }
+    if Com.convert(at(colours, 8), colours, frame, put_id(m, ID_COLOURS), 0, 0, 0.0, 0) < 0i32 { return false }
+    if Com.c4(at(small, 8), small, colours, SIDE, SIDE, 3) < 0i32 { return false }
+    let bytes = SIDE * SIDE * 4
+    let pixels = Os.memory(bytes)
+    let good = Com.c4(at(small, 7), small, 0, SIDE * 4, bytes, pixels) >= 0i32
+    if good { good = s.icon_pixels(COVER, pixels, SIDE, SIDE) }
+    Os.memory_free(pixels)
+    good
+}
+
+/// How much of a limit is used, in percent, and when it starts over, in seconds since 1970.
+@derive(Copy)
+pub struct Limit { used: f64, ends: f64 }
+pub struct Limits { short: Option<Limit>, week: Option<Limit>, asked: f64 }
+
+/// What stands behind `key` in JSON, to the next `key` or the end.
+priv fn behind(t: str, key: str) -> str { let p = t.split("\"$key\":"); if p.len() < 2 { "" } else { p[1].trim() } }
+priv fn number(t: str) -> Option<f64> { let a = t.split(","); let b = a[0].split("}"); let v = b[0].trim(); if v == "" { return .None }; let n = std.num.parse_f64(v) catch { _ => { return .None } }; .Some(n) }
+priv fn whole(s: str) -> i64 { std.text.parse_i64(s) ?? 0i64 }
+/// 2026-12-25T12:50:00+00:00 as seconds since 1970.
+pub fn moment(t: str) -> f64 {
+    let halves = t.split("T")
+    if halves.len() < 2 { return 0.0 }
+    let (d, c) = (halves[0].split("-"), halves[1].split(":"))
+    if d.len() < 3 || c.len() < 2 { return 0.0 }
+    let (year, month, day) = (whole(d[0]), whole(d[1]), whole(d[2]))
+    if year < 1970i64 { return 0.0 }
+    // Years begin in March here, so that the odd day comes last.
+    let y = if month <= 2i64 { year - 1i64 } else { year }
+    let mm = if month > 2i64 { month - 3i64 } else { month + 9i64 }
+    let days = 365i64 * y + y / 4i64 - y / 100i64 + y / 400i64 + (153i64 * mm + 2i64) / 5i64 + day - 1i64 - 719468i64
+    (days * 86400i64 + whole(c[0]) * 3600i64 + whole(c[1]) * 60i64).to_f64()
+}
+priv fn limit_in(t: str, key: str) -> Option<Limit> {
+    let part = behind(t, key)
+    if part == "" || part.starts_with("null") { return .None }
+    let .Some(used) = number(behind(part, "utilization")) else { return .None }
+    let quoted = behind(part, "resets_at").split("\"")
+    .Some(Limit { used, ends: if quoted.len() > 1 { moment(quoted[1]) } else { 0.0 } })
+}
+/// Reads the limits from the part of Claude Code's file where it keeps them.
+pub fn limits_in(t: str) -> Limits {
+    Limits { short: limit_in(t, "five_hour"), week: limit_in(t, "seven_day"), asked: (number(behind(t, "fetchedAtMs")) ?? 0.0) / 1000.0 }
+}
+
+pub struct Claude { limits: Limits, stamp: u64 }
+pub fn Claude.new() -> Claude { Claude { limits: Limits { short: .None, week: .None, asked: 0.0 }, stamp: 0 } }
+/// Looks whether Claude Code wrote its file again. Only the limits are taken from it.
+pub fn Claude.look(mut c: Claude, s: Screen) needs { Os, Shell, std.sys.Env, std.Unsafe } {
+    let m = s.m
+    let home = std.sys.Env.var("USERPROFILE") ?? ""
+    let _ = put_text(m + 1024, 1000, "$home\\.claude.json")
+    let f = Shell.find(m + 1024, m + 8192)
+    if f == -1i64 { return }
+    let _ = Shell.find_end(f)
+    let (stamp, size) = (get(m + 8192 + 20).to_u64() | (get(m + 8192 + 24).to_u64() << 32), get(m + 8192 + 32).to_u64())
+    if stamp == c.stamp || size == 0 || size > 33554432 { return }
+    // Others may write, replace or delete it meanwhile.
+    let h = Os.file(m + 1024, 0x80000000u32, 7u32, 0, 3u32, 128u32, 0)
+    if h == -1i64 { return }
+    let room = Os.memory(size)
+    put(m, 0u32)
+    let read = Os.file_read(h, room, size.to_u32(), m, 0)
+    let _ = Os.close_handle(h.to_u64())
+    let n = get(m).to_u64()
+    let text = ""
+    if read != 0i32 && n > 0 {
+        let all = Vec.filled<u8>(n, 0u8)
+        let _ = Os.copy_out(mut all.slice_mut(0, n), room, n)
+        let key: Vec<u8> = [c for c in std.bytes.of_str("\"cachedUsageUtilization\"").view_of()]
+        if spot(all, key) is .Some(from) { let i = from; while i < n && i < from + 1600 { text.push_scalar(if all[i] < 128u8 { all[i].to_u32() } else { 63u32 }); i = i + 1 } }
+    }
+    Os.memory_free(room)
+    c.stamp = stamp
+    if text != "" { c.limits = limits_in(text) }
+}
+/// Seconds since 1970.
+pub fn date_now(s: Screen) -> f64 needs { Os, std.Unsafe } { Os.date(s.m + 512); get_long(s.m + 512).to_f64() / 10000000.0 - 11644473600.0 }

@@ -1,0 +1,154 @@
+// The liquid. Every shape is one distance field, so blobs merge and stretch like a real fluid.
+cbuffer Bar : register(b0) {
+    float2 R; float S; float K;      // picture size in pixels, scale, gooeyness
+    float G; float O; float C; float W; // glass 0..1, panel open 0..1, clotted 0..1, height of the wet film
+    float4 B[8];                     // blobs: centre, half size. The last one is the panel
+    float4 A; float4 F;              // the bead (x, y, radius) and the end of the film behind it
+    float4 L;                        // free blood: left and top of its grid, distance of its points, 1 when there is any
+    float4 Q;                        // heartbeat: x, seconds, strength
+    float4 N;                        // neck between bar and panel
+    float4 T;                        // the piece drawn out of the bar: x of its foot, the bar's edge, x and y of its tip
+    float4 U;                        // how far it is drawn out, then where and how deep the bar sinks
+    float4 M;                        // the second panel, which grows out of the first: centre, half size
+    float4 H;                        // its root x and y, how far it has grown, and to which side
+    float4 J;                        // 1 when the first panel grows like flesh too, and how round every corner is
+};
+Texture2D<float> free_blood : register(t0);
+SamplerState smooth_ : register(s0);
+float4 vs(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); }
+
+float box(float2 p, float4 b, float r) {
+    r = min(r, min(b.z, b.w));
+    float2 q = abs(p - b.xy) - b.zw + r;
+    return length(max(q, 0)) + min(max(q.x, q.y), 0) - r;
+}
+float join(float a, float b, float k) { float h = max(k - abs(a - b), 0) / k; return min(a, b) - h * h * k * 0.25; }
+float strand(float2 p, float2 a, float2 b, float ra, float rb, float pinch) {
+    float2 d = b - a;
+    float h = saturate(dot(p - a, d) / max(dot(d, d), 0.001));
+    return length(p - a - d * h) - lerp(ra, rb, h) * (1 - pinch * 4 * h * (1 - h));
+}
+// One side of a beat, `late` seconds behind the click.
+float swell(float2 p, float late) {
+    float t = Q.y - late, w = abs(p.x - Q.x) - t * 950;
+    return t > 0 ? exp(-w * w / 5200) * exp(-t * 2.6) : 0;
+}
+float beat(float2 p) { return Q.z * (swell(p, 0) + 0.65 * swell(p, 0.17)); }
+float dice(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+float noise(float2 p) {
+    float2 i = floor(p), f = p - i;
+    f *= f * (3 - 2 * f);
+    return lerp(lerp(dice(i), dice(i + float2(1, 0)), f.x), lerp(dice(i + float2(0, 1)), dice(i + 1), f.x), f.y);
+}
+// The second panel grows like flesh: thin fingers creep out to its corners, then it fills in around them.
+// `m` is the full panel (centre, half size), `h` its root, how far it has grown and which way along x. Swapped x and y grow it upwards.
+float grown(float2 p, float4 m, float4 h) {
+    float k = h.z, way = h.w, near = m.x - way * m.z;
+    float wide = smoothstep(0.22, 0.88, k), high = smoothstep(0.34, 0.97, k), raw = 1 - high;
+    // It writhes while it grows, and is still when it is done.
+    float2 q = p + raw * 6 * float2(sin(p.y / 19 + k * 9), sin(p.x / 23 - k * 8));
+    float2 half_ = float2(m.z * wide, m.w * high), mid = float2(near + way * half_.x, lerp(h.y, m.y, high));
+    float d = 1e5;
+    if (wide > 0.01) d = box(q, float4(mid, max(half_, 3)), J.y) + (noise(p / 21 + k * 2) - 0.5) * 26 * raw * wide;
+    // The neck stays, so that both remain one body.
+    float reach = smoothstep(0, 0.3, k);
+    d = join(d, strand(q, h.xy, float2(lerp(h.x, near + way * 14, reach), h.y), 15 * saturate(k * 6), 11 * reach, 0.35), 16);
+    if (raw > 0.01) {
+        float creep = smoothstep(0.08, 0.7, k);
+        float2 from = float2(lerp(h.x, near, reach), h.y);
+        [unroll] for (int i = 0; i < 5; i++) {
+            float2 aim = float2(m.x + way * m.z * (i == 0 || i == 4 ? 0.35 : 0.86), m.y + m.w * (i * 0.46 - 0.92));
+            float late = saturate(creep * 1.35 - 0.08 * ((i * 2) % 5));
+            d = join(d, strand(q, from, lerp(from, aim, late), 7 * reach, 1.6, 0.3) + 8 * high, 13);
+        }
+    }
+    return d;
+}
+float3 veins(float2 p, float4 m, float4 h) {
+    float2 w = p / 30 + 1.6 * float2(noise(p / 41), noise(p / 37 + 9));
+    float vein = pow(saturate(1 - abs(2 * noise(w) - 1)), 9) + 0.5 * pow(saturate(1 - abs(2 * noise(w * 2.1 + 5) - 1)), 11);
+    float front = length(p - h.xy) / (length(2 * m.zw) + 1);
+    float alive = smoothstep(front - 0.05, front + 0.2, h.z * 1.3) * (1 - smoothstep(0.8, 1, h.z));
+    return float3(0.42, 0.010, 0.022) * vein * (alive + 0.07);
+}
+// The piece drawn out of the bar: a wide foot, a neck that gets thinner the further it goes, and a bead at the tip.
+float drawn(float2 p) {
+    float foot = T.y + 8, tall = max(foot - T.w, 1), h = saturate((foot - p.y) / tall);
+    float axis = lerp(T.x, T.z, h * h), low = 1 - h, far = saturate(U.x);
+    float neck = lerp(9, 2.2, far) + 24 * low * low * low, bead = lerp(3, 6.5, far) * smoothstep(0.62, 0.96, h);
+    return (length(float2(p.x - axis, p.y - (foot - tall * h))) - neck - bead) * lerp(1, 0.75, low);
+}
+// Distance to the blood, and how much of it is a thin thread or drop.
+float field(float2 p, out float thin) {
+    float d = 1e5;
+    thin = 0;
+    [unroll] for (int i = 0; i < 7; i++) d = min(d, box(p, B[i], J.y));
+    if (G < 0.99) {
+        if (Q.z > 0) d -= 3.6 * beat(p);
+        // Blood that was taken is missing: the upper edge sinks there, and a little of the lower one.
+        if (abs(U.z) > 0.05) d += U.z * exp(-pow((p.x - U.y) / 52, 2)) * lerp(0.25, 1, smoothstep(T.y + 40, T.y + 14, p.y)) * step(p.x, U.y + 160) * step(U.y - 160, p.x);
+        // The film lies on the bar between the bead and where it has been.
+        if (W > 0.05) {
+            float2 a = float2(min(A.x, F.x) , 0), b = float2(max(A.x, F.x), 0);
+            float along = max(a.x - p.x, p.x - b.x);
+            d -= W * smoothstep(34, -10, along) * step(d, 12);
+        }
+        d = join(d, length(p - A.xy) - A.z, K);
+        if (T.w < T.y + 6) d = join(d, drawn(p), 16);
+        if (L.w > 0.5) {
+            // How much free blood is here, taken as a distance to its surface.
+            float2 at = ((p - L.xy) / L.z + 0.5) / float2(512, 64);
+            float much = 3 * free_blood.SampleLevel(smooth_, at, 0);
+            // Where there is none the surface is far away, or its shadow would lie over everything.
+            // Inside it rises like a dome, so that light plays on a drop as it does on the bar.
+            float s = much < 0.4 ? lerp(60, (0.40 - much) * 11, saturate(much / 0.12)) : -15 * (1 - exp((0.40 - much) * 0.75));
+            thin = smoothstep(1, -3, s) * smoothstep(-2, 5, d);
+            d = join(d, s, 14);
+        }
+    }
+    if (O > 0.02) {
+        if (J.x > 0.5) d = join(d, grown(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)), 14);
+        else {
+            d = join(d, box(p, B[7], J.y), 14);
+            d = join(d, strand(p, N.xy, N.zw, 13 * min(O, 1), 17 * min(O, 1), 0.25), 20);
+        }
+        if (H.z > 0.005) d = join(d, grown(p, M, H), 14);
+    }
+    return d;
+}
+float4 ps(float4 at : SV_Position) : SV_Target {
+    float2 p = at.xy / S;
+    float thin, x;
+    float d = field(p, thin);
+    if (d > 40) return 0;
+    float2 g = float2(field(p + float2(0.7, 0), x) - field(p - float2(0.7, 0), x), field(p + float2(0, 0.7), x) - field(p - float2(0, 0.7), x)) / 1.4;
+    g /= max(length(g), 1);
+    float t = max(-d, 0), u = 1 - min(t / 14, 1);
+    // The surface is a flat pool with a round edge.
+    float3 n = normalize(float3(g * u, sqrt(max(1 - u * u, 0.03))));
+    // It is wet where it was touched last, and dries elsewhere.
+    float near = exp(-pow((p.x - A.x) / 150, 2)) * saturate(A.z / 24 + 0.6);
+    float dry = C * (1 - near);
+    // A pool is an even, deep red and darkest at its rim, where the surface turns away. Only thin threads let light through.
+    float3 c = lerp(float3(0.105, 0.001, 0.004), float3(0.235, 0.004, 0.012), smoothstep(0, 11, t));
+    c += float3(0.07, 0.001, 0.003) * saturate(g.y) * u;
+    c = lerp(c, float3(0.38, 0.006, 0.014), thin * lerp(0.7, 0.2, smoothstep(2, 13, t)));
+    c += float3(0.10, 0.002, 0.005) * near * saturate(A.z / 24);
+    c += float3(0.16, 0.002, 0.006) * beat(p);
+    // Veins run ahead through what is growing. A trace of them stays.
+    if (p.y < T.y - 6) {
+        if (H.z > 0.005 && (p.x - H.x) * H.w > 0) c += veins(p, M, H) * smoothstep(1, 7, t);
+        else if (J.x > 0.5 && O > 0.005) c += veins(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)) * smoothstep(1, 7, t);
+    }
+    c = lerp(c, float3(0.105, 0.012, 0.011) - float3(0.045, 0.005, 0.004) * u, dry * 0.85);
+    // One lamp above. A wet surface mirrors it sharply, a clotted one hardly at all.
+    float s = max(dot(n, normalize(float3(-0.12, -0.72, 0.9))), 0);
+    c += float3(1, 0.86, 0.84) * pow(s, 210) * lerp(0.80, 0.02, dry);
+    // And a dim one from below, as in the fluid on blood-lang.org.
+    c += float3(0.42, 0.03, 0.05) * pow(max(dot(n, normalize(float3(0.36, 0.80, 0.45))), 0), 14) * (0.22 + 0.5 * thin) * (1 - dry);
+    c += float3(0.8, 0.16, 0.16) * pow(s, 22) * lerp(0.13, 0.04, dry);
+    float3 glass = lerp(float3(0.10, 0.13, 0.16), float3(0.045, 0.06, 0.075), smoothstep(0, 12, t)) + float3(0.55, 0.65, 0.72) * exp(-t * 1.1) * (0.25 + 0.4 * max(-g.y, 0));
+    c = lerp(c, glass, G);
+    float solid = lerp(0.985, 0.86, G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
+    return float4(saturate(c) * solid * m, lerp(shade, solid, m));
+}

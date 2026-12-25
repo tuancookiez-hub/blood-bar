@@ -1,0 +1,27 @@
+Package {
+    name: "bloodbar"
+    version: "0.2.0"
+    entry: "bloodbar.main"
+    // Only Windows' own libraries, and no C. None of them is an internet library.
+    ffi: Ffi {
+        symbols: [
+            "@indirect", "K32EnumProcesses", "K32GetProcessMemoryInfo", "GetActiveProcessorCount", "GetLogicalDrives", "GetDriveTypeW", "GetLocalTime",
+            "MessageBeep", "IsHungAppWindow", "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard", "GlobalAlloc", "GlobalLock", "GlobalUnlock", "WindowFromPoint", "bb_keys", "SetWindowsHookExW", "UnhookWindowsHookEx", "CallNextHookEx", "SendInput", "AttachThreadInput", "LockWorkStation", "SetSuspendState", "bb_window", "bb_tray", "bb_monitors", "EnumDisplayMonitors", "GetDpiForMonitor", "AllowSetForegroundWindow", "ChangeWindowMessageFilterEx", "CopyIcon", "DestroyIcon", "GetIconInfo", "IsWindow",
+            "SendMessageTimeoutW", "SendNotifyMessageW", "SetWindowLongPtrW", "memmove", "CreateDirectoryW", "GetAsyncKeyState", "WriteFile",
+            "CreateEventW", "CreateProcessW", "DeleteFileW", "FindWindowExW", "GetCurrentProcessId", "GetModuleFileNameW", "OpenEventW", "RegDeleteKeyValueW",
+            "RegSetKeyValueW", "SHAppBarMessage", "Sleep",
+            "CloseHandle", "CoCreateInstance", "CoInitializeEx", "CoTaskMemAlloc", "CoTaskMemFree", "CombineRgn", "CreateFileW", "CreateRectRgn", "CreateStreamOverRandomAccessStream", "CreateWindowExW",
+            "D2D1CreateFactory", "D3D11CreateDevice", "DCompositionCreateDevice", "DWriteCreateFactory", "DefWindowProcW", "DeleteObject", "DestroyWindow",
+            "DispatchMessageW", "DwmGetWindowAttribute", "DwmQueryThumbnailSourceSize", "DwmRegisterThumbnail", "DwmUnregisterThumbnail", "DwmUpdateThumbnailProperties", "FindClose", "FindFirstFileW", "FindNextFileW", "FindWindowW", "GetApplicationUserModelId", "GetClassNameW", "GetCurrentThreadId", "GetCursorPos",
+            "GetDC", "GetDIBits", "GetDateFormatEx", "GetDiskFreeSpaceExW", "GetDpiForSystem", "GetForegroundWindow", "GetModuleHandleW", "GetMonitorInfoW",
+            "GetObjectW", "GetProcessTimes", "GetStockObject", "GetSystemPowerStatus", "GetSystemTimeAsFileTime", "GetSystemTimes", "GetTimeFormatEx", "GetTopWindow", "GetWindow",
+            "GetWindowLongPtrW", "GetWindowRect", "GetWindowThreadProcessId", "GlobalMemoryStatusEx", "InternalGetWindowText", "IsIconic", "IsWindowVisible",
+            "LoadCursorW", "MonitorFromPoint", "MsgWaitForMultipleObjectsEx", "OpenProcess", "PeekMessageW", "PostMessageW", "PostThreadMessageW",
+            "PropVariantClear", "QueryFullProcessImageNameW", "QueryPerformanceCounter", "QueryPerformanceFrequency", "ReadFile", "RegGetValueW", "RegisterClassExW",
+            "RegisterShellHookWindow", "RegisterWindowMessageW", "ReleaseDC", "RoGetActivationFactory", "SHCreateItemFromParsingName", "SHGetPropertyStoreForWindow",
+            "SetForegroundWindow", "SetLayeredWindowAttributes", "SetProcessDpiAwarenessContext", "SetWindowPos", "SetWindowRgn", "ShellExecuteW",
+            "ShowWindow", "ShowWindowAsync", "TrackMouseEvent", "TranslateMessage", "WaitForSingleObjectEx", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer",
+        ]
+        windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "advapi32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "powrprof"] }
+    }
+}

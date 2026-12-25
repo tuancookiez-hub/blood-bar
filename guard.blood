@@ -1,0 +1,191 @@
+/// Hiding the Windows taskbar, and always being able to bring it back.
+/// Before anything is hidden, how it was is written to taskbar.txt. While that file is there, the taskbar is ours to give back: when the
+/// bar ends, by the guard when it did not end properly, or at the next start. The order of steps follows Smooth (GPL-3).
+namespace bloodbar
+
+pub shareable extern service Care {
+    priv fn next_window(parent: u64, after: u64, class: u64, title: u64) -> u64 = "FindWindowExW";
+    priv fn strip(what: u32, data: u64) -> u64 = "SHAppBarMessage";
+    priv fn start(app: u64, line: u64, a: u64, b: u64, inherit: i32, how: u32, env: u64, dir: u64, info: u64, out: u64) -> i32 = "CreateProcessW";
+    priv fn own_path(module: u64, to: u64, room: u32) -> u32 = "GetModuleFileNameW";
+    priv fn own_number() -> u32 = "GetCurrentProcessId";
+    priv fn forget(file: u64) -> i32 = "DeleteFileW";
+    priv fn sign_make(safety: u64, manual: i32, on: i32, name: u64) -> u64 = "CreateEventW";
+    priv fn sign_find(rights: u32, inherit: i32, name: u64) -> u64 = "OpenEventW";
+    priv fn pause(ms: u32) = "Sleep";
+    priv fn registry_put(root: i64, key: u64, name: u64, kind: u32, data: u64, n: u32) -> i32 = "RegSetKeyValueW";
+    priv fn registry_drop(root: i64, key: u64, name: u64) -> i32 = "RegDeleteKeyValueW";
+}
+priv const NOTE: str = "taskbar.txt"
+/// The taskbar hides by itself, or stays.
+priv const BY_ITSELF: u64 = 1
+
+/// Memory to talk to Windows with, for a process that has no picture.
+pub fn Screen.paper() -> Screen needs { Os } { Screen { m: Os.memory(BIG), shown: 0, input: 0, x: 0i32, y: 0i32, w: 0i32, h: 0i32, scale: 1.0, styles: [], icons: [] } }
+
+/// Explorer's own taskbar on the main screen. Other programs may use the same class.
+priv fn taskbars(s: Screen) -> Vec<u64> needs { Os, Shell, Care, std.Unsafe } { bars_of(s, "Shell_TrayWnd") }
+/// The class of Explorer's taskbars on the other screens.
+priv const SECOND: str = "Shell_SecondaryTrayWnd"
+priv fn bars_of(s: Screen, class: str) -> Vec<u64> needs { Os, Shell, Care, std.Unsafe } {
+    let out: Vec<u64> = []
+    let h: u64 = 0
+    for _ in 0..20u64 {
+        let _ = put_text(s.m + 1024, 100, class)
+        h = Care.next_window(0, h, s.m + 1024, 0)
+        if h == 0 { break }
+        let _ = Shell.owner(h, s.m)
+        let p = Shell.process(0x1000u32, 0i32, get(s.m))
+        if p == 0 { continue }
+        put(s.m, 1000u32)
+        if Shell.path(p, 0u32, s.m + 4096, s.m) != 0i32 && get_text(s.m + 4096, 1000).lower().ends_with("\\explorer.exe") { out.push(h) }
+        let _ = Os.close_handle(p)
+    }
+    out
+}
+priv fn strip_data(m: u64, h: u64) -> u64 needs { std.Unsafe } { wipe(m, 48); put(m, 48u32); put_long(m + 8, h); m }
+priv fn set_state(s: Screen, h: u64, state: u64) needs { Care, std.Unsafe } {
+    let d = strip_data(s.m, h)
+    put_long(d + 40, state)
+    let _ = Care.strip(10u32, d)
+}
+
+pub fn is_hidden(s: Screen, home: str) -> bool needs { Os, std.Unsafe } { lines_read(s, home, NOTE).len() > 0 }
+/// False when the taskbar was left alone, because how it was could not be written down.
+pub fn hide_taskbar(s: Screen, home: str) -> bool needs { Os, Shell, Care, std.Unsafe } {
+    if !is_hidden(s, home) {
+        let state = Care.strip(4u32, strip_data(s.m, 0))
+        if !lines_write(s, home, NOTE, ["$state"]) || !is_hidden(s, home) { return false }
+    }
+    for h in taskbars(s) { set_state(s, h, BY_ITSELF) }
+    cover_taskbar(s)
+    true
+}
+/// Hides again what Explorer has shown.
+pub fn cover_taskbar(s: Screen) needs { Os, Shell, Care, std.Unsafe } {
+    // Not waiting: if Explorer hangs, the bar must not hang with it.
+    for h in taskbars(s) { if Shell.visible(h) != 0i32 { let _ = Shell.show_later(h, 0i32) } }
+}
+/// Puts everything back. Safe at any time and from any process. True when nothing is hidden any more.
+pub fn restore_taskbar(s: Screen, home: str) -> bool needs { Os, Shell, Care, std.Unsafe } {
+    let note = lines_read(s, home, NOTE)
+    if note.len() == 0 { return true }
+    let bars = taskbars(s)
+    // Explorer is not there: it will come with a new taskbar, and the note stays until then.
+    if bars.len() == 0 { return false }
+    for h in bars { let _ = Shell.show_later(h, 8i32); set_state(s, h, std.text.parse_u64(note[0].trim()) ?? 0) }
+    for h in bars_of(s, SECOND) { let _ = Shell.show_later(h, 8i32) }
+    let _ = put_text(s.m + 1024, 1000, "$home\\$NOTE")
+    let _ = Care.forget(s.m + 1024)
+    true
+}
+
+/// Keeps a strip at the lower edge free, so that maximised windows stop above the bar.
+/// `room` is whether windows keep away from the bar.
+pub fn strip_take(s: Screen, room: bool) needs { Os, Care, std.Unsafe } {
+    let m = s.m
+    put(m + 64, 40u32)
+    let _ = Os.monitor_info(s.monitor(), m + 64)
+    let (left, right, bottom) = (get_i(m + 68), get_i(m + 76), get_i(m + 80))
+    let _ = Care.strip(0u32, strip_data(m, s.input))
+    let d = strip_data(m, s.input)
+    put(d + 20, 3u32)
+    put_i(d + 24, left)
+    put_i(d + 28, if room { bottom - ((HALF * 2.0 + GAP * 2.0) * s.scale).to_i32() } else { bottom })
+    put_i(d + 32, right)
+    put_i(d + 36, bottom)
+    let _ = Care.strip(3u32, d)
+}
+pub fn strip_leave(s: Screen) needs { Care, std.Unsafe } { let _ = Care.strip(1u32, strip_data(s.m, s.input)) }
+
+priv fn own_file(s: Screen) -> str needs { Care, std.Unsafe } { let _ = Care.own_path(0, s.m + 4096, 1000u32); get_text(s.m + 4096, 1000) }
+/// Starts another copy of this program that has nothing to do with this one.
+priv fn spawn(s: Screen, args: str) -> bool needs { Os, Care, std.Unsafe } {
+    let (file, m) = (own_file(s), s.m)
+    let _ = put_text(m + 1024, 1500, "\"$file\" $args")
+    wipe(m, 256)
+    put(m, 104u32)
+    // A process group of its own and no console.
+    if Care.start(0, m + 1024, 0, 0, 0i32, 0x208u32, 0, 0, m, m + 128) == 0i32 { return false }
+    for at in [m + 128, m + 136] { let _ = Os.close_handle(get_long(at)) }
+    true
+}
+priv fn guard_name(pid: u64) -> str { "Local\\BloodBarGuard-$pid" }
+/// Is there a guard for this process? It goes away with the guard, however that ends.
+pub fn is_guarded(s: Screen) -> bool needs { Os, Care, std.Unsafe } {
+    let _ = put_text(s.m + 1024, 200, guard_name(Care.own_number().to_u64()))
+    let h = Care.sign_find(0x100000u32, 0i32, s.m + 1024)
+    if h == 0 { return false }
+    let _ = Os.close_handle(h)
+    true
+}
+/// Starts a guard and waits until it says that it is there.
+pub fn guard_start(s: Screen) -> bool needs { Os, Care, std.Unsafe } {
+    if is_guarded(s) { return true }
+    // The first copy only starts the second and ends, so that ending this program's tree does not reach the guard.
+    if !spawn(s, "--guard ${Care.own_number()}") { return false }
+    for _ in 0..60u64 { Care.pause(50u32); if is_guarded(s) { return true } }
+    false
+}
+pub fn guard_detach(pid: u64) needs { Os, Care, std.Unsafe } { let _ = spawn(Screen.paper(), "--watch $pid") }
+
+priv fn bar_runs(s: Screen) -> bool needs { Os, std.Unsafe } { let _ = put_text(s.m + 1024, 200, "BloodBarInput"); Os.find_window(s.m + 1024, 0) != 0 }
+/// The guard itself: waits for the bar to end, for whatever reason, and gives the taskbar back.
+pub fn guard_watch(pid: u64, home: str) needs { Os, Shell, Care, std.Unsafe } {
+    let s = Screen.paper()
+    let p = Shell.process(0x100000u32, 0i32, pid.to_u32())
+    if p != 0 {
+        let _ = put_text(s.m + 1024, 200, guard_name(pid))
+        let _ = Care.sign_make(0, 1i32, 1i32, s.m + 1024)
+        let _ = Os.wait_for(p, 0xFFFFFFFFu32, 0i32)
+        let _ = Os.close_handle(p)
+    }
+    // Explorer may be down or just starting, so it is tried for ten minutes. Another copy of the bar looks after the taskbar itself.
+    for _ in 0..600u64 {
+        if bar_runs(s) || restore_taskbar(s, home) { return }
+        Care.pause(1000u32)
+    }
+}
+
+priv const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+pub fn starts_with_windows(s: Screen) -> bool needs { Shell, std.Unsafe } {
+    let m = s.m
+    let _ = put_text(m + 1024, 200, RUN)
+    let _ = put_text(m + 2048, 100, "BloodBar")
+    put(m, 4000u32)
+    Shell.registry(-2147483647i64, m + 1024, m + 2048, 2u32, 0, m + 4096, m) == 0i32
+}
+pub fn start_with_windows(s: Screen, on: bool) needs { Care, std.Unsafe } {
+    let (file, m) = (own_file(s), s.m)
+    let _ = put_text(m + 1024, 200, RUN)
+    let _ = put_text(m + 2048, 100, "BloodBar")
+    if on { let n = put_text(m + 4096, 1500, "\"$file\""); let _ = Care.registry_put(-2147483647i64, m + 1024, m + 2048, 1u32, m + 4096, (n * 2 + 2).to_u32()) }
+    else { let _ = Care.registry_drop(-2147483647i64, m + 1024, m + 2048) }
+}
+
+/// Takes the place of the Windows taskbar. False when that is not safe, and then nothing has changed.
+priv fn replace(mut b: Bar) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs } {
+    if !guard_start(b.s) || !hide_taskbar(b.s, b.home) { return false }
+    b.replaced = true
+    b.s.whole = true
+    strip_take(b.s, b.conf.hide == 0)
+    tray_open(mut b, true)
+    b.s.broken = true
+    true
+}
+priv fn give_back(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe, TrayOs } {
+    if !b.replaced { return }
+    b.replaced = false
+    b.s.whole = false
+    tray_close(mut b)
+    strip_leave(b.s)
+    let _ = restore_taskbar(b.s, b.home)
+    b.s.broken = true
+}
+/// Every two seconds: is the taskbar still away, and the guard still there?
+priv fn look_after(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe, TrayOs } {
+    if !b.replaced { return }
+    if !guard_start(b.s) { give_back(mut b); return }
+    cover_taskbar(b.s)
+    tray_look(mut b)
+}

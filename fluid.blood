@@ -1,0 +1,164 @@
+/// Blood that has left the bar: drops with a mass of their own that hold together, share their momentum and fall.
+/// The idea of a fluid made of drops that share momentum is from the simulation on blood-lang.org.
+namespace bloodbar
+
+@derive(Copy)
+pub struct Drop { x: f64, y: f64, vx: f64, vy: f64, near: f64 = 0.0, crowd: f64 = 0.0 }
+
+/// The surface is worked out on a grid of this many points, this far apart.
+pub const COLS: u64 = 512
+pub const ROWS: u64 = 64
+pub const CELL: f64 = 3.0
+/// A point of the grid with 65535 stands for this much blood.
+pub const FULL: f64 = 3.0
+priv const MOST: u64 = 320
+/// How far drops feel each other, and how far each one reaches in the picture.
+priv const REACH: f64 = 11.0
+priv const SIZE: f64 = 11.0
+priv const WEIGHT: f64 = 1150.0
+
+pub struct Fluid { drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64 }
+
+/// Where the pointer is, and how fast it moves.
+@derive(Copy)
+pub struct Hand { x: f64, y: f64, vx: f64 }
+
+pub fn Fluid.new(middle: f64, bar_top: f64) -> Fluid {
+    Fluid { drops: [], grid: Vec.filled<u16>(COLS * ROWS, 0u16), seed: 7u32, owed: 0.0, left: middle - COLS.to_f64() * CELL / 2.0, top: bar_top - 172.0 }
+}
+/// Chance, from 0 to 1. The same every time, so tests can rely on it.
+@overflow(wrap)
+priv fn Fluid.chance(mut f: Fluid) -> f64 {
+    f.seed = f.seed * 1664525u32 + 1013904223u32
+    (f.seed >> 8u32).to_f64() / 16777216.0
+}
+pub fn Fluid.pour(mut f: Fluid, x: f64, y: f64, vx: f64, vy: f64) { if f.drops.len() < MOST { f.drops.push(Drop { x, y, vx, vy }) } }
+
+/// A click: drops jump out of the bar around `x`.
+pub fn Fluid.splash(mut f: Fluid, x: f64, y: f64, count: u64) {
+    for _ in 0..count {
+        let (side, up) = (f.chance() * 2.0 - 1.0, f.chance())
+        f.pour(x + side * 13.0, y + 2.0 - f.chance() * 4.0, side * 190.0, -120.0 - 330.0 * up * (1.0 - 0.5 * side * side))
+    }
+}
+/// A piece came off the bar, from (x0, y0) up to (x1, y1), with most of it at the tip.
+pub fn Fluid.tear(mut f: Fluid, x0: f64, y0: f64, x1: f64, y1: f64) {
+    for i in 0..24u64 {
+        let k = std.f64.sqrt((i.to_f64() + 0.5) / 24.0)
+        let wide = if k > 0.7 { 5.0 } else { 1.5 }
+        let side = (f.chance() * 2.0 - 1.0) * wide
+        f.pour(x0 + (x1 - x0) * k * k + side, y0 + (y1 - y0) * k + f.chance() * 3.0, side * 3.0, -70.0 * k)
+    }
+}
+/// The pointer wades through the bar.
+pub fn Fluid.stir(mut f: Fluid, h: Hand, y: f64, touches: bool, dt: f64) {
+    let rate = if touches && std.f64.abs(h.vx) > 700.0 { std.f64.min(std.f64.abs(h.vx) / 22.0, 90.0) } else { 0.0 }
+    f.owed = if rate == 0.0 { 0.0 } else { f.owed + rate * dt }
+    while f.owed >= 1.0 {
+        f.owed = f.owed - 1.0
+        let (a, b) = (f.chance() * 2.0 - 1.0, f.chance())
+        f.pour(h.x + a * 8.0, y + 2.0, std.f64.clamp(h.vx, -2200.0, 2200.0) * (0.10 + 0.16 * b), -130.0 - 190.0 * b)
+    }
+}
+
+/// Lets time pass. Returns where the hardest drop fell back into the bar, and how hard.
+pub fn Fluid.step(mut f: Fluid, blobs: Vec<Blob>, y: f64, dt: f64) -> (f64, f64) {
+    let hit = (0.0f64, 0.0f64)
+    if f.drops.len() == 0 { return hit }
+    let n = std.f64.clamp(std.f64.ceil(dt / 0.0056), 1.0, 5.0)
+    for _ in 0..n.to_u64() {
+        let d = std.f64.min(dt / n, 0.008)
+        f.share(d)
+        let i: u64 = 0
+        while i < f.drops.len() {
+            let p = f.drops[i]
+            p.vy = p.vy + WEIGHT * d
+            let k = 1.0 - 0.8 * d
+            p.vx = p.vx * k
+            p.vy = p.vy * k
+            p.x = p.x + p.vx * d
+            p.y = p.y + p.vy * d
+            let home = false
+            for b in blobs { if std.f64.abs(p.x - b.x) < b.half - 6.0 && p.y > y + 3.0 { home = true } }
+            if home && p.vy > hit.1 { hit = (p.x, p.vy) }
+            f.drops[i] = p
+            if (home && p.vy >= 0.0) || p.y > y + 90.0 || p.y != p.y { let last = f.drops.len() - 1; f.drops[i] = f.drops[last]; f.drops.truncate(last) } else { i = i + 1 }
+        }
+    }
+    hit
+}
+
+/// Drops close to each other move alike, keep a distance, and hold together.
+fn Fluid.share(mut f: Fluid, dt: f64) {
+    // In order from left to right only the next few can be near. They hardly change places, so this is quick.
+    for i in 1..f.drops.len() {
+        let p = f.drops[i]
+        let j = i
+        while j > 0 && f.drops[j - 1].x > p.x { f.drops[j] = f.drops[j - 1]; j = j - 1 }
+        f.drops[j] = p
+    }
+    let n = f.drops.len()
+    for p in mut f.drops { p.near = 0.0; p.crowd = 0.0 }
+    for i in 0..n {
+        let a = f.drops[i]
+        let j = i + 1
+        while j < n && f.drops[j].x - a.x < REACH {
+            let b = f.drops[j]
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let r = dx * dx + dy * dy
+            if r < REACH * REACH {
+                let q = 1.0 - std.f64.sqrt(r) / REACH
+                f.drops[i].crowd = f.drops[i].crowd + q * q
+                f.drops[j].crowd = f.drops[j].crowd + q * q
+                f.drops[i].near = f.drops[i].near + q * q * q
+                f.drops[j].near = f.drops[j].near + q * q * q
+            }
+            j = j + 1
+        }
+    }
+    for i in 0..n {
+        let j = i + 1
+        while j < n && f.drops[j].x - f.drops[i].x < REACH {
+            let (a, b) = (f.drops[i], f.drops[j])
+            let (dx, dy) = (b.x - a.x, b.y - a.y)
+            let r = std.f64.sqrt(dx * dx + dy * dy)
+            if r < REACH {
+                let q = 1.0 - r / REACH
+                let (ux, uy) = if r > 0.01 { (dx / r, dy / r) } else { (0.0f64, 1.0f64) }
+                // Too few neighbours pull, too many push.
+                let push = std.f64.clamp((1700.0 * (a.crowd + b.crowd - 5.0) * q + 5200.0 * (a.near + b.near) * q * q) * dt * 0.5, -60.0, 60.0)
+                let mix = std.f64.min(0.45, 20.0 * dt * q)
+                let (mx, my) = ((b.vx - a.vx) * mix, (b.vy - a.vy) * mix)
+                f.drops[i].vx = a.vx + mx - ux * push
+                f.drops[i].vy = a.vy + my - uy * push
+                f.drops[j].vx = b.vx - mx + ux * push
+                f.drops[j].vy = b.vy - my + uy * push
+            }
+            j = j + 1
+        }
+    }
+}
+
+/// Works out how much blood is at each point of the grid.
+pub fn Fluid.spread(mut f: Fluid) {
+    for i in 0..f.grid.len() { f.grid[i] = 0u16 }
+    for p in f.drops {
+        let (gx, gy) = ((p.x - f.left) / CELL, (p.y - f.top) / CELL)
+        let r = SIZE / CELL
+        let (x0, x1) = (std.f64.max(0.0, std.f64.ceil(gx - r)), std.f64.min(COLS.to_f64() - 1.0, std.f64.floor(gx + r)))
+        let (y0, y1) = (std.f64.max(0.0, std.f64.ceil(gy - r)), std.f64.min(ROWS.to_f64() - 1.0, std.f64.floor(gy + r)))
+        if x1 < x0 || y1 < y0 { continue }
+        for row in y0.to_u64()..=y1.to_u64() {
+            for col in x0.to_u64()..=x1.to_u64() {
+                let (dx, dy) = (col.to_f64() - gx, row.to_f64() - gy)
+                let w = 1.0 - (dx * dx + dy * dy) / (r * r)
+                if w > 0.0 {
+                    let at = row * COLS + col
+                    f.grid[at] = std.f64.min(65535.0, f.grid[at].to_f64() + w * w * 65535.0 / FULL).to_u16()
+                }
+            }
+        }
+    }
+}
+/// The highest drop.
+pub fn Fluid.high(f: Fluid) -> f64 { let y = 1.0e9; for p in f.drops { y = std.f64.min(y, p.y) }; y }

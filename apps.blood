@@ -1,0 +1,108 @@
+/// Which button on the bar belongs to which windows.
+namespace bloodbar
+
+@derive(Copy)
+pub struct Win { id: i64, front: bool, small: bool }
+
+pub struct App {
+    key: str, id: str, name: str
+    // The file whose picture it has, and what to open.
+    icon: str, launch: str
+    pinned: bool, windows: Vec<Win>, slot: u64
+    calls: bool, grow: Spring, hop: f64
+    // How far it still is from its place, after others moved.
+    slide: Spring
+}
+
+priv const EXPLORER: str = "c:\\windows\\explorer.exe"
+
+/// Store apps share one program that shows their windows, so there the app's name tells them apart.
+priv fn key_of(path: str, id: str) -> str {
+    if id.contains("!") { return id.lower() }
+    let p = path.lower()
+    if p.ends_with("\\applicationframehost.exe") { return id.lower() }
+    if p == "" { return if id == "Microsoft.Windows.Explorer" { EXPLORER } else { id.lower() } }
+    p
+}
+priv fn name_of(path: str) -> str {
+    let parts = path.split("\\")
+    let file = parts[parts.len() - 1].clone()
+    file.strip_suffix(".exe") catch { _ => file.clone() }
+}
+priv fn new_app(key: str, id: str, name: str, icon: str, pinned: bool) -> App {
+    App { key: key.clone(), id: id.clone(), name: name.clone(), icon: icon.clone(), launch: icon.clone(), pinned, windows: [], slot: 0, calls: false, grow: Spring.at(1.0, 19.0, 0.45), hop: 0.0, slide: Spring.at(0.0, 18.0, 0.8) }
+}
+
+priv fn place_of(f: Vec<str>) -> u64 { if f.len() < 5 { 0 } else { std.text.parse_u64(f[4]) ?? 0 } }
+/// The same program, also when an update has put it in a folder of its own: chat\\chat.exe and chat\\app-2\\chat.exe.
+priv fn same_program(pin: str, open: str) -> bool {
+    if pin == open { return true }
+    let (a, b) = (pin.split("\\"), open.split("\\"))
+    if a.len() < 4 || b.len() <= a.len() || a[a.len() - 1] != b[b.len() - 1] { return false }
+    for i in 0..a.len() - 1 { if a[i] != b[i] { return false } }
+    true
+}
+
+/// `pins` is what bb_pins wrote: file, program, app name, name, place in the taskbar.
+pub fn pinned_apps(pins: str) -> Vec<App> {
+    let out: Vec<App> = []
+    let rows = [l.split("\t") for l in pins.lines()]
+    rows.sort_by { (a: Vec<str>, b: Vec<str>) -> Ordering => place_of(a).cmp(place_of(b)) }
+    for f in rows {
+        if f.len() < 5 { continue }
+        let key = key_of(f[1], f[2])
+        if key == "" { continue }
+        out.push(new_app(key, f[2], f[3], f[0], true))
+    }
+    out
+}
+
+/// Those in `order` come first and as they stand there; the others follow as they are.
+pub fn put_in_order(mut apps: Vec<App>, order: Vec<str>) {
+    let to: u64 = 0
+    for key in order {
+        let from = apps.len()
+        for i in to..apps.len() { if from == apps.len() && apps[i].key == key { from = i } }
+        if from == apps.len() { continue }
+        while from > to { let a = apps[from].clone(); apps[from] = apps[from - 1].clone(); apps[from - 1] = a; from = from - 1 }
+        to = to + 1
+    }
+}
+/// Takes the pin from those in `gone`. They leave with the next `update_apps`, or stay as long as they have a window.
+pub fn take_pins(mut apps: Vec<App>, gone: Vec<str>) { for a in mut apps { if gone.contains(a.key) { a.pinned = false } } }
+
+/// Brings `apps` up to date with what bb_windows wrote: number, state, program, app name, title.
+/// Apps keep their place; new ones go to the end, and those without a pin leave with their last window.
+pub fn update_apps(mut apps: Vec<App>, windows: str) {
+    for a in mut apps { a.windows = [] }
+    for l in windows.lines() {
+        let f = l.split("\t")
+        if f.len() < 5 { continue }
+        let key = key_of(f[2], f[3])
+        if key == "" { continue }
+        let state = std.text.parse_u64(f[1]) ?? 0
+        let w = Win { id: std.text.parse_i64(f[0]) ?? 0i64, front: state & 1 == 1, small: state & 2 == 2 }
+        let at = apps.len()
+        for i in 0..apps.len() { if at == apps.len() && (same_program(apps[i].key, key) || (apps[i].id != "" && apps[i].id == f[3])) { at = i } }
+        if at == apps.len() {
+            let store = f[3].contains("!")
+            let from = if store { "shell:AppsFolder\\${f[3]}" } else { f[2].clone() }
+            apps.push(new_app(key, f[3], if store { f[4].clone() } else { name_of(f[2]) }, from, false))
+        }
+        apps[at].windows.push(w)
+        if w.front { apps[at].calls = false }
+    }
+    let i: u64 = 0
+    while i < apps.len() {
+        if apps[i].windows.len() == 0 && !apps[i].pinned && apps[i].hop <= 0.0 { let _ = apps.remove(i) catch { _ => { break } } } else { i = i + 1 }
+    }
+}
+
+pub enum Click { Launch, Show(i64), Minimise(i64) }
+
+/// What a click on the app does: open it, bring its last window up, go through its windows, or put its only one away.
+pub fn App.click(a: App) -> Click {
+    if a.windows.len() == 0 { return .Launch }
+    if !a.windows[0].front { return .Show(a.windows[0].id) }
+    if a.windows.len() == 1 { .Minimise(a.windows[0].id) } else { .Show(a.windows[a.windows.len() - 1].id) }
+}

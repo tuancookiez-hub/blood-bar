@@ -1,0 +1,76 @@
+/// Panels that rise out of the bar: menus, the settings and details. A panel is a list of rows.
+namespace bloodbar
+
+pub enum Kind { Title, Text, Button, Switch, Picture, Thumb, Slider, Field, Power, Icons, Meter, Head, Month, Chips, Shots }
+pub struct Row { kind: Kind, id: u64, text: str, note: str, on: bool, slot: u64 = 0, level: f64 = 0.0, sign: u32 = 0u32 }
+pub fn Row.title(text: str) -> Row { Row { kind: .Title, id: 0, text: text.clone(), note: "", on: false } }
+pub fn Row.text(text: str, note: str) -> Row { Row { kind: .Text, id: 0, text: text.clone(), note: note.clone(), on: false } }
+pub fn Row.button(id: u64, text: str) -> Row { Row { kind: .Button, id, text: text.clone(), note: "", on: false } }
+/// Two texts over a bar that is filled up to `level`.
+pub fn Row.meter(id: u64, text: str, note: str, level: f64) -> Row { Row { kind: .Meter, id, text: text.clone(), note: note.clone(), on: false, level } }
+/// A row with an icon before its text.
+pub fn Row.picture(id: u64, text: str, slot: u64) -> Row { Row { kind: .Picture, id, text: text.clone(), note: "", on: false, slot } }
+/// A window: its title over a live picture, this tall together.
+pub const THUMB: f64 = 168.0
+pub fn Row.thumb(id: u64, text: str) -> Row { Row { kind: .Thumb, id, text: text.clone(), note: "", on: false } }
+pub fn Row.slider(id: u64, level: f64) -> Row { Row { kind: .Slider, id, text: "", note: "", on: false, level } }
+/// Room for the number beside a slider.
+pub const NUMBER: f64 = 48.0
+/// Room for the words before a slider.
+pub const LABEL: f64 = 108.0
+pub fn slider_from(r: Row) -> f64 { if r.text == "" { 0.0 } else { LABEL } }
+/// The same for a slider that begins later, after its words.
+pub fn slider_after(p: Panel, x: f64, from: f64) -> f64 { std.f64.clamp((x - (p.x - p.half + 18.0) - from) / (p.half * 2.0 - 36.0 - NUMBER - from), 0.0, 1.0) }
+/// Where on a slider in panel `p` the pointer is, from 0 to 1.
+pub fn slider_at(p: Panel, x: f64) -> f64 { slider_after(p, x, 0.0) }
+pub fn Row.switch(id: u64, text: str, on: bool) -> Row { Row { kind: .Switch, id, text: text.clone(), note: "", on } }
+pub fn Row.tall(r: Row) -> f64 { match r.kind { .Title => 30.0, .Text => 28.0, .Button => 34.0, .Switch => 30.0, .Picture => 34.0, .Thumb => THUMB, .Slider => 38.0, .Field => 44.0, .Power => 40.0, .Icons => 40.0, .Meter => 42.0, .Head => 34.0, .Month => 196.0, .Chips => 40.0, .Shots => SHOT_TALL * r.slot.to_f64() } }
+
+pub enum Which { Nothing, AppMenu, BarMenu, Settings, Claude, Tray, Preview, Ask, Sound, Start, More, Notice, Disk, Memory, Processor, Calendar, Switch }
+/// The mark on a row is this far from the edge on every side.
+pub const INSET: f64 = 8.0
+/// Room between the rows and the edge. The mark begins 1 inside its row.
+pub const RIM: f64 = INSET - 1.0
+pub struct Sheet { which: Which, rows: Vec<Row>, wide: f64, from: f64 }
+pub fn Sheet.none() -> Sheet { Sheet { which: .Nothing, rows: [], wide: 0.0, from: 0.0 } }
+pub fn Sheet.tall(s: Sheet) -> f64 { let h = RIM * 2.0; for r in s.rows { h = h + r.tall() }; h }
+/// Where it lies above a bar whose upper edge is at `top`, on a screen this wide.
+pub fn Sheet.place(s: Sheet, top: f64, screen: f64) -> Panel {
+    place_at(s.from, s.wide / 2.0, s.tall() / 2.0, top, screen)
+}
+priv fn place_at(from: f64, half: f64, tall: f64, top: f64, screen: f64) -> Panel {
+    Panel { x: std.f64.clamp(from, half + 12.0, std.f64.max(screen - half - 12.0, half + 12.0)), y: top - 12.0 - tall, half, tall, from }
+}
+/// A panel on its way from one place and size to another, and how far its new contents have come out.
+pub struct Glide { from: Spring, half: Spring, tall: Spring, seen: Spring }
+pub fn Glide.new() -> Glide { Glide { from: Spring.at(0.0, 24.0, 1.0), half: Spring.at(100.0, 24.0, 1.0), tall: Spring.at(50.0, 24.0, 1.0), seen: Spring.at(1.0, 26.0, 1.0) } }
+/// Sends it to where `s` belongs, or puts it there at once.
+pub fn Glide.aim(mut g: Glide, s: Sheet, at_once: bool) {
+    g.from.to = s.from
+    g.half.to = s.wide / 2.0
+    g.tall.to = s.tall() / 2.0
+    g.seen.put(0.0)
+    if at_once { g.from.put(g.from.to); g.half.put(g.half.to); g.tall.put(g.tall.to); g.seen.put(1.0) }
+}
+pub fn Glide.step(mut g: Glide, dt: f64, speed: f64) {
+    // In small steps, so that a late picture does not throw it about.
+    for _ in 0..4u64 { g.from.step(dt / 4.0, speed); g.half.step(dt / 4.0, speed); g.tall.step(dt / 4.0, speed); g.seen.step(dt / 4.0, speed) }
+}
+pub fn Glide.rests(g: Glide) -> bool { g.from.rests() && g.half.rests() && g.tall.rests() && g.seen.rests() }
+/// The row at (x, y) that can be pressed.
+pub fn Sheet.row_at(s: Sheet, p: Panel, x: f64, y: f64) -> Option<u64> {
+    if std.f64.abs(x - p.x) > p.half - 6.0 { return .None }
+    let at = p.y - p.tall + RIM
+    for i in 0..s.rows.len() {
+        let h = s.rows[i].tall()
+        if y >= at && y < at + h { return if s.rows[i].id != 0 { .Some(i) } else { .None } }
+        at = at + h
+    }
+    .None
+}
+/// Time until a limit starts over, in words.
+pub fn until(seconds: f64) -> str {
+    if seconds <= 0.0 { return "now" }
+    let m = (seconds / 60.0 + 0.5).to_u64()
+    if m < 60 { "in $m min" } else if m < 2880 { "in ${m / 60} h ${m % 60} min" } else { "in ${m / 1440} days" }
+}

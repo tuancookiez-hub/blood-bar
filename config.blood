@@ -1,0 +1,40 @@
+/// What the user chose, kept as plain lines such as `glass = on`.
+namespace bloodbar
+
+/// The islands from left to right, by the names they have in the file and in the settings.
+pub const PARTS: Vec<(str, str)> = [("disk", "Disk"), ("memory", "Memory"), ("processor", "Processor"), ("apps", "Apps"), ("music", "Music"), ("claude", "Claude limit"), ("clock", "Date and time")]
+
+/// `replace` is whether the bar takes the place of the Windows taskbar, `screens` whether every screen has a bar,
+/// `keys` whether the Windows key opens the bar's Start, `warn` whether to tell when a limit runs out,
+/// `tabs` whether Alt+Tab opens the list of the bar, and `hide` is the place in `HIDES`.
+pub struct Config { glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, hide: u64, round: f64, shown: Vec<bool> }
+pub fn Config.new() -> Config { Config { glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(7, true) } }
+
+/// Lines that make no sense are passed over, so a damaged file never keeps the bar from starting.
+pub fn Config.read(lines: Vec<str>) -> Config {
+    let c = Config.new()
+    for l in lines {
+        let f = l.split("=")
+        if f.len() != 2 { continue }
+        let (key, word) = (f[0].trim(), f[1].trim())
+        if key == "roundness" { let r = std.num.parse_f64(word) ?? -1.0; if r >= 0.0 && r <= HALF { c.round = std.f64.floor(r) }; continue }
+        if key == "hide bar" { for i in 0..HIDES.len() { if HIDES[i].0 == word { c.hide = i } }; continue }
+        if word != "on" && word != "off" { continue }
+        let on = word == "on"
+        if key == "glass" { c.glass = on }
+        else if key == "calm" { c.calm = on }
+        else if key == "replace taskbar" { c.replace = on }
+        else if key == "every screen" { c.screens = on }
+        else if key == "windows key" { c.keys = on }
+        else if key == "alt tab" { c.tabs = on }
+        else if key == "warn of limits" { c.warn = on }
+        else { for i in 0..PARTS.len() { if key == "show ${PARTS[i].0}" && i != 3 { c.shown[i] = on } } }
+    }
+    c
+}
+priv fn word(on: bool) -> str { if on { "on" } else { "off" } }
+pub fn Config.lines(c: Config) -> Vec<str> {
+    let out: Vec<str> = ["glass = ${word(c.glass)}", "calm = ${word(c.calm)}", "replace taskbar = ${word(c.replace)}", "every screen = ${word(c.screens)}", "windows key = ${word(c.keys)}", "warn of limits = ${word(c.warn)}", "alt tab = ${word(c.tabs)}", "hide bar = ${HIDES[c.hide].0}", "roundness = ${c.round.to_u64()}"]
+    for i in 0..PARTS.len() { if i != 3 { out.push("show ${PARTS[i].0} = ${word(c.shown[i])}") } }
+    out
+}

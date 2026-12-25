@@ -1,0 +1,76 @@
+namespace bloodbar
+
+priv fn some_bar() -> Goo { let g = Goo.new(500.0); g.blobs = [Blob { x: 200.0, half: 100.0 }, Blob { x: 600.0, half: 150.0 }]; g }
+priv fn wait(mut g: Goo, seconds: f64) { let n = (seconds * 180.0).to_u64(); for _ in 0..n { g.step(1.0 / 180.0) } }
+
+test "it comes to rest, and stays there" {
+    let g = some_bar()
+    g.aim(600.0, 500.0, .Some(610.0)); wait(mut g, 3.0)
+    assert g.rests()
+    assert std.f64.abs(g.ax.x - 610.0) < 0.1
+    assert g.ay.x - g.ar.x < 500.0 - HALF
+}
+test "far away nothing sticks out" {
+    let g = some_bar()
+    g.aim(600.0, 500.0, .None); wait(mut g, 1.0)
+    g.aim(600.0, 100.0, .None); wait(mut g, 4.0)
+    assert g.rests()
+    assert !g.stuck
+    assert g.ay.x - g.ar.x > 500.0
+}
+test "it rises before it is touched" {
+    let g = some_bar()
+    g.aim(600.0, 500.0 - HALF - 10.0, .None); wait(mut g, 2.0)
+    assert g.ay.x - g.ar.x < 500.0 - HALF
+}
+test "it wells up without shaking" {
+    let g = some_bar()
+    g.aim(600.0, 500.0, .Some(600.0))
+    let most = -100.0
+    for _ in 0..400u64 { g.step(1.0 / 180.0); most = std.f64.max(most, g.ar.x) }
+    assert most > 29.5 && most < 31.2
+}
+test "left alone it clots, touched it is wet again" {
+    let g = some_bar()
+    wait(mut g, FRESH - 1.0)
+    assert g.clot == 0.0
+    wait(mut g, 20.0)
+    assert g.clot == 1.0 && !g.dries()
+    g.aim(600.0, 500.0, .None); wait(mut g, 0.5)
+    assert g.clot == 0.0
+}
+test "between the islands it does not wake" {
+    let g = some_bar()
+    g.aim(370.0, 500.0, .None); wait(mut g, 0.2)
+    assert g.rests()
+}
+test "a slow screen does not make it explode" {
+    let g = some_bar()
+    g.aim(600.0, 500.0, .None)
+    for _ in 0..200u64 { g.step(0.1); assert std.f64.abs(g.ar.x) < 200.0 }
+}
+
+test "the bar gives a piece of itself, it breaks, and the hole fills" {
+    let g = some_bar()
+    let top = 500.0 - HALF
+    g.aim(600.0, 500.0, .None); wait(mut g, 0.5)
+    g.aim(600.0, top - 40.0, .None); wait(mut g, 0.5)
+    // Drawn out of the bar, which sinks beside it.
+    assert g.pulled && !g.torn
+    assert g.ty.x < top - 30.0 && g.dent.x > 5.0
+    g.aim(600.0, top - 90.0, .None)
+    assert g.torn && !g.pulled
+    assert g.end_y < g.cut_y && g.cut_y < top
+    g.torn = false
+    wait(mut g, 0.1)
+    assert g.dent.x > 3.0
+    wait(mut g, 4.0)
+    assert g.rests() && g.dent.x < 0.1 && g.ty.x > top
+}
+test "put back before it breaks, nothing comes off" {
+    let g = some_bar()
+    g.aim(600.0, 500.0, .None); wait(mut g, 0.3)
+    g.aim(600.0, 500.0 - HALF - 30.0, .None); wait(mut g, 0.3)
+    g.aim(600.0, 500.0, .None)
+    assert !g.torn && !g.pulled
+}

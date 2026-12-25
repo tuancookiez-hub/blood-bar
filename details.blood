@@ -1,0 +1,166 @@
+/// What stands behind the numbers on the bar: the disks, and the programs that use the most memory or work the processor hardest.
+namespace bloodbar
+
+pub shareable extern service Look {
+    priv fn programs(to: u64, room: u32, used: u64) -> i32 = "K32EnumProcesses";
+    priv fn program_memory(p: u64, out: u64, size: u32) -> i32 = "K32GetProcessMemoryInfo";
+    priv fn cores(group: u16) -> u32 = "GetActiveProcessorCount";
+    priv fn drives() -> u32 = "GetLogicalDrives";
+    priv fn drive_kind(path: u64) -> u32 = "GetDriveTypeW";
+    priv fn local_time(out: u64) = "GetLocalTime";
+    priv fn beep(kind: u32) -> i32 = "MessageBeep";
+    priv fn clip_open(h: u64) -> i32 = "OpenClipboard";
+    priv fn clip_empty() -> i32 = "EmptyClipboard";
+    priv fn clip_set(kind: u32, what: u64) -> u64 = "SetClipboardData";
+    priv fn clip_close() -> i32 = "CloseClipboard";
+    priv fn global(how: u32, n: u64) -> u64 = "GlobalAlloc";
+    priv fn global_lock(h: u64) -> u64 = "GlobalLock";
+    priv fn global_unlock(h: u64) -> i32 = "GlobalUnlock";
+}
+
+/// A program with all its processes together. `cpu` is its part of the whole processor, from 0 to 1.
+pub struct Usage { name: str, memory: f64, cpu: f64 }
+/// `was` has how long each process had worked at `when`.
+pub struct Detail { next: f64, when: f64, was: Vec<(u64, f64)>, list: Vec<Usage>, fresh: bool }
+pub fn Detail.new() -> Detail { Detail { next: 0.0, when: 0.0, was: [], list: [], fresh: false } }
+
+priv fn look_at_programs(mut b: Bar) needs { Os, Shell, Look, std.Unsafe } {
+    let (m, now) = (b.s.m, b.s.now())
+    put(m, 0u32)
+    if Look.programs(m + LIST, 65536u32, m) == 0i32 { return }
+    let ids = [get(m + LIST + i * 4) for i in 0..get(m).to_u64() / 4]
+    let passed = (now - b.detail.when) * Look.cores(0xFFFFu16).to_f64()
+    let first = b.detail.was.len() == 0
+    let worked: Vec<(u64, f64)> = []
+    let list: Vec<Usage> = []
+    for id in ids {
+        if id == 0u32 { continue }
+        let p = Shell.process(0x1000u32, 0i32, id)
+        if p == 0 { continue }
+        put(m, 1000u32)
+        let name = if Shell.path(p, 0u32, m + 4096, m) != 0i32 { name_of(get_text(m + 4096, 1000)) } else { "" }
+        wipe(m, 32)
+        let _ = Shell.own_times(p.to_i64(), m, m + 8, m + 16, m + 24)
+        let time = (get_long(m + 16).to_f64() + get_long(m + 24).to_f64()) / 10000000.0
+        wipe(m + 64, 80)
+        put(m + 64, 80u32)
+        let _ = Look.program_memory(p, m + 64, 80u32)
+        let memory = get_long(m + 64 + 72).to_f64()
+        let _ = Os.close_handle(p)
+        if name == "" { continue }
+        let part = 0.0f64
+        for (k, before) in b.detail.was { if k == id.to_u64() && passed > 0.0 { part = std.f64.max(time - before, 0.0) / passed } }
+        worked.push((id.to_u64(), time))
+        let at = list.len()
+        for i in 0..list.len() { if list[i].name == name { at = i } }
+        if at == list.len() { list.push(Usage { name, memory, cpu: part }) } else { list[at].memory = list[at].memory + memory; list[at].cpu = list[at].cpu + part }
+    }
+    b.detail.was = worked
+    b.detail.when = now
+    b.detail.list = list
+    // How hard they work can only be told the second time.
+    b.detail.fresh = first
+}
+
+priv const DRIVE: u64 = 700
+priv const CLEAN: u64 = 740
+priv const TASKS_HERE: u64 = 741
+priv const HEAVIEST: u64 = 6
+
+priv fn disk_sheet(b: Bar, from: f64) -> Sheet needs { Shell, Look, std.Unsafe } {
+    let (m, rows, all): (u64, Vec<Row>, u32) = (b.s.m, [Row.title("Disks")], Look.drives())
+    for k in 0..26u64 {
+        if (all >> k.to_u32()) & 1u32 == 0u32 { continue }
+        let letter = std.text.from_scalar(65u32 + k.to_u32())
+        let _ = put_text(m + 1024, 10, "$letter:\\")
+        // Only those built in: asking a network drive that is away would take seconds.
+        if Look.drive_kind(m + 1024) != 3u32 { continue }
+        wipe(m, 24)
+        if Shell.disk(m + 1024, m, m + 8, 0) == 0i32 { continue }
+        let (free, size) = (get_long(m).to_f64(), std.f64.max(get_long(m + 8).to_f64(), 1.0))
+        rows.push(Row.meter(DRIVE + k, "$letter:", "${gigabytes(free)} GB free of ${gigabytes(size)} GB", 1.0 - free / size))
+    }
+    rows.push(Row.button(CLEAN, "Free up space"))
+    Sheet { which: .Disk, rows, wide: 300.0, from }
+}
+priv fn programs_sheet(b: Bar, memory: bool, from: f64) -> Sheet needs { Shell, std.Unsafe } {
+    let n = numbers_now(b.s)
+    let used = n.memory - n.memory_free
+    let rows: Vec<Row> = if memory { [Row.title("Memory"), Row.meter(0, "In use", "${gigabytes(used)} GB of ${gigabytes(n.memory)} GB", b.full)] }
+        else { [Row.title("Processor"), Row.meter(0, "In use", b.cpu, b.load[b.load.len() - 1])] }
+    rows.push(Row.title(if memory { "Using the most" } else { "Working the hardest" }))
+    let list = b.detail.list.clone()
+    list.sort_by { (a: Usage, c: Usage) -> Ordering => { let (x, y) = if memory { (a.memory, c.memory) } else { (a.cpu, c.cpu) }; if x > y { .Less } else if x < y { .Greater } else { .Equal } } }
+    for i in 0..HEAVIEST {
+        if i >= list.len() || (!memory && b.detail.fresh) { rows.push(Row.text(if i == 0 { "Measuring\u{2026}" } else { "" }, "")); continue }
+        rows.push(Row.text(list[i].name, if memory { if list[i].memory < 1073741824.0 { "${(list[i].memory / 1048576.0).to_u64()} MB" } else { "${gigabytes(list[i].memory)} GB" } } else { "${std.text.fmt_f64_fixed(list[i].cpu * 100.0, 1)}%" }))
+    }
+    rows.push(Row.button(TASKS_HERE, "Task Manager"))
+    Sheet { which: if memory { .Memory } else { .Processor }, rows, wide: 290.0, from }
+}
+/// The island under the pointer.
+priv fn part_at(b: Bar) -> Option<u64> {
+    if std.f64.abs(b.py - b.goo.y) > HALF { return .None }
+    for k in 0..7u64 { let (x, w) = b.parts[k]; if w > 0.0 && b.px >= x && b.px <= x + w { return .Some(k) } }
+    .None
+}
+/// Does a click here open a panel? Then no blood splashes up in its place.
+priv fn opens_here(b: Bar) -> bool { on_start(b) || on_more(b) || match part_at(b) { .Some(k) => k != 3 && k != 4, .None => false } }
+
+/// Opens what belongs to an island. The panel that was there has just been told to go.
+priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe } {
+    let (x, w) = b.parts[k]
+    let (from, still) = (x + w / 2.0, b.goo.open.x > 0.5)
+    if k == 0 {
+        if b.sheet.which is .Disk && still { return }
+        let s = disk_sheet(b, from)
+        show_sheet(mut b, move s)
+    } else if k == 1 || k == 2 {
+        if still && ((k == 1 && b.sheet.which is .Memory) || (k == 2 && b.sheet.which is .Processor)) { return }
+        b.detail.was.clear()
+        look_at_programs(mut b)
+        b.detail.next = b.s.now() + 1.0
+        let s = programs_sheet(b, k == 1, from)
+        show_sheet(mut b, move s)
+    } else if k == 6 {
+        if b.sheet.which is .Calendar && still { return }
+        b.month = 0i64
+        b.week_from = first_weekday(b.s)
+        let s = calendar_sheet(b, from)
+        show_sheet(mut b, move s)
+    }
+}
+/// The numbers go on while the panel is open.
+priv fn detail_look(mut b: Bar, now: f64) needs { Os, Shell, Look, std.Unsafe } {
+    let memory = b.sheet.which is .Memory
+    if !is_open(b) || !(memory || b.sheet.which is .Processor) || now < b.detail.next { return }
+    b.detail.next = now + 2.0
+    look_at_programs(mut b)
+    let s = programs_sheet(b, memory, b.sheet.from)
+    b.sheet = move s
+    b.stale = true
+}
+/// True when the row belonged to one of these panels.
+priv fn choose_detail(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, Look, std.Unsafe } {
+    if b.sheet.which is .Calendar { choose_calendar(mut b, id); return true }
+    if !(b.sheet.which is .Disk || b.sheet.which is .Memory || b.sheet.which is .Processor) { return false }
+    if id == 0 { return true }
+    shut(mut b)
+    if id == CLEAN { let _ = open_as(b.s, "", "ms-settings:storagesense", "") }
+    else if id == TASKS_HERE { let _ = open_as(b.s, "", "taskmgr.exe", "") }
+    else if id >= DRIVE && id < DRIVE + 26 { let _ = open_as(b.s, "", "${std.text.from_scalar(65u32 + (id - DRIVE).to_u32())}:\\", "") }
+    true
+}
+
+/// Puts a text where Ctrl+V finds it. Only when the user asked for it.
+priv fn copy_text(s: Screen, text: str) -> bool needs { Look, std.Unsafe } {
+    if Look.clip_open(s.input) == 0i32 { return false }
+    let _ = Look.clip_empty()
+    let h = Look.global(2u32, text.len() * 2 + 4)
+    let p = Look.global_lock(h)
+    if p != 0 { let _ = put_text(p, text.len() + 1, text) }
+    let _ = Look.global_unlock(h)
+    let good = p != 0 && Look.clip_set(13u32, h) != 0
+    let _ = Look.clip_close()
+    good
+}

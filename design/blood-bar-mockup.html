@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blood bar mockup</title>
+<style>
+:root{--bone:#efe6dc;--dim:#b9a7a0;--hot:#ff4b4f}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#0c1211;font:14px/1.25 "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--bone)}
+button,input{font:inherit;color:inherit;background:none;border:0}
+button{cursor:default}
+:focus-visible{outline:2px solid var(--bone);outline-offset:2px;border-radius:10px}
+#stage{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;user-select:none}
+#wall,#gl{position:absolute;inset:0;width:100%;height:100%}
+#gl{pointer-events:none}
+#wt{position:absolute;left:0;right:0;bottom:0;height:46px;background:#1b2023f2;display:flex;align-items:center;justify-content:center;color:#aeb8b8;font-size:13px;transition:transform .35s}
+.rep #wt{transform:translateY(100%)}
+#pe{padding:0;display:grid;grid-template-columns:172px 1fr}
+#pe nav{padding:20px 10px;display:flex;flex-direction:column;gap:3px;border-right:1px solid #ffffff14}#pe nav h2{padding:0 12px 10px}
+#pe nav button{text-align:left;padding:10px 12px;border-radius:11px}#pe nav button:hover{background:#ffffff0f}#pe nav [aria-current=true]{background:#ffffff1f;font-weight:600}
+#pe section{padding:22px 24px;overflow:auto;display:none}#pe section.on{display:block}
+.r{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:52px;padding:7px 0;border-bottom:1px solid #ffffff12}.r:last-child{border:0}.r small{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+.r input[type=checkbox]{appearance:none;flex:none;width:42px;height:24px;border-radius:12px;background:#ffffff26;position:relative;transition:.2s}.r input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:9px;background:var(--bone);transition:.2s}
+.r input:checked{background:#d3202a}.glass .r input:checked{background:#2f7fc4}.r input:checked:after{left:21px}.r input:disabled{opacity:.35}
+.seg{display:flex;flex:none;background:#0007;border-radius:11px;padding:3px}.seg button{padding:7px 13px;border-radius:8px}.seg [aria-pressed=true]{background:#8c141d}.glass .seg [aria-pressed=true]{background:#2f5f86}
+.bt{flex:none;padding:9px 15px;border-radius:12px;background:#ffffff1c}.bt:hover{background:#ffffff2e}
+#keep{display:none;margin:4px 0 8px;padding:12px 14px;border-radius:14px;background:#0008;align-items:center;gap:10px}#keep.on{display:flex}#keep span{flex:1}
+.g{position:absolute;bottom:66px;transition:bottom .35s;height:52px;display:flex;align-items:center;white-space:nowrap}
+.nogl .g:not(#right),.nogl .isl{background:#1d0508;border-radius:26px}
+.rep .g{bottom:20px}#left{left:24px;padding:0 8px}#mid{padding:0 9px}#right{right:24px;gap:12px}.isl{height:52px;padding:0 6px;display:flex;align-items:center}
+.s{height:44px;padding:0 11px;display:flex;align-items:center;gap:9px;border-radius:22px;transition:transform .16s}
+.s b{font-weight:600;font-variant-numeric:tabular-nums}.s span{color:var(--dim)}
+.app{width:48px;height:48px;padding:0;display:grid;place-items:center;position:relative;transition:transform .28s cubic-bezier(.3,1.7,.5,1)}
+.app svg{width:27px;height:27px;display:block}
+.app:hover{transform:translateY(-3px) scale(1.17)}.nomag .app:hover{transform:none}.app:active,.s:active{transform:scale(.93)}
+.app i{position:absolute;bottom:3px;left:50%;width:5px;height:3px;margin-left:-2.5px;border-radius:3px;background:var(--dim);opacity:0;transition:.25s}
+.app.run i{opacity:.75}.app.on i{opacity:1;width:16px;margin-left:-8px;background:var(--hot);box-shadow:0 0 9px 2px #ff2a30aa}
+.glass .app.on i{background:#8fc7ff;box-shadow:none}
+.vial{width:12px;height:28px;border-radius:4px 4px 6px 6px;border:1.5px solid #efe6dc99;padding:1.5px;display:flex;align-items:flex-end}
+.vial u{display:block;width:100%;border-radius:1px 1px 3px 3px;background:#e5222c}
+.glass .vial u{background:#8fc7ff}
+.art{width:34px;height:34px;border-radius:8px;background:linear-gradient(160deg,#b9a9b4,#43506b 55%,#1b1f2c)}
+.two{display:grid;text-align:left;line-height:1.15}.two span{font-size:12px}
+.wave{display:flex;gap:2.5px;align-items:center;height:20px}.wave u{width:3px;height:16px;border-radius:2px;background:var(--hot);transform:scaleY(.2)}
+.glass .wave u{background:#8fc7ff}
+.play .wave u{animation:w .7s ease-in-out infinite alternate}.wave u:nth-child(2){animation-delay:-.3s!important}.wave u:nth-child(3){animation-delay:-.52s!important}.wave u:nth-child(4){animation-delay:-.15s!important}
+@keyframes w{to{transform:scaleY(1)}}
+.ic{padding:0 7px}.ic svg{width:19px;height:19px}.off{opacity:.4}
+.sp{padding:0 9px 0 4px}.sp svg{width:26px;height:26px}
+.p{position:absolute;opacity:0;visibility:hidden;transition:opacity .12s,visibility .12s;padding:22px}
+.p.show{opacity:1;visibility:visible;transition:opacity .2s .16s,visibility 0s .16s}
+.p h2{font-size:17px;font-weight:600;margin-bottom:4px}.p p{color:var(--dim);font-size:13px}
+#q{width:100%;height:42px;padding:0 16px;border-radius:21px;background:#0006;margin-bottom:16px;user-select:text}
+#q::placeholder{color:var(--dim)}
+#grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+#grid button{padding:12px 4px 10px;border-radius:14px;font-size:13px}#grid button:hover{background:#ffffff14}#grid svg{width:32px;height:32px;display:block;margin:0 auto 8px}
+.lim{margin-top:18px}.lim div{display:flex;justify-content:space-between;margin-bottom:7px}.lim em{display:block;height:9px;border-radius:5px;background:#0007;overflow:hidden}.lim em u{display:block;height:100%;border-radius:5px;background:#e5222c}
+.glass .lim em u{background:#8fc7ff}
+#pm .row{display:flex;gap:16px;align-items:center}#pm .art{width:84px;height:84px;border-radius:14px}
+#seek{width:100%;margin:18px 0 8px;accent-color:#e5222c}.ctl{display:flex;justify-content:center;gap:18px}.ctl button{width:44px;height:44px;border-radius:22px}.ctl button:hover{background:#ffffff18}.ctl svg{width:22px;height:22px;display:block;margin:auto}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:3px;margin-top:12px;font-variant-numeric:tabular-nums}#cal span{padding:6px 0;border-radius:14px}#cal .h{color:var(--dim);font-size:12px}#cal .t{background:#e5222c;color:#fff;font-weight:600}.glass #cal .t{background:#2f7fc4}
+#tw{position:fixed;left:16px;top:16px;width:236px;padding:14px 16px;border-radius:14px;background:#0b0f0fe8;border:1px solid #ffffff1c;font-size:13px}
+#tw .t{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#0008;padding:4px;border-radius:10px;margin-bottom:12px}#tw .t button{padding:7px;border-radius:7px}#tw .t [aria-pressed=true]{background:#7d1119}.glass~#tw .t [aria-pressed=true]{background:#29485f}
+#tw label{display:block;margin-top:8px;color:var(--dim)}#tw input{width:100%;accent-color:#e5222c}#tw small{display:block;margin-top:10px;color:var(--dim);line-height:1.4}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head><body>
+<div id="stage">
+<svg id="wall" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="a" x2="0" y2="1"><stop stop-color="#25383a"/><stop offset=".62" stop-color="#7d8f87"/><stop offset="1" stop-color="#50645d"/></linearGradient></defs><path fill="url(#a)" d="M0 0h1600v900H0z"/><path fill="#60766f" d="M0 520 190 400l130 90 210-190 170 170 150-90 220 170 190-210 340 230v330H0z"/><path fill="#435a53" d="M0 640l240-130 200 120 230-150 260 170 210-110 230 130 230-90v320H0z"/><path fill="#2b403a" d="M0 760l280-110 300 110 330-130 310 140 380-120v250H0z"/></svg>
+<div id="wt">The normal Windows taskbar (picture only)</div>
+<canvas id="gl"></canvas>
+
+<div class="g" id="left">
+ <div class="s" data-b title="Disk" data-x="disk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 14h18M16 17h2"/></svg><b>38 GB</b><span>free</span></div>
+ <div class="s" data-b title="Memory" data-x="mem"><div class="vial"><u style="height:58%"></u></div><b>58%</b><span>memory</span></div>
+ <div class="s" data-b title="Processor" data-x="cpu"><svg width="44" height="22" viewBox="0 0 44 22" fill="none" stroke="var(--hot)" stroke-width="2" stroke-linejoin="round"><path d="M1 14l6-3 5 4 6-9 5 7 5-3 5 5 5-8 5 4"/></svg><b>34%</b><span>CPU</span></div>
+</div>
+<div class="g" id="mid"></div>
+<div class="g" id="right">
+ <div class="isl" data-x="music">
+ <button class="s play" id="bm" data-b data-p="pm" aria-label="Music: Children, Robert Miles"><div class="art"></div><div class="two"><b>Children</b><span>Robert Miles</span></div><div class="wave"><u></u><u></u><u></u><u></u></div></button>
+ <button class="s sp" data-b id="spot" aria-label="Spotifast"></button>
+ </div><div class="isl" data-x="ai">
+ <button class="s" data-b data-p="pc" aria-label="Claude limit, 62 percent left"><span id="cl"></span><div class="two"><b id="ait">62% left</b><span>Claude</span></div></button>
+ </div><div class="isl">
+ <button class="s ic" data-b data-t aria-label="Wi-Fi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 9.5a13 13 0 0 1 18 0M6.5 13.3a8 8 0 0 1 11 0M10 17a3 3 0 0 1 4 0"/></svg></button>
+ <button class="s ic" data-b data-t aria-label="Microphone"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+ <button class="s ic" data-b data-t aria-label="Sound"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h4l5 4V6L8 10zM17 9a4 4 0 0 1 0 6"/></svg></button>
+ <div class="s ic" data-b data-x="bat" title="Battery, 80 percent" style="gap:6px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="17" height="10" rx="3"/><path d="M22 11v2"/><rect x="4.5" y="9.5" width="9.5" height="5" rx="1" fill="currentColor" stroke="none"/></svg><b>80%</b></div>
+ <button class="s" data-b data-p="pk" aria-label="Clock and calendar"><div class="two" style="text-align:right"><b id="tm"></b><span id="dt"></span></div></button>
+ </div>
+</div>
+
+<div class="p" id="ps" style="width:460px;height:392px"><input id="q" placeholder="Search apps" aria-label="Search apps"><div id="grid"></div></div>
+<div class="p" id="pm" style="width:340px;height:240px"><div class="row"><div class="art"></div><div><h2>Children</h2><p>Robert Miles</p><p>Playing in Spotifast</p></div></div><input id="seek" type="range" value="38" aria-label="Position"><div class="ctl"><button aria-label="Previous"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h3v14H6zM20 5v14L10 12z"/></svg></button><button id="pp" aria-label="Play or pause"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button><button aria-label="Next"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M15 5h3v14h-3zM4 5l10 7-10 7z"/></svg></button></div></div>
+<div class="p" id="pc" style="width:320px;height:214px"><h2>Claude limit</h2><p>Sample numbers, not your real usage</p><div class="lim"><div><b>This session</b><span>62% left</span></div><em><u style="width:62%"></u></em></div><div class="lim"><div><b>This week</b><span>41% left</span></div><em><u style="width:41%"></u></em></div></div>
+<div class="p" id="pk" style="width:310px;height:384px"><h2 id="mo"></h2><div id="cal"></div><button class="bt" data-se style="width:100%;margin-top:14px">Settings</button></div>
+<div class="p" id="pe" style="width:720px;height:470px"><nav><h2>Settings</h2><button data-pg="0" aria-current="true">General</button><button data-pg="1" aria-current="false">Bar</button><button data-pg="2" aria-current="false">Look</button><button data-pg="3" aria-current="false">AI limits</button><button data-pg="4" aria-current="false">Privacy</button></nav><section class="on"><div class="r"><span>How it runs<small>Try it sits above the normal taskbar and takes no keys</small></span><div class="seg" data-k="mode"><button data-v="try" aria-pressed="true">Try it</button><button data-v="rep" aria-pressed="false">Replace taskbar</button></div></div><div id="keep"><span>Taskbar hidden. Keep it? <b id="kn">15</b></span><button class="bt" id="ky">Keep</button><button class="bt" id="kb">Bring it back</button></div><label class="r"><span>Windows key opens our Start<small>Only when replacing the taskbar</small></span><input type="checkbox" data-k="win"  disabled></label><label class="r"><span>Alt+Tab shows our window list<small>Only when replacing the taskbar</small></span><input type="checkbox" data-k="alt"  disabled></label><label class="r"><span>Start with Windows</span><input type="checkbox" data-k="boot"  ></label><div class="r"><span>Bring the Windows taskbar back<small>Also happens by itself if the bar closes or crashes</small></span><button class="bt" id="back">Bring back</button></div></section><section class=""><label class="r"><span>Disk</span><input type="checkbox" data-k="x-disk" checked ></label><label class="r"><span>Memory</span><input type="checkbox" data-k="x-mem" checked ></label><label class="r"><span>Processor</span><input type="checkbox" data-k="x-cpu" checked ></label><label class="r"><span>Music</span><input type="checkbox" data-k="x-music" checked ></label><label class="r"><span>Claude limit</span><input type="checkbox" data-k="x-ai" checked ></label><label class="r"><span>Battery<small>Hidden by itself on a PC without one</small></span><input type="checkbox" data-k="x-bat" checked ></label><div class="r"><span>Hide the bar</span><div class="seg" data-k="hide"><button data-v="n" aria-pressed="true">Never</button><button data-v="w" aria-pressed="false">When covered</button><button data-v="a" aria-pressed="false">Always</button></div></div></section><section class=""><div class="r"><span>Theme</span><div class="seg"><button data-th="blood" aria-pressed="true">Blood</button><button data-th="glass" aria-pressed="false">Glass</button></div></div><label class="r"><span>Icons grow under the mouse</span><input type="checkbox" data-k="mag" checked ></label><div class="r"><span>Gooeyness, stickiness and thickness<small>The sliders at the top left will live here</small></span></div></section><section class=""><div class="r"><span>Claude<small id="cs">Not connected. The numbers are samples</small></span><button class="bt" id="cc">Connect</button></div><div class="r"><span>Show</span><div class="seg" data-k="num"><button data-v="left" aria-pressed="true">What is left</button><button data-v="used" aria-pressed="false">What is used</button></div></div><div class="r"><span>Which limit</span><div class="seg" data-k="lim"><button data-v="62" aria-pressed="true">Session</button><button data-v="41" aria-pressed="false">Week</button></div></div><label class="r"><span>Tell me when it is nearly used up</span><input type="checkbox" data-k="warn" checked ></label><label class="r"><span>Codex limits</span><input type="checkbox" data-k="codex"  ></label><div class="r"><span>Another source<small>A JSON file on this PC</small></span><button class="bt">Add</button></div></section><section class=""><p style="margin-bottom:8px">These start switched off.</p><label class="r"><span>Show notifications in the bar<small>Reads the notifications Windows shows</small></span><input type="checkbox" data-k="note"  ></label><label class="r"><span>Offer login codes<small>Finds them in notifications</small></span><input type="checkbox" data-k="code"  ></label><label class="r"><span>Remember what I copy<small>Kept on this PC</small></span><input type="checkbox" data-k="clip"  ></label><div class="r"><span>Internet<small>This app never goes online. Everything stays on this PC</small></span><b>Never</b></div></section></div>
+</div>
+
+<div id="tw"><div class="t"><button data-th="blood" aria-pressed="true">Blood</button><button data-th="glass" aria-pressed="false">Glass</button></div>
+<div id="sl"><label>Gooeyness<input id="k" type="range" min="6" max="44" value="24"></label><label>Stickiness<input id="st" type="range" min="20" max="190" value="95"></label><label>Thickness (slower)<input id="v" type="range" min="0" max="100" value="45"></label></div>
+<small>Hover the bar, then pull the mouse up and away. Right-click the bar for settings. PC, music and Claude numbers are samples.</small></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const tile=(c,g)=>`<svg viewBox="0 0 32 32"><rect x="1" y="1" width="30" height="30" rx="8" fill="${c}"/><g fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">${g}</g></svg>`;
+const claude=tile('#c8684a','<path d="M16 7v18M7 16h18M9.6 9.6l12.8 12.8M22.4 9.6L9.6 22.4"/>'),
+ spot='<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="15" fill="#1fbf5b"/><path d="M12.5 9.5v13L23 16z" fill="#fff"/></svg>';
+const apps=[['Start','<svg viewBox="0 0 32 32" fill="#efe6dc"><rect x="5" y="5" width="10" height="10" rx="3"/><rect x="17" y="5" width="10" height="10" rx="3"/><rect x="5" y="17" width="10" height="10" rx="3"/><rect x="17" y="17" width="10" height="10" rx="3"/></svg>'],
+['Files',tile('#d79a2b','<path d="M7 22V10h6l2 3h10v9z"/>'),1],['Browser',tile('#d3222f','<ellipse cx="16" cy="16" rx="6" ry="8.5"/>'),1],['Hermes',tile('#33363d','<path d="M10 8v16M22 8v16M10 16h12"/>'),2],
+['Chat',tile('#5865f2','<path d="M8 10h16v10H15l-4 4v-4H8z"/>'),1],['Claude',claude,1],['Editor',tile('#2f7fc4','<path d="M12 10l-5 6 5 6M20 10l5 6-5 6"/>')]];
+const more=[['Games',tile('#6b3fa0','<path d="M9 16h6M12 13v6M21 14v.1M23 18v.1"/>')],['Settings',tile('#59656b','<circle cx="16" cy="16" r="4"/><path d="M16 7v3M16 22v3M7 16h3M22 16h3"/>')],['Photos',tile('#2c8f83','<path d="M7 23l6-8 4 5 3-3 5 6zM21 10v.1"/>')],['Notes',tile('#a88b1f','<path d="M10 10h12M10 16h12M10 22h7"/>')],['Spotifast',spot]];
+$('#mid').innerHTML=apps.map(([n,s,r],i)=>`<button class="app ${r?'run':''} ${r==2?'on':''}" data-b title="${n}" aria-label="${n}" ${i?`data-a`:'data-p="ps"'}>${s}<i></i></button>`).join('');
+$('#cl').innerHTML=claude.replace('<svg','<svg width="25" height="25" style="display:block"');$('#spot').innerHTML=spot;
+const fill=()=>{const q=$('#q').value.toLowerCase();$('#grid').innerHTML=[...apps.slice(1),...more].filter(a=>a[0].toLowerCase().includes(q)).map(a=>`<button data-o="${a[0]}">${a[1]}${a[0]}</button>`).join('')||'<p>No app by that name</p>'};fill();$('#q').oninput=fill;
+function clock(){const d=new Date;$('#tm').textContent=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});$('#dt').textContent=d.toLocaleDateString([],{weekday:'short',day:'numeric',month:'short'});$('#mo').textContent=d.toLocaleDateString([],{month:'long',year:'numeric'});
+ const f=(new Date(d.getFullYear(),d.getMonth(),1).getDay()+6)%7,n=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();$('#cal').innerHTML=['Mo','Tu','We','Th','Fr','Sa','Su'].map(x=>`<span class="h">${x}</span>`).join('')+'<span></span>'.repeat(f)+Array.from({length:n},(_,i)=>`<span class="${i+1==d.getDate()?'t':''}">${i+1}</span>`).join('')}
+clock();setInterval(clock,15000);
+
+/* ---------- liquid ---------- */
+const FS=`precision highp float;
+uniform vec2 R;uniform float S,K,G,O,Z;uniform vec4 B[6];uniform vec3 A,F,T,Q;uniform vec4 N;
+float bx(vec2 p,vec4 b,float r){r=min(r,min(b.z,b.w));vec2 q=abs(p-b.xy)-b.zw+r;return length(max(q,0.))+min(max(q.x,q.y),0.)-r;}
+float sm(float a,float b,float k){float h=max(k-abs(a-b),0.)/k;return min(a,b)-h*h*k*.25;}
+float cap(vec2 p,vec2 a,vec2 b,float ra,float rb,float pinch){vec2 d=b-a;float h=clamp(dot(p-a,d)/max(dot(d,d),.001),0.,1.);return length(p-a-d*h)-mix(ra,rb,h)*(1.-pinch*4.*h*(1.-h));}
+float map(vec2 p){
+ float d=1e5;for(int i=0;i<5;i++)d=min(d,bx(p,B[i],26.));
+ if(G<.99){
+  float a=sm(length(p-A.xy)-A.z,length(p-F.xy)-F.z,K);
+  d=sm(d,a,K);
+  if(T.z>0.)d=sm(d,cap(p,vec2(A.x,A.y),T.xy,15.,T.z,.3),K*.8);
+  float w=abs(p.x-Q.x)-Q.y*620.;d+=Q.z*sin(w*.075)*exp(-w*w*.0006);
+ }
+ if(O>.02){d=sm(d,bx(p,B[5],28.),14.);d=sm(d,cap(p,N.xy,N.zw,13.*min(O,1.),17.*min(O,1.),.25),20.);}
+ return d;}
+void main(){vec2 p=vec2(gl_FragCoord.x,R.y-gl_FragCoord.y)/S;float d=map(p);
+ if(d>40.){gl_FragColor=vec4(0);return;}
+ vec2 e=vec2(.7,0);vec2 g=vec2(map(p+e.xy)-map(p-e.xy),map(p+e.yx)-map(p-e.yx))/1.4;g/=max(length(g),1.);
+ float t=max(-d,0.),u=1.-min(t/15.,1.);vec3 n=vec3(g*u,sqrt(max(1.-u*u,0.02)));
+ vec3 h=normalize(vec3(-.28,-.62,1.));float s=max(dot(normalize(n),h),0.);
+ vec3 c=mix(vec3(.27,.006,.016),vec3(.115,.003,.010),smoothstep(0.,20.,t));
+ c+=vec3(.50,.012,.03)*pow(u,2.6)*max(g.y,0.)*.6;
+ c+=vec3(.12,.005,.01)*pow(u,1.5)*max(-g.y,0.);
+ c+=vec3(1.,.80,.78)*pow(s,95.)*.85*smoothstep(1.5,5.,t);
+ c+=vec3(.9,.35,.35)*pow(s,14.)*.10;
+ vec3 gl=mix(vec3(.10,.13,.16),vec3(.045,.06,.075),smoothstep(0.,12.,t))+vec3(.55,.65,.72)*exp(-t*1.1)*(.25+.4*max(-g.y,0.));
+ c=mix(c,gl,G);float al=mix(.975,.86,G);
+ float m=clamp(.5-d*S,0.,1.);float sh=.42*exp(-max(d,0.)/9.);
+ float a=mix(sh,al,m);gl_FragColor=vec4(c*al*m,a);}`;
+const cv=$('#gl'),gl=cv.getContext('webgl',{alpha:true,premultipliedAlpha:true,preserveDrawingBuffer:false});let U={};
+function init(){const mk=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));return o};
+ const P=gl.createProgram();gl.attachShader(P,mk(gl.VERTEX_SHADER,'attribute vec2 a;void main(){gl_Position=vec4(a,0,1);}'));gl.attachShader(P,mk(gl.FRAGMENT_SHADER,FS));gl.linkProgram(P);gl.useProgram(P);
+ gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);const l=gl.getAttribLocation(P,'a');gl.enableVertexAttribArray(l);gl.vertexAttribPointer(l,2,gl.FLOAT,false,0,0);
+ for(const n of['R','S','K','G','O','B','A','F','T','Q','N'])U[n]=gl.getUniformLocation(P,n)}
+if(gl)init();else $('#stage').classList.add('nogl');
+cv.addEventListener('webglcontextlost',e=>e.preventDefault());cv.addEventListener('webglcontextrestored',()=>{init();wake()});
+
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,REST=-46;
+let W,H,sc=1,boxes=[],barY,mouse={x:-999,y:-999},hot=null,stuck=false,open=null,opener=0,panel=[0,0,1,1],rip={x:0,t:9,a:0},raf=0,last=0;
+const sp=(x,w,z)=>({x,v:0,to:x,w,z});
+const ax=sp(0,20,.62),ay=sp(0,20,.55),ar=sp(REST,17,.42),fx=sp(0,10,.6),fr=sp(REST,11,.6),tx=sp(0,26,.5),ty=sp(0,26,.3),tr=sp(0,20,.8),o=sp(0,15,.62),gm=sp(0,14,1);
+const all=[ax,ay,ar,fx,fr,tx,ty,tr,o,gm];
+function step(s,dt,f){const w=s.w*f,z=calm?1:s.z;s.v+=(w*w*(s.to-s.x)-2*z*w*s.v)*dt;s.x+=s.v*dt}
+function size(){W=Math.max(innerWidth,1740);sc=innerWidth/W;H=innerHeight/sc;const st=$('#stage');st.style.width=W+'px';st.style.height=H+'px';st.style.transform=`scale(${sc})`;
+ const m=$('#mid');m.style.left=(W-m.offsetWidth)/2+'px';
+ const d=Math.min(devicePixelRatio||1,2)*sc;cv.width=Math.round(W*d);cv.height=Math.round(H*d);cv._s=d;
+ barY=H-46-(st.classList.contains('rep')?0:46);ay.x=ay.to=barY;boxes=[$('#left'),$('#mid'),...$$('.isl')].map(e=>{const x=e.offsetLeft+(e.classList.contains('isl')?$('#right').offsetLeft:0);return e.offsetWidth<30?[-9999,-9999,1,1]:[x+e.offsetWidth/2,barY,e.offsetWidth/2,26]});
+ if(open)place();wake()}
+function place(){const e=$('#'+open);if(open=='pe')e.style.height=Math.min(470,barY-76)+'px';const w=e.offsetWidth,h=e.offsetHeight,x=Math.max(24,Math.min(W-24-w,opener-w/2)),y=barY-26-26-h;e.style.left=x+'px';e.style.top=y+'px';panel=[x+w/2,y+h/2,w/2,h/2]}
+function show(id,el){$$('.p').forEach(p=>p.classList.remove('show'));if(!id||id===open){open=null;o.to=0}else{const was=open;open=id;opener=mid(el);place();$('#'+id).classList.add('show');if(was)o.x=.35;o.to=1;if(id=='ps')setTimeout(()=>$('#q').focus({preventScroll:true}),180)}wake()}
+const mid=e=>{const r=e.getBoundingClientRect();return(r.left+r.width/2)/sc};
+function aim(){
+ const g=boxes.find(b=>mouse.x>b[0]-b[2]-14&&mouse.x<b[0]+b[2]+14),top=barY-26,out=top-mouse.y,snap=+$('#st').value;
+ const inside=g&&Math.abs(mouse.y-barY)<=27;
+ if(inside){if(ar.x<-20&&Math.abs(ax.x-mouse.x)>90){ax.x=fx.x=mouse.x;ax.v=fx.v=0;ay.x=barY}
+  const w=hot?hot.offsetWidth:0;ax.to=hot&&w<62?mid(hot):mouse.x;ay.to=barY-3;ar.to=hot&&w<62?32:29;fr.to=25;stuck=true;tr.to=0;tx.to=ax.to;ty.to=barY-10}
+ else if(stuck&&g&&out>0&&out<snap){ax.to=ax.to*.75+mouse.x*.25;ay.to=barY-5;ar.to=26;fr.to=16;if(tr.x<1){tx.x=ax.x;ty.x=top+8;ty.v=tx.v=0;tr.x=3}tx.to=mouse.x;ty.to=mouse.y+4;tr.to=9.5-5.5*out/snap}
+ else{if(stuck&&tr.x>1){ty.v-=0;ar.v+=160}stuck=false;tx.to=ax.x;ty.to=barY-14;tr.to=0;
+  const n=g&&out>0&&out<85?1-out/85:0;if(n){if(ar.x<-20){ax.x=fx.x=mouse.x;ay.x=barY;ax.v=fx.v=0}ax.to=mouse.x;ay.to=barY-9*n;ar.to=-12+40*Math.sqrt(n);fr.to=REST}else{ar.to=fr.to=REST;ay.to=barY}}
+ fx.to=ax.x;wake()}
+function wake(){if(!raf){last=performance.now();raf=requestAnimationFrame(tick)}}
+function tick(t){raf=0;let dt=Math.min((t-last)/1000,.04);last=t;const f=1.55-1.05*$('#v').value/100,n=Math.max(1,Math.ceil(dt/.004));
+ for(let i=0;i<n;i++){fx.to=ax.x;if(!stuck)tx.to=ax.x;for(const s of all)step(s,dt/n,s===gm?1:f)}
+ rip.t+=dt*f;rip.a=calm?0:Math.max(0,4.2*Math.exp(-rip.t*2.6)-.05);if(tr.x<0){tr.x=0;tr.v=0}
+ draw();
+ const busy=all.some(s=>Math.abs(s.v)>.06||Math.abs(s.to-s.x)>.02)||rip.a>0;
+ if(busy)raf=requestAnimationFrame(tick);window.__idle=!busy}
+function draw(){if(!gl||gl.isContextLost())return;const k=Math.max(o.x,0),top=barY-26,pb=panel[1]+panel[3];
+ const py=top+(panel[1]-top)*k;const b=[...boxes.flat(),opener+(panel[0]-opener)*Math.min(k,1),py,panel[2]*k,panel[3]*k];
+ gl.viewport(0,0,cv.width,cv.height);gl.uniform2f(U.R,cv.width,cv.height);gl.uniform1f(U.S,cv._s);gl.uniform1f(U.K,+$('#k').value);gl.uniform1f(U.G,Math.min(1,Math.max(0,gm.x)));gl.uniform1f(U.O,k);
+ gl.uniform4fv(U.B,b);gl.uniform3f(U.A,ax.x,ay.x,ar.x);gl.uniform3f(U.F,fx.x,barY,fr.x);gl.uniform3f(U.T,tx.x,ty.x,tr.x);gl.uniform3f(U.Q,rip.x,rip.t,rip.a);
+ gl.uniform4f(U.N,opener,top+6,opener,Math.min(py+panel[3]*k-8,top));gl.drawArrays(gl.TRIANGLES,0,3)}
+addEventListener('pointermove',e=>{mouse={x:e.clientX/sc,y:e.clientY/sc};hot=e.target.closest?.('[data-b]')||null;aim()});
+document.documentElement.addEventListener('pointerleave',()=>{mouse={x:-999,y:-999};hot=null;aim()});
+addEventListener('pointerdown',e=>{const b=e.target.closest('[data-b]');if(b){rip={x:mid(b),t:0,a:4};ar.v-=260;wake()}else if(open&&!e.target.closest('.p,#tw'))show(null)});
+const run=n=>{const i=apps.findIndex(a=>a[0]==n);if(i<1)return;$$('.app').forEach((b,j)=>{b.classList.toggle('on',i==j);if(i==j)b.classList.add('run')})};
+addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if('se'in b.dataset||b.dataset.o=='Settings')settings();else if(b.dataset.p)show(b.dataset.p,b);else if('a'in b.dataset){run(b.title);show(null)}else if(b.dataset.o){run(b.dataset.o);show(null);rip={x:W/2,t:0,a:4}}else if('t'in b.dataset)b.classList.toggle('off');
+ else if(b.id=='pp'||b.id=='spot'){const p=$('#bm').classList.toggle('play');$('#pp path').setAttribute('d',p?'M6 4h4v16H6zM14 4h4v16h-4z':'M7 4l13 8-13 8z')}
+ else if(b.dataset.th){const g=b.dataset.th=='glass';$('#stage').classList.toggle('glass',g);gm.to=+g;$$('[data-th]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.th==b.dataset.th));$('#sl').style.display=g?'none':'';wake()}});
+addEventListener('keydown',e=>{if(e.key=='Escape')show(null);if(e.key=='Enter'&&e.target.id=='q')$('#grid button')?.click()});
+function settings(){if(open!='pe')show('pe',$('[data-p=pk]'))}
+addEventListener('contextmenu',e=>{if(e.target.closest('.g')){e.preventDefault();settings()}});
+let kt=0;const val={num:'left',lim:'62'};
+function press(k,v){$$(`.seg[data-k=${k}] button`).forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==v))}
+function mode(v){clearInterval(kt);$('#keep').classList.remove('on');press('mode',v);const rep=v=='rep';$('#stage').classList.toggle('rep',rep);$$('[data-k=win],[data-k=alt]').forEach(i=>{i.disabled=!rep;i.checked=rep});size();
+ if(rep){let n=15;$('#kn').textContent=n;$('#keep').classList.add('on');kt=setInterval(()=>{$('#kn').textContent=--n;if(n<=0)mode('try')},1000)}}
+$('#ky').onclick=()=>{clearInterval(kt);$('#keep').classList.remove('on')};$('#kb').onclick=$('#back').onclick=()=>mode('try');
+$('#cc').onclick=e=>{const on=e.target.textContent=='Connect';e.target.textContent=on?'Disconnect':'Connect';$('#cs').textContent=on?'Connected (pretend). The numbers are samples':'Not connected. The numbers are samples'};
+$('#pe').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.pg){$$('#pe nav button').forEach(x=>x.setAttribute('aria-current',x==b));$$('#pe section').forEach((x,i)=>x.classList.toggle('on',i==b.dataset.pg))}
+ const k=b.parentNode.dataset.k,v=b.dataset.v;if(k=='mode')mode(v);else if(k&&v){press(k,v);val[k]=v;$('#ait').textContent=(val.num=='left'?val.lim:100-val.lim)+'% '+val.num;size()}});
+$('#pe').addEventListener('change',e=>{const k=e.target.dataset.k||'';if(k.startsWith('x-')){$$(`[data-x=${k.slice(2)}]`).forEach(x=>x.style.display=e.target.checked?'':'none');$('#left').style.display=['disk','mem','cpu'].some(x=>$(`[data-k=x-${x}]`).checked)?'':'none';size()}if(k=='mag')$('#stage').classList.toggle('nomag',!e.target.checked)});
+$$('#sl input').forEach(i=>i.oninput=wake);addEventListener('resize',size);size();document.fonts?.ready.then(size);
+</script></body></html>

@@ -1,0 +1,245 @@
+/// How loud the PC is, whether it is muted, and what it plays through.
+namespace bloodbar
+
+priv const ID_DEVICES_CLASS: (u64, u64) = (0x467ce52fbcde0395u64, 0x2e69919257c43d8eu64)
+priv const ID_DEVICES: (u64, u64) = (0x4f359614a95664d2u64, 0xe61736b68dde46a7u64)
+priv const ID_VOLUME: (u64, u64) = (0x4546841e5cdf2c82u64, 0x9a227840f70c2297u64)
+priv const ID_DEVICE_NAME: (u64, u64) = (0x4efddf1ca45c254eu64, 0xe050a846d1672080u64)
+// Not documented, but it is what everyone uses to choose the output, Smooth too.
+priv const ID_POLICY_CLASS: (u64, u64) = (0x4f9e171d870af99cu64, 0xc92b0cf43de60dafu64)
+priv const ID_POLICY: (u64, u64) = (0x41cf850af8679f50u64, 0xc89002290f43729cu64)
+
+pub struct Output { id: str, name: str }
+/// A program that plays something, with all it plays through, and how loud it is.
+pub struct Voice { name: str, volumes: Vec<u64>, level: f64 }
+priv const ID_VOICES: (u64, u64) = (0x484f1bd677aa99a0u64, 0x6f9b9a4c652cc78bu64)
+priv const ID_VOICE: (u64, u64) = (0x4fc97239bfb7ff88u64, 0x6d9cbe50c907a28fu64)
+priv const ID_VOICE_VOLUME: (u64, u64) = (0x44e568d687ce5498u64, 0xd883f87ea46d1592u64)
+/// `device` is the id of the output in use, empty when there is none.
+pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64 }
+pub fn Sound.new() -> Sound { Sound { maker: 0, volume: 0, device: "", level: 0.0, muted: false, outputs: [], voices: [], next: 0.0, deep: 0.0 } }
+pub fn Sound.any(a: Sound) -> bool { a.volume != 0 }
+/// The speaker of Windows' own sign font.
+pub fn Sound.sign(a: Sound) -> u32 {
+    if a.muted { 0xE74Fu32 } else if a.level < 0.005 { 0xE992u32 } else if a.level < 0.34 { 0xE993u32 } else if a.level < 0.67 { 0xE994u32 } else { 0xE995u32 }
+}
+
+priv fn device_id(d: u64, m: u64) -> str needs { Os, Com, std.Unsafe } {
+    put_long(m + 512, 0)
+    if Com.c1(at(d, 5), d, m + 512) < 0i32 { return "" }
+    let p = get_long(m + 512)
+    let id = get_text(p, 300)
+    Os.memory_free(p)
+    id
+}
+/// Looks twice a second how loud it is, and every two seconds whether another output is in use. True when that changed.
+pub fn Sound.look(mut a: Sound, s: Screen, now: f64) -> bool needs { Os, Com, std.Unsafe } {
+    if now < a.next { return false }
+    a.next = now + 0.5
+    let m = s.m
+    let changed = false
+    if now >= a.deep {
+        a.deep = now + 2.0
+        if a.maker == 0 {
+            put_long(m + 512, 0)
+            if Os.com_make(put_id(m, ID_DEVICES_CLASS), 0, 23u32, put_id(m + 16, ID_DEVICES), m + 512) < 0i32 { a.deep = now + 30.0; return false }
+            a.maker = get_long(m + 512)
+        }
+        put_long(m + 512, 0)
+        let d: u64 = if Com.c3(at(a.maker, 4), a.maker, 0, 1, m + 512) >= 0i32 { get_long(m + 512) } else { 0 }
+        let id = if d != 0 { device_id(d, m) } else { "" }
+        if id != a.device || (d != 0 && a.volume == 0) {
+            let_go(a.volume)
+            a.volume = 0
+            a.device = id
+            changed = true
+            put_long(m + 512, 0)
+            if d != 0 && Com.c4(at(d, 3), d, put_id(m, ID_VOLUME), 23, 0, m + 512) >= 0i32 { a.volume = get_long(m + 512) }
+        }
+        let_go(d)
+    }
+    if a.volume == 0 { return changed }
+    put(m + 512, 0u32)
+    put(m + 516, 0u32)
+    if Com.c1(at(a.volume, 9), a.volume, m + 512) < 0i32 { return changed }
+    let _ = Com.c1(at(a.volume, 15), a.volume, m + 516)
+    let (level, muted) = (get_f(m + 512), get(m + 516) != 0u32)
+    if std.f64.abs(level - a.level) > 0.002 || muted != a.muted { changed = true }
+    a.level = level
+    a.muted = muted
+    changed
+}
+pub fn Sound.mute(mut a: Sound, on: bool) needs { Com, std.Unsafe } {
+    if a.volume != 0 && Com.c2(at(a.volume, 14), a.volume, if on { 1u64 } else { 0u64 }, 0) >= 0i32 { a.muted = on }
+}
+/// Sets how loud it is, from 0 to 1. Turning it up also ends the silence.
+pub fn Sound.set(mut a: Sound, level: f64) needs { Com, std.Unsafe } {
+    if a.volume == 0 { return }
+    let v = std.f64.clamp(level, 0.0, 1.0)
+    if Com.level(at(a.volume, 7), a.volume, v.to_f32(), 0) < 0i32 { return }
+    a.level = v
+    if a.muted && v > 0.0 { a.mute(false) }
+}
+/// Reads which outputs there are. Only done when somebody wants to see them.
+pub fn Sound.find_outputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } {
+    a.outputs.clear()
+    let m = s.m
+    put_long(m + 512, 0)
+    if a.maker == 0 || Com.c3(at(a.maker, 3), a.maker, 0, 1, m + 512) < 0i32 { return }
+    let all = get_long(m + 512)
+    defer let_go(all)
+    put(m + 512, 0u32)
+    let _ = Com.c1(at(all, 3), all, m + 512)
+    let n = get(m + 512).to_u64()
+    for i in 0..n {
+        if i == 10 { break }
+        put_long(m + 512, 0)
+        if Com.c2(at(all, 4), all, i, m + 512) < 0i32 { continue }
+        let d = get_long(m + 512)
+        let id = device_id(d, m)
+        put_long(m + 512, 0)
+        if Com.c2(at(d, 4), d, 0, m + 512) >= 0i32 {
+            let about = get_long(m + 512)
+            let _ = put_id(m, ID_DEVICE_NAME)
+            put(m + 16, 14u32)
+            wipe(m + 600, 24)
+            // 31 is a text.
+            if Com.c2(at(about, 5), about, m, m + 600) >= 0i32 && get(m + 600) & 0xFFFFu32 == 31u32 { a.outputs.push(Output { id, name: get_text(get_long(m + 608), 200) }) }
+            let _ = Shell.clear(m + 600)
+            let_go(about)
+        }
+        let_go(d)
+    }
+}
+/// Reads which programs play something. The sounds of Windows itself are left out.
+pub fn Sound.find_voices(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } {
+    for v in a.voices { for p in v.volumes { let_go(p) } }
+    a.voices.clear()
+    let m = s.m
+    put_long(m + 512, 0)
+    if a.maker == 0 || Com.c3(at(a.maker, 4), a.maker, 0, 1, m + 512) < 0i32 { return }
+    let d = get_long(m + 512)
+    put_long(m + 512, 0)
+    let got = Com.c4(at(d, 3), d, put_id(m, ID_VOICES), 23, 0, m + 512)
+    let_go(d)
+    if got < 0i32 { return }
+    let manager = get_long(m + 512)
+    put_long(m + 512, 0)
+    let listed = Com.c1(at(manager, 5), manager, m + 512)
+    let_go(manager)
+    if listed < 0i32 { return }
+    let all = get_long(m + 512)
+    defer let_go(all)
+    put(m + 512, 0u32)
+    let _ = Com.c1(at(all, 3), all, m + 512)
+    for i in 0..get(m + 512).to_u64() {
+        put_long(m + 512, 0)
+        if Com.c2(at(all, 4), all, i, m + 512) < 0i32 { continue }
+        let one = get_long(m + 512)
+        defer let_go(one)
+        put(m + 520, 2u32)
+        let _ = Com.c1(at(one, 3), one, m + 520)
+        put_long(m + 512, 0)
+        // 2 is one that has ended.
+        if get(m + 520) == 2u32 || Com.c2(at(one, 0), one, put_id(m, ID_VOICE), m + 512) < 0i32 { continue }
+        let more = get_long(m + 512)
+        put(m + 520, 0u32)
+        let _ = Com.c1(at(more, 14), more, m + 520)
+        let_go(more)
+        let p = if get(m + 520) == 0u32 { 0u64 } else { Shell.process(0x1000u32, 0i32, get(m + 520)) }
+        if p == 0 { continue }
+        put(m, 1000u32)
+        let name = if Shell.path(p, 0u32, m + 4096, m) != 0i32 { name_of(get_text(m + 4096, 1000)) } else { "" }
+        let _ = Os.close_handle(p)
+        put_long(m + 512, 0)
+        if name == "" || Com.c2(at(one, 0), one, put_id(m, ID_VOICE_VOLUME), m + 512) < 0i32 { continue }
+        let volume = get_long(m + 512)
+        put_f(m + 512, 1.0)
+        let _ = Com.c1(at(volume, 4), volume, m + 512)
+        let (level, known) = (get_f(m + 512), a.voices.len())
+        for k in 0..a.voices.len() { if a.voices[k].name == name { known = k } }
+        if known < a.voices.len() { a.voices[known].volumes.push(volume) } else { a.voices.push(Voice { name, volumes: [volume], level }) }
+    }
+}
+/// Plays through another output from now on: for sounds, music and calls alike.
+pub fn Sound.play_through(mut a: Sound, s: Screen, id: str) needs { Os, Com, std.Unsafe } {
+    let m = s.m
+    put_long(m + 512, 0)
+    if Os.com_make(put_id(m, ID_POLICY_CLASS), 0, 23u32, put_id(m + 16, ID_POLICY), m + 512) < 0i32 { return }
+    let policy = get_long(m + 512)
+    let _ = put_text(m + 1024, 400, id)
+    for role in [0u64, 1, 2] { let _ = Com.c2(at(policy, 13), policy, m + 1024, role) }
+    let_go(policy)
+    a.next = 0.0
+    a.deep = 0.0
+}
+
+/// Beside the number of an output.
+priv const OUTPUT: u64 = 300
+priv const MUTE: u64 = 8
+priv const SOUND_SETTINGS: u64 = 9
+priv const VOLUME: u64 = 19
+/// Beside the number of a program that plays.
+priv const VOICE: u64 = 400
+priv const VOICES: u64 = 4
+
+/// The middle of the speaker, beside the clock.
+priv fn sound_x(b: Bar) -> f64 { b.parts[6].0 + PAD + 4.0 + if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 } }
+priv fn on_sound(b: Bar) -> bool { b.sound.any() && std.f64.abs(b.px - sound_x(b)) <= TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
+priv fn sound_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Sound }
+priv fn sound_sheet(b: Bar, from: f64) -> Sheet {
+    let rows: Vec<Row> = [Row.title("Sound"), Row.slider(VOLUME, b.sound.level), Row.switch(MUTE, "Mute", b.sound.muted)]
+    if b.sound.voices.len() > 0 { rows.push(Row.title("Apps")) }
+    for i in 0..b.sound.voices.len() { if i < VOICES { rows.push(Row { text: b.sound.voices[i].name.clone(), ..Row.slider(VOICE + i, b.sound.voices[i].level) }) } }
+    rows.push(Row.title("Play through"))
+    for i in 0..b.sound.outputs.len() { rows.push(Row { note: if b.sound.outputs[i].id == b.sound.device { "\u{2713}" } else { "" }, ..Row.button(OUTPUT + i, b.sound.outputs[i].name) }) }
+    rows.push(Row.button(SOUND_SETTINGS, "Sound settings"))
+    Sheet { which: .Sound, rows, wide: 330.0, from }
+}
+/// Shows what has changed, on the bar and in the panel.
+priv fn sound_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    b.unwritten = true
+    b.stale = true
+    if sound_open(b) { let s = sound_sheet(b, b.sheet.from); b.sheet = move s }
+    arrange(mut b)
+}
+priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe } { b.sliding = false; if b.slides == ROUND { save(b) } }
+/// The knob of the slider follows the pointer until the button is let go.
+priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    if !b.sliding { return }
+    if b.slides == ROUND {
+        // Written down when it is let go, not at every step.
+        if !is_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { slide_end(mut b) } else { round_along(mut b) }
+        return
+    }
+    if !sound_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
+    if b.slides >= VOICE {
+        let (k, v) = (b.slides - VOICE, slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL))
+        if k >= b.sound.voices.len() || std.f64.abs(v - b.sound.voices[k].level) < 0.004 { return }
+        for p in b.sound.voices[k].volumes { let _ = Com.level(at(p, 3), p, v.to_f32(), 0) }
+        b.sound.voices[k].level = v
+        sound_show(mut b)
+        return
+    }
+    let v = slider_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px)
+    if std.f64.abs(v - b.sound.level) < 0.004 { return }
+    b.sound.set(v)
+    sound_show(mut b)
+}
+priv fn sound_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
+    if !on_sound(b) && !sound_open(b) { return }
+    // One notch is 120 and changes two hundredths.
+    b.sound.set(std.f64.floor(b.sound.level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
+    sound_show(mut b)
+}
+/// True when the row belonged to the sound panel.
+priv fn choose_sound(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
+    if id == VOLUME { return true }
+    if id == MUTE { b.sound.mute(!b.sound.muted); sound_show(mut b); return true }
+    if id == SOUND_SETTINGS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:sound", ""); return true }
+    if id < OUTPUT || id >= OUTPUT + b.sound.outputs.len() { return false }
+    let to = b.sound.outputs[id - OUTPUT].id.clone()
+    b.sound.play_through(b.s, to)
+    if b.sound.look(b.s, b.s.now()) { sound_show(mut b) }
+    true
+}

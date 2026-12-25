@@ -1,0 +1,13 @@
+namespace bloodbar
+
+priv fn some() -> Vec<Program> { [Program { name: n.clone(), id: n.clone() } for n in ["Calculator", "Notepad", "Notepad++", "Visual Studio Code", "Visual Studio Installer", "Steam", "SteelSeries GG", "PowerShell"]] }
+priv fn first(q: str) -> str { let (l, p) = (find(some(), q), some()); if l.len() == 0 { "" } else { p[l[0]].name.clone() } }
+
+test "typing finds the program one means" {
+    assert first("note") == "Notepad" && first("notepad+") == "Notepad++" && first("CALC") == "Calculator"
+    assert first("vsc") == "Visual Studio Code" && first("code vis") == "Visual Studio Code" && first("shell") == "PowerShell"
+    assert first("zzz") == "" && find(some(), " ").len() == 8
+}
+test "backspace takes one sign, whatever its size" {
+    assert shorter("ab") == "a" && shorter("a\u{e9}") == "a" && shorter("") == ""
+}

@@ -1,0 +1,57 @@
+namespace bloodbar
+
+test "settings come back as they were saved" {
+    let c = Config.new()
+    c.glass = true
+    c.shown[1] = false
+    let d = Config.read(c.lines())
+    assert d.glass && !d.calm && !d.shown[1] && d.shown[0] && d.shown[6]
+}
+test "a damaged settings file changes nothing" {
+    let d = Config.read(["", "glass", "glass = maybe", "= on", "show apps = off", "a = b = c"])
+    assert !d.glass && d.shown[3]
+}
+test "a press finds its row, and text cannot be pressed" {
+    let s = Sheet { which: .BarMenu, rows: [Row.title("A"), Row.button(5, "B"), Row.switch(6, "C", true)], wide: 200.0, from: 500.0 }
+    let p = s.place(600.0, 1000.0)
+    let top = p.y - p.tall + RIM
+    assert s.row_at(p, 500.0, top + 10.0) is .None
+    assert s.row_at(p, 500.0, top + 40.0) is .Some(1)
+    assert s.row_at(p, 500.0, top + 75.0) is .Some(2)
+    assert s.row_at(p, 500.0, top + 110.0) is .None
+    assert s.row_at(p, 700.0, top + 40.0) is .None
+}
+test "a panel stays on the screen and above the bar" {
+    let s = Sheet { which: .BarMenu, rows: [Row.button(1, "B")], wide: 300.0, from: 20.0 }
+    let p = s.place(600.0, 1000.0)
+    assert p.x - p.half >= 12.0 && p.y + p.tall < 600.0 && p.from == 20.0
+}
+test "waiting times read well" {
+    assert until(0.0) == "now" && until(300.0) == "in 5 min" && until(11520.0) == "in 3 h 12 min" && until(500000.0) == "in 5 days"
+}
+test "a slider goes from nothing to all" {
+    let p = Panel { x: 200.0, y: 100.0, half: 165.0, tall: 100.0, from: 200.0 }
+    assert slider_at(p, 0.0) == 0.0 && slider_at(p, 53.0) == 0.0 && slider_at(p, 365.0) == 1.0
+    assert std.f64.abs(slider_at(p, 53.0 + 246.0 / 2.0) - 0.5) < 0.001
+}
+test "roundness is kept, and nonsense is not taken" {
+    let c = Config.new()
+    c.round = 5.0
+    assert Config.read(c.lines()).round == 5.0
+    for bad in ["roundness = -3", "roundness = 99", "roundness = nan", "roundness = x"] { assert Config.read([bad.clone()]).round == ROUND_AT_FIRST }
+}
+test "the gap is the same around a corner" {
+    // Both corners turn around the same point: the outer one is `round` away from it, the inner one `gap` less.
+    assert inner_round(14.0, INSET) == 6.0 && RIM + 1.0 == INSET && inner_round(3.0, INSET) == 2.0
+}
+test "a preview glides to the next app and does not jump" {
+    let near = Sheet { which: .Preview, rows: [Row.title("A")], wide: 100.0, from: 300.0 }
+    let far = Sheet { which: .Preview, rows: [Row.thumb(1, "B")], wide: 270.0, from: 500.0 }
+    let g = Glide.new()
+    g.aim(near, true)
+    assert g.rests() && g.from.x == 300.0 && g.half.x == 50.0
+    g.aim(far, false)
+    let (last, most) = (g.from.x, 0.0f64)
+    for _ in 0..90u64 { g.step(1.0 / 180.0, 1.0); assert g.from.x >= last && g.from.x <= 500.01; most = std.f64.max(most, g.from.x - last); last = g.from.x }
+    assert most < 15.0 && std.f64.abs(g.from.x - 500.0) < 0.5 && std.f64.abs(g.half.x - 135.0) < 0.5
+}

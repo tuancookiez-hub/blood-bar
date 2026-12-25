@@ -1,0 +1,45 @@
+namespace bloodbar
+
+priv const PINS: str = "C:\\p\\Files.lnk\tC:\\apps\\files.exe\t\tFiles\t10\nC:\\p\\Chat.lnk\tC:\\chat\\Update.exe\tcom.chat\tChat\t20\nC:\\p\\File Explorer.lnk\t\tMicrosoft.Windows.Explorer\tFile Explorer\t30\n"
+
+test "windows find their pins" {
+    let apps = pinned_apps(PINS)
+    assert apps.len() == 3
+    update_apps(mut apps, "10\t1\tC:\\Apps\\Files.exe\t\tHome\n11\t0\tC:\\chat\\app-1\\chat.exe\tcom.chat\tChat\n12\t2\tC:\\Windows\\explorer.exe\t\tDownloads\n")
+    assert apps.len() == 3
+    assert apps[0].windows.len() == 1 && apps[0].windows[0].front
+    assert apps[1].windows[0].id == 11i64
+    assert apps[2].windows[0].small
+}
+test "others come and go" {
+    let apps = pinned_apps(PINS)
+    update_apps(mut apps, "20\t0\tC:\\x\\Paint.exe\t\tA\n21\t0\tC:\\x\\Paint.exe\t\tB\n30\t0\tC:\\Windows\\System32\\ApplicationFrameHost.exe\tCalc_1!App\tCalculator\n")
+    assert apps.len() == 5
+    assert apps[3].name == "Paint" && apps[3].windows.len() == 2
+    assert apps[4].name == "Calculator" && apps[4].icon == "shell:AppsFolder\\Calc_1!App"
+    update_apps(mut apps, "")
+    assert apps.len() == 3
+}
+test "clicks" {
+    let apps = pinned_apps(PINS)
+    assert apps[0].click() is .Launch
+    update_apps(mut apps, "10\t1\tC:\\Apps\\Files.exe\t\tHome\n")
+    assert apps[0].click() is .Minimise(10)
+    update_apps(mut apps, "11\t1\tC:\\Apps\\Files.exe\t\tA\n12\t0\tC:\\Apps\\Files.exe\t\tB\n13\t0\tC:\\Apps\\Files.exe\t\tC\n")
+    assert apps[0].click() is .Show(13)
+}
+test "the order of the taskbar, Store apps, and programs that moved" {
+    let apps = pinned_apps("shell:AppsFolder\\Song_1!App\t\tSong_1!App\tSong\t9\nC:\\p\\Talk.lnk\tC:\\u\\talk\\Talk.exe\t\tTalk\t3\n")
+    assert apps[0].name == "Talk" && apps[1].name == "Song"
+    update_apps(mut apps, "1\t0\tC:\\u\\talk\\app-1.2\\Talk.exe\t\tHi\n2\t0\tC:\\Program Files\\WindowsApps\\Song_1.4\\song.exe\tSong_1!App\tLa\n")
+    assert apps.len() == 2
+    assert apps[0].windows.len() == 1 && apps[1].windows.len() == 1
+}
+test "without its pin an app is there only while it is open" {
+    let apps = pinned_apps("a.lnk\tC:\\a.exe\t\ta\t1\nb.lnk\tC:\\b.exe\t\tb\t2\n")
+    take_pins(mut apps, ["c:\\b.exe"])
+    update_apps(mut apps, "7\t0\tC:\\b.exe\t\tb\n")
+    assert apps.len() == 2 && !apps[1].pinned
+    update_apps(mut apps, "")
+    assert apps.len() == 1 && apps[0].name == "a"
+}

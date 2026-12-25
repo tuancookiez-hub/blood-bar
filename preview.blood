@@ -1,0 +1,148 @@
+/// Live pictures of an app's windows, or its name, while the pointer rests on it.
+namespace bloodbar
+
+/// Beside the number of a window in `menu_windows`.
+priv const PREVIEW: u64 = 500
+/// Seconds until it opens, and until it goes when the pointer has left.
+priv const LINGER: f64 = 0.45
+priv const LEAVES: f64 = 0.25
+/// One is open already: so long the pointer rests on the next app. Passing over many of them quickly shows only the last.
+priv const PASSES: f64 = 0.05
+
+priv fn preview_sheet(mut b: Bar, i: u64) -> Sheet needs { Com, Shell, std.Unsafe } {
+    let a = b.apps[i].clone()
+    b.menu_key = a.key.clone()
+    b.menu_windows = [w.id for w in a.windows]
+    let from = app_x(b, i)
+    if a.windows.len() == 0 { return Sheet { which: .Preview, rows: [Row.title(a.name)], wide: b.s.width(14.0, 600i32, a.name) + 40.0, from } }
+    let rows: Vec<Row> = []
+    for k in 0..a.windows.len() {
+        if k == 14 { break }
+        let title = if Shell.title(a.windows[k].id.to_u64(), b.s.m + 1024, 200i32) != 0i32 { get_text(b.s.m + 1024, 200) } else { a.name.clone() }
+        // With many windows there is only room for their names.
+        rows.push(if a.windows.len() <= 3 { Row.thumb(PREVIEW + k, title) } else { Row.button(PREVIEW + k, title) })
+    }
+    Sheet { which: .Preview, rows, wide: 270.0, from }
+}
+
+/// Opens, changes and closes the preview as the pointer goes.
+priv fn preview_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    let mine = b.sheet.which is .Preview
+    if is_open(b) && !mine { b.linger = ""; return }
+    let key = ""
+    let at: u64 = 0
+    if b.drag == "" && app_at(b) is .Some(i) { key = b.apps[i].key.clone(); at = i }
+    if key != "" {
+        b.away = 0.0
+        if key != b.linger { b.linger = key.clone(); b.linger_at = now; b.lingered = false }
+        // Also while it is still sinking back.
+        let there = mine && b.goo.open.x > 0.3
+        if !b.lingered && (!is_open(b) || key != b.menu_key) && now - b.linger_at > if there { PASSES } else { LINGER } {
+            b.lingered = true
+            let s = preview_sheet(mut b, at)
+            preview_show(mut b, move s)
+        }
+    } else {
+        b.linger = ""
+        if !is_open(b) { return }
+        let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
+        // The way from the bar to the panel belongs to it.
+        let near = std.f64.abs(b.px - p.x) <= p.half && b.py >= p.y - p.tall && b.py <= b.goo.y - HALF
+        if near { b.away = 0.0 } else if b.away == 0.0 { b.away = now } else if now - b.away > LEAVES { b.away = 0.0; shut(mut b) }
+    }
+    if is_open(b) && mine && b.goo.open.x > 0.97 {
+        if b.thumbs.len() == 0 { thumbs_begin(mut b) } else if !b.glide.rests() { thumbs_lay(mut b); b.laid = false } else if !b.laid { thumbs_lay(mut b); b.laid = true }
+    }
+}
+
+/// Where the panel is just now. A preview may be on its way from one app to the next.
+priv fn panel_now(b: Bar) -> Panel {
+    let (top, screen) = (b.goo.y - HALF, b.s.wide())
+    if b.sheet.which is .Preview { place_at(b.glide.from.x, b.glide.half.x, b.glide.tall.x, top, screen) } else { b.sheet.place(top, screen) }
+}
+/// The same panel goes on to the next app. Only when none is there a new one rises.
+priv fn preview_show(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe } {
+    let there = b.sheet.which is .Preview && b.goo.open.x > 0.3
+    b.glide.aim(s, !there)
+    if !there || !is_open(b) { show_sheet(mut b, move s); return }
+    b.sheet = move s
+    b.hover = .None
+    thumbs_end(mut b)
+    thumbs_begin(mut b)
+    // With names only there is no picture to hide the window under.
+    if b.thumbs.len() == 0 && b.thumb_window != 0 { let _ = Os.show(b.thumb_window, 0i32) }
+    b.stale = true
+    arrange(mut b)
+}
+
+/// A live picture of a window, in one of the rows, and how large the window is.
+priv struct Thumb { handle: u64, row: u64, wide: f64, tall: f64 }
+/// The window the pictures are drawn in.
+priv fn thumb_home(mut b: Bar) -> bool needs { Os, std.Unsafe } {
+    if b.thumb_window == 0 {
+        let _ = put_text(b.s.m + 1024, 100, "BloodBarPicture")
+        b.thumb_window = Os.window(0x080000A8u32, b.s.m + 1024, 0, 0x80000000u32, 0i32, 0i32, 1i32, 1i32, 0, 0, Os.module(0), 0)
+    }
+    b.thumb_window != 0
+}
+/// Asks Windows for the pictures. It draws them, in a window between the one that is seen and the one that is clicked.
+priv fn thumbs_begin(mut b: Bar) needs { Os, std.Unsafe } {
+    if !b.sheet.rows.any({ r => r.kind is .Thumb }) { return }
+    let m = b.s.m
+    if !thumb_home(mut b) { return }
+    for i in 0..b.sheet.rows.len() {
+        if !(b.sheet.rows[i].kind is .Thumb) { continue }
+        put_long(m + 512, 0)
+        if Os.thumb(b.thumb_window, b.menu_windows[b.sheet.rows[i].id - PREVIEW].to_u64(), m + 512) < 0i32 { continue }
+        let handle = get_long(m + 512)
+        put_long(m + 520, 0)
+        let _ = Os.thumb_size(handle, m + 520)
+        b.thumbs.push(Thumb { handle, row: i, wide: std.f64.max(get_i(m + 520).to_f64(), 1.0), tall: std.f64.max(get_i(m + 524).to_f64(), 1.0) })
+    }
+    if b.thumbs.len() == 0 { return }
+    thumbs_lay(mut b)
+    let _ = Os.place(b.thumb_window, b.s.input.to_i64(), b.s.x, b.s.y, b.s.w, b.s.h, 0x50u32)
+}
+/// Lays the pictures where the panel is now, and never beyond its edge.
+priv fn thumbs_lay(mut b: Bar) needs { Os, std.Unsafe } {
+    let (p, m, k) = (panel_now(b), b.s.m, b.s.scale)
+    let (x, w, seen) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0, std.f64.clamp(b.glide.seen.x, 0.0, 1.0))
+    let all = Os.region_rect(0i32, 0i32, 0i32, 0i32)
+    for t in b.thumbs {
+        let y = p.y - p.tall + RIM + 28.0
+        for r in 0..t.row { y = y + b.sheet.rows[r].tall() }
+        let room = std.f64.min(THUMB - 36.0, p.y + p.tall - RIM - y)
+        let shown = room > 8.0 && w > 8.0
+        // As large as fits, in the middle.
+        let f = std.f64.min(w / t.wide, room / t.tall)
+        let (tw, th) = (t.wide * f, t.tall * f)
+        let (tx, ty) = (x + (w - tw) / 2.0, y + (room - th) / 2.0)
+        let box: Vec<i32> = if shown { [(tx * k).to_i32(), (ty * k).to_i32(), ((tx + tw) * k).to_i32(), ((ty + th) * k).to_i32()] } else { [0i32, 0i32, 0i32, 0i32] }
+        wipe(m, 48)
+        // Where, how solid and that it is seen. These numbers stand without gaps.
+        put(m, 13u32)
+        for i in 0..4u64 { put_i(m + 4 + i * 4, box[i]) }
+        std.ffi.MutPtr.from_raw<u8>(m + 36).write((seen * 255.0).to_u8())
+        std.ffi.MutPtr.from_raw<u8>(m + 37).write(if shown { 1u8 } else { 0u8 })
+        let _ = Os.thumb_set(t.handle, m)
+        let one = Os.region_rect(box[0], box[1], box[2], box[3])
+        let _ = Os.region_join(all, all, one, 2i32)
+        let _ = Os.delete(one)
+    }
+    let _ = Os.region_set(b.thumb_window, all, 0i32)
+}
+priv fn thumbs_end(mut b: Bar) needs { Os } { for t in b.thumbs { let _ = Os.thumb_end(t.handle) }; b.thumbs.clear() }
+priv fn thumbs_hide(mut b: Bar) needs { Os } {
+    if b.thumbs.len() == 0 { return }
+    let _ = Os.show(b.thumb_window, 0i32)
+    thumbs_end(mut b)
+}
+/// A window's row was pressed: at its cross to close it, elsewhere to go there.
+priv fn choose_preview(mut b: Bar, k: u64) needs { Os, Com, Shell, std.Unsafe } {
+    let p = panel_now(b)
+    let cross = b.sheet.rows[k].kind is .Thumb && b.px > p.x + p.half - 44.0
+    let w = b.menu_windows[k]
+    shut(mut b)
+    if cross { close_window(w) } else { bring_up(w) }
+    b.rescan = b.s.now() + 0.2
+}

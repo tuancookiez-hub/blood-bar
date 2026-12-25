@@ -1,0 +1,44 @@
+namespace bloodbar
+
+priv fn pool() -> Vec<Blob> { [Blob { x: 600.0, half: 200.0 }] }
+priv fn flow(mut f: Fluid, seconds: f64) -> f64 { let hard = 0.0; for _ in 0..(seconds * 180.0).to_u64() { let (_, v) = f.step(pool(), 480.0, 1.0 / 180.0); hard = std.f64.max(hard, v) }; hard }
+
+test "a splash rises, stays whole, and comes home" {
+    let f = Fluid.new(600.0, 480.0)
+    f.splash(600.0, 480.0, 30)
+    assert f.drops.len() == 30
+    let _ = flow(mut f, 0.12)
+    assert f.drops.len() > 20 && f.high() < 465.0 && f.high() > 340.0
+    let hard = flow(mut f, 2.0)
+    assert f.drops.len() == 0 && hard > 0.0
+}
+test "a piece that came off is a drop in the air, and comes home" {
+    let f = Fluid.new(600.0, 480.0)
+    f.tear(600.0, 455.0, 610.0, 420.0)
+    assert f.drops.len() == 24
+    let _ = flow(mut f, 0.05)
+    assert f.drops.len() == 24 && f.high() < 440.0
+    let _ = flow(mut f, 2.0)
+    assert f.drops.len() == 0
+}
+test "drops share their momentum" {
+    let f = Fluid.new(600.0, 480.0)
+    f.pour(600.0, 300.0, 0.0, 100.0); f.pour(605.0, 300.0, 0.0, 0.0)
+    f.share(0.01)
+    let (a, b) = (f.drops[0], f.drops[1])
+    assert std.f64.abs(a.vy + b.vy - 100.0) < 0.001
+    assert a.vy < 99.0 && b.vy > 1.0
+}
+test "the grid shows where the blood is" {
+    let f = Fluid.new(600.0, 480.0)
+    f.pour(600.0, 400.0, 0.0, 0.0)
+    f.spread()
+    let at = ((400.0 - f.top) / CELL).to_u64() * COLS + ((600.0 - f.left) / CELL).to_u64()
+    assert f.grid[at] > 15000u16 && f.grid[0] == 0u16
+}
+test "many drops stay finite" {
+    let f = Fluid.new(600.0, 480.0)
+    for _ in 0..20u64 { f.splash(600.0, 480.0, 40) }
+    assert f.drops.len() == 320
+    for _ in 0..60u64 { let _ = f.step(pool(), 480.0, 0.05); for p in f.drops { assert std.f64.abs(p.x) < 4000.0 && std.f64.abs(p.y) < 4000.0 } }
+}

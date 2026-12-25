@@ -1,0 +1,24 @@
+namespace bloodbar
+
+/// Presses (true) and releases keys one after the other and counts the taps.
+priv fn taps(keys: Vec<(u32, bool)>) -> u64 { let (s, n) = (0i64, 0u64); for (k, down) in keys { let (to, tap) = key_step(s, k, down); s = to; if tap { n = n + 1 } }; n }
+priv const WIN: u32 = 0x5Bu32
+test "only the Windows key alone is a tap" {
+    assert taps([(WIN, true), (WIN, false)]) == 1
+    assert taps([(WIN, true), (WIN, true), (WIN, true), (WIN, false), (WIN, true), (WIN, false)]) == 2
+    // Win+E, Win+Shift+S, and letters before and after.
+    assert taps([(WIN, true), (0x45u32, true), (0x45u32, false), (WIN, false)]) == 0
+    assert taps([(WIN, true), (0xA0u32, true), (0x53u32, true), (WIN, false), (0x53u32, false), (0xA0u32, false)]) == 0
+    assert taps([(0x41u32, true), (0x41u32, false), (WIN, true), (WIN, false), (0x41u32, true)]) == 1
+    // A release whose press nobody saw.
+    assert taps([(WIN, false)]) == 0
+}
+test "a limit is told once for each step" {
+    let t: Vec<Told> = []
+    assert !tell_limit(mut t, "week", Limit { used: 50.0, ends: 9000.0 })
+    assert tell_limit(mut t, "week", Limit { used: 81.0, ends: 9000.0 })
+    assert !tell_limit(mut t, "week", Limit { used: 90.0, ends: 9010.0 })
+    assert tell_limit(mut t, "week", Limit { used: 96.0, ends: 9000.0 })
+    assert !tell_limit(mut t, "week", Limit { used: 1.0, ends: 90000.0 })
+    assert tell_limit(mut t, "week", Limit { used: 85.0, ends: 90000.0 }) && tell_limit(mut t, "5 hour", Limit { used: 85.0, ends: 90000.0 })
+}

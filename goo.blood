@@ -1,0 +1,228 @@
+/// How the liquid moves. No Windows in here, so all of it is tested.
+namespace bloodbar
+
+/// A value on a spring. `w` is how fast, `z` how much it is held back: below 1 it overshoots.
+@derive(Copy)
+pub struct Spring { x: f64, v: f64, to: f64, w: f64, z: f64 }
+
+pub fn Spring.at(x: f64, w: f64, z: f64) -> Spring { Spring { x, v: 0.0, to: x, w, z } }
+pub fn Spring.step(mut s: Spring, dt: f64, speed: f64) {
+    let w = s.w * speed
+    s.v = s.v + (w * w * (s.to - s.x) - 2.0 * s.z * w * s.v) * dt
+    s.x = s.x + s.v * dt
+}
+pub fn Spring.put(mut s: Spring, x: f64) { s.x = x; s.v = 0.0 }
+pub fn Spring.rests(s: Spring) -> bool { std.f64.abs(s.v) < 0.08 && std.f64.abs(s.to - s.x) < 0.02 }
+
+/// Half the height of the bar.
+pub const HALF: f64 = 24.0
+pub const ROUND_AT_FIRST: f64 = 14.0
+/// The corner of something that lies `gap` inside a shape with corners this round. So the gap is as wide around the corner as along the sides.
+pub fn inner_round(round: f64, gap: f64) -> f64 { std.f64.max(round - gap, 2.0) }
+/// A drop this small is far inside the bar and changes nothing.
+priv const GONE: f64 = -44.0
+
+/// One island of the bar: its middle and half its width.
+@derive(Copy)
+pub struct Blob { x: f64, half: f64 }
+
+/// How the blood behaves: how far it reaches to join itself, and how high it follows the pointer.
+@derive(Copy)
+pub struct Feel { goo: f64 = 12.0, stick: f64 = 66.0 }
+
+pub struct Goo {
+    // The bead that wells up under the pointer.
+    ax: Spring, ay: Spring, ar: Spring
+    // The end of the wet film it leaves behind, and how thick that is.
+    fx: Spring, film: Spring
+    // The part of the bar that is drawn out: its foot, its tip, and how deep the bar sinks where it was taken from.
+    foot: Spring, tx: Spring, ty: Spring, dent: Spring, dent_x: f64, pulled: bool
+    // Set when it breaks: from where to where the piece reached that came off.
+    torn: bool, cut_x: f64, cut_y: f64, end_x: f64, end_y: f64
+    glass: Spring, open: Spring
+    // How far the second panel has grown out of the side of the first.
+    side: Spring
+    // The first panel grows like flesh too, instead of swelling up.
+    flesh: bool
+    // The pointer was in it and has not let go.
+    stuck: bool
+    // The last heartbeat: from where, how long ago, how strong.
+    beat_x: f64, beat_t: f64, beat: f64
+    // Seconds since it was touched, and how far it has clotted, 0 to 1.
+    alone: f64, clot: f64
+    y: f64, blobs: Vec<Blob>, feel: Feel
+    // How round every corner is, from 0 to HALF.
+    round: f64
+}
+
+/// Seconds until blood that is left alone begins to clot, and how long that takes.
+pub const FRESH: f64 = 5.0
+priv const CLOTS: f64 = 14.0
+
+pub fn Goo.new(y: f64) -> Goo {
+    Goo {
+        ax: Spring.at(0.0, 17.0, 0.95), ay: Spring.at(y, 12.0, 0.95), ar: Spring.at(GONE, 10.0, 0.85)
+        fx: Spring.at(0.0, 4.2, 1.0), film: Spring.at(0.0, 6.0, 1.0)
+        foot: Spring.at(0.0, 7.0, 1.0), tx: Spring.at(0.0, 26.0, 0.9), ty: Spring.at(y - HALF + 12.0, 24.0, 0.85), dent: Spring.at(0.0, 12.0, 1.0), dent_x: 0.0, pulled: false
+        torn: false, cut_x: 0.0, cut_y: 0.0, end_x: 0.0, end_y: 0.0
+        glass: Spring.at(0.0, 14.0, 1.0), open: Spring.at(0.0, 13.0, 0.85), side: Spring.at(0.0, 5.4, 1.0), flesh: false
+        stuck: false, beat_x: 0.0, beat_t: 9.0, beat: 0.0, alone: 0.0, clot: 0.0, y, blobs: [], feel: Feel {}, round: ROUND_AT_FIRST
+    }
+}
+
+/// The pointer is at `px`, `py`. `hot` is the middle of the icon under it, if there is one.
+pub fn Goo.aim(mut g: Goo, px: f64, py: f64, hot: Option<f64>) {
+    let over = false
+    for b in g.blobs { if std.f64.abs(px - b.x) < b.half + 8.0 { over = true } }
+    let above = g.y - HALF - py
+    let touches = over && std.f64.abs(py - g.y) <= HALF + 1.0
+    if (touches || (over && above > 0.0 && above < 60.0)) && g.ar.x < -20.0 {
+        // It wells up where the pointer is, not where it was last.
+        g.ax.put(px); g.fx.put(px); g.ay.put(g.y)
+    }
+    let pulls = g.stuck && over && above > 0.0 && above < g.feel.stick
+    if g.pulled && !pulls { g.let_loose(!touches) }
+    if touches {
+        g.alone = 0.0
+        g.ax.to = hot ?? px
+        g.ay.to = g.y - 2.0
+        g.ar.to = if hot is .Some(_) { 30.0 } else { 27.5 }
+        g.ar.w = 10.0
+        g.film.to = 2.6
+        g.film.w = 9.0
+        g.stuck = true
+    } else if pulls {
+        // The pointer draws a piece of the bar itself out. What goes into it is missing beside it.
+        g.alone = 0.0
+        if !g.pulled { g.pulled = true; g.foot.put(px); g.tx.put(px); g.ty.put(g.y - HALF + 3.0) }
+        g.foot.to = px
+        g.tx.to = px
+        g.ty.to = py + 3.0
+        g.ty.w = 24.0
+        g.dent_x = g.foot.x
+        g.dent.w = 12.0
+        g.dent.to = 12.0 * std.f64.sqrt(above / g.feel.stick)
+        g.ax.to = px
+        g.ay.to = g.y
+        g.ar.to = GONE
+        g.ar.w = 14.0
+    } else {
+        g.stuck = false
+        g.ar.to = GONE
+        g.ar.w = 6.5
+        g.ay.to = g.y
+        // The film drains slowly.
+        g.film.to = 0.0
+        g.film.w = 2.4
+        if over && above > 0.0 && above < 60.0 {
+            let near = 1.0 - above / 60.0
+            g.ax.to = px
+            g.ay.to = g.y - 5.0 * near
+            g.ar.to = -8.0 + 33.0 * std.f64.sqrt(near)
+            g.ar.w = 9.0
+        }
+    }
+}
+
+/// The piece that was drawn out goes back, or breaks: then its upper part comes off and the rest sinks into the bar.
+fn Goo.let_loose(mut g: Goo, breaks: bool) {
+    let top = g.y - HALF
+    g.pulled = false
+    let high = top - g.ty.x
+    if breaks && high > 14.0 {
+        g.torn = true
+        g.cut_x = g.foot.x + (g.tx.x - g.foot.x) * 0.16
+        g.cut_y = top - high * 0.4
+        g.end_x = g.tx.x
+        g.end_y = g.ty.x
+        g.tx.put(g.cut_x)
+        g.ty.put(g.cut_y)
+    }
+    g.tx.to = g.foot.x
+    g.foot.to = g.foot.x
+    g.ty.to = top + 12.0
+    g.ty.w = 15.0
+    // The hole stays for a moment and fills slowly.
+    g.dent.to = 0.0
+    g.dent.w = 4.5
+}
+
+/// Something hits the bar at `x`: it gives way there.
+pub fn Goo.hit(mut g: Goo, x: f64, hard: f64) { if !g.pulled { g.dent_x = x; g.dent.w = 11.0; g.dent.v = std.f64.min(g.dent.v + hard, 200.0) } }
+
+/// A click: the heart beats once, and the bar passes it on from `x` to both sides.
+pub fn Goo.pulse(mut g: Goo, x: f64, strength: f64) { g.beat_x = x; g.beat_t = 0.0; g.beat = strength; if strength >= 1.0 { g.alone = 0.0 } }
+
+pub fn Goo.step(mut g: Goo, dt: f64) {
+    // Small steps, so that a slow screen does not make the springs explode.
+    let n = std.f64.max(1.0, std.f64.ceil(dt / 0.004))
+    for _ in 0..n.to_u64() {
+        let d = dt / n
+        g.fx.to = g.ax.x
+        g.ax.step(d, 1.0); g.ay.step(d, 1.0); g.ar.step(d, 1.0); g.fx.step(d, 1.0); g.film.step(d, 1.0)
+        g.foot.step(d, 1.0); g.tx.step(d, 1.0); g.ty.step(d, 1.0); g.dent.step(d, 1.0)
+        g.open.step(d, 1.0); g.side.step(d, 1.0); g.glass.step(d, 1.0)
+    }
+    g.beat_t = g.beat_t + dt
+    if g.beat_t > 1.6 { g.beat = 0.0 }
+    g.age(dt)
+}
+
+/// Lets time pass for blood that lies still. It dries slowly and is wet again at once.
+pub fn Goo.age(mut g: Goo, dt: f64) {
+    if g.alone == 0.0 { g.clot = std.f64.max(0.0, g.clot - dt * 3.0) }
+    else if g.alone > FRESH { g.clot = std.f64.min(1.0, g.clot + dt / CLOTS) }
+    if !g.stuck { g.alone = g.alone + dt }
+}
+/// Is it still changing colour, though nothing moves?
+pub fn Goo.dries(g: Goo) -> bool { !g.stuck && g.clot < 1.0 }
+
+pub fn Goo.rests(g: Goo) -> bool {
+    g.beat == 0.0 && (!g.stuck || g.clot == 0.0) && g.ax.rests() && g.ay.rests() && g.ar.rests() && g.fx.rests() && g.film.rests() && g.foot.rests() && g.tx.rests() && g.ty.rests() && g.dent.rests() && g.glass.rests() && g.open.rests() && g.side.rests()
+}
+
+/// The highest point the liquid reaches now, with room for its shadow.
+pub fn Goo.top(g: Goo) -> f64 {
+    std.f64.min(std.f64.min(g.y - HALF, g.ay.x - g.ar.x), g.ty.x - 12.0) - 34.0
+}
+
+/// How many numbers the shader reads.
+pub const NUMBERS: u64 = 80
+/// The numbers the shader reads, laid out as `Bar` in win/blood.hlsl. `panel` is x, y, half width, half height.
+pub fn Goo.numbers(g: Goo, mut v: Vec<f32>, panel: Panel) {
+    for i in 0..NUMBERS { v[i] = 0.0f32 }
+    v[3] = g.feel.goo.to_f32()
+    v[6] = g.clot.to_f32()
+    v[7] = std.f64.max(g.film.x, 0.0).to_f32()
+    v[4] = std.f64.clamp(g.glass.x, 0.0, 1.0).to_f32()
+    for i in 0..7u64 {
+        let b = if i < g.blobs.len() { g.blobs[i] } else { Blob { x: -9999.0, half: 1.0 } }
+        set_four(mut v, 8 + i * 4, b.x, if i < g.blobs.len() { g.y } else { -9999.0 }, b.half, if i < g.blobs.len() { HALF } else { 1.0 })
+    }
+    v[77] = g.round.to_f32()
+    let k = std.f64.max(g.open.x, 0.0)
+    let top = g.y - HALF
+    let py = top + (panel.y - top) * k
+    v[5] = k.to_f32()
+    set_four(mut v, 36, panel.from + (panel.x - panel.from) * std.f64.min(k, 1.0), py, panel.half * k, panel.tall * k)
+    // What grows like flesh is given in its full size; the shader knows how much of it is there.
+    if g.flesh { set_four(mut v, 36, panel.x, panel.y, panel.half, panel.tall); v[76] = 1.0f32 }
+    set_four(mut v, 40, g.ax.x, g.ay.x, g.ar.x, 0.0)
+    set_four(mut v, 44, g.fx.x, g.y, 0.0, 0.0)
+    set_four(mut v, 60, g.foot.x, top, g.tx.x, g.ty.x)
+    set_four(mut v, 64, std.f64.clamp((top - g.ty.x) / g.feel.stick, 0.0, 1.2), g.dent_x, g.dent.x, if g.pulled { 1.0 } else { 0.0 })
+    set_four(mut v, 52, g.beat_x, g.beat_t, g.beat, 0.0)
+    set_four(mut v, 56, panel.from, top + 6.0, panel.from, std.f64.min(py + panel.tall * k - 8.0, top))
+}
+priv fn set_four(mut v: Vec<f32>, at: u64, a: f64, b: f64, c: f64, d: f64) { v[at] = a.to_f32(); v[at + 1] = b.to_f32(); v[at + 2] = c.to_f32(); v[at + 3] = d.to_f32() }
+
+/// A panel above the bar: its middle, half its size, and the place on the bar it grows from.
+@derive(Copy)
+pub struct Growth { panel: Panel, root_x: f64, root_y: f64, dir: f64 }
+/// Adds the second panel, which grows out of the first at its root, to the right (1) or the left (-1).
+pub fn Goo.grown(g: Goo, mut v: Vec<f32>, s: Growth) {
+    set_four(mut v, 68, s.panel.x, s.panel.y, s.panel.half, s.panel.tall)
+    set_four(mut v, 72, s.root_x, s.root_y, std.f64.clamp(g.side.x, 0.0, 1.0), s.dir)
+}
+@derive(Copy)
+pub struct Panel { x: f64 = 0.0, y: f64 = 0.0, half: f64 = 1.0, tall: f64 = 1.0, from: f64 = 0.0 }

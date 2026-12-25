@@ -1,0 +1,24 @@
+namespace bloodbar
+
+priv const SAVED: str = "\"cachedUsageUtilization\": {\"fetchedAtMs\": 1798190297191, \"utilization\": {\"five_hour\": {\"utilization\": 16, \"utilization_precise\": 15.3, \"resets_at\": \"2026-12-25T12:50:00+00:00\"}, \"seven_day\": {\"utilization\": 3, \"resets_at\": \"2026-12-31T07:00:00+00:00\"}, \"seven_day_opus\": null}}"
+
+test "the limits are read from Claude Code's file" {
+    let l = limits_in(SAVED)
+    let .Some(a) = l.short else { assert false; return }
+    let .Some(b) = l.week else { assert false; return }
+    assert a.used == 16.0 && b.used == 3.0
+    assert a.ends == 1798203000.0 && b.ends == 1798700400.0
+    assert std.f64.abs(l.asked - 1798190297.191) < 0.01
+}
+test "a limit that is missing is not made up" {
+    let l = limits_in("\"five_hour\": null, \"seven_day\": {\"utilization\": 40}")
+    assert l.short is .None
+    assert l.week is .Some(_)
+    let none = limits_in("")
+    assert none.short is .None && none.week is .None
+}
+test "moments count from 1970" {
+    assert moment("1970-01-01T00:00:00Z") == 0.0
+    assert moment("2024-02-29T12:30:00+00:00") == 1709209800.0
+    assert moment("nonsense") == 0.0
+}

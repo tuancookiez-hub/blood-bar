@@ -1,0 +1,74 @@
+/// The bar sinks below the edge of the screen: when a window is in its way, or always. The pointer at the edge brings it back.
+namespace bloodbar
+
+pub const HIDES: Vec<(str, str)> = [("never", "Never"), ("covered", "When in the way"), ("always", "Always")]
+/// So far down nothing of it is seen, its shadow included.
+priv const SUNK: f64 = 100.0
+/// Seconds it stays after the pointer has left.
+priv const STAYS_UP: f64 = 0.7
+
+priv fn rest_y(b: Bar) -> f64 { b.s.tall() - GAP - HALF }
+/// Moves the bar with all that hangs on it.
+priv fn sink_to(mut b: Bar, y: f64) {
+    let d = y - b.goo.y
+    if d == 0.0 { return }
+    b.goo.y = y
+    b.goo.ay.x = b.goo.ay.x + d
+    b.goo.ay.to = b.goo.ay.to + d
+    b.goo.ty.x = b.goo.ty.x + d
+    b.goo.ty.to = b.goo.ty.to + d
+    b.goo.cut_y = b.goo.cut_y + d
+    b.goo.end_y = b.goo.end_y + d
+    b.fluid.top = b.fluid.top + d
+}
+priv fn sink_step(mut b: Bar, dt: f64) {
+    if b.sink.rests() { return }
+    for _ in 0..4u64 { b.sink.step(dt / 4.0, if b.conf.calm { 1.6 } else { 1.0 }) }
+    if b.sink.rests() { let to = b.sink.to; b.sink.put(to) }
+    let y = rest_y(b) + b.sink.x * SUNK
+    sink_to(mut b, y)
+}
+/// Does any window reach the place of the bar?
+priv fn in_way(b: Bar) -> bool needs { Shell, std.Unsafe } {
+    let (left, right) = (99999.0f64, -99999.0f64)
+    for (x, w) in b.parts { if w > 0.0 { left = std.f64.min(left, x); right = std.f64.max(right, x + w) } }
+    let (k, top, m) = (b.s.scale, rest_y(b) - HALF, b.s.m + 64)
+    for l in b.listed.lines() {
+        let f = l.split("\t")
+        if f.len() < 5 { continue }
+        let h = (std.text.parse_i64(f[0]) ?? 0i64).to_u64()
+        if h == 0 || Shell.small(h) != 0i32 || Shell.visible(h) == 0i32 || Shell.rect(h, m) == 0i32 { continue }
+        let (x0, x1) = ((get_i(m) - b.s.x).to_f64() / k, (get_i(m + 8) - b.s.x).to_f64() / k)
+        let (y0, y1) = ((get_i(m + 4) - b.s.y).to_f64() / k, (get_i(m + 12) - b.s.y).to_f64() / k)
+        if x0 < right && x1 > left && y1 > top && y0 < b.s.tall() { return true }
+    }
+    false
+}
+priv fn should_hide(mut b: Bar, now: f64) -> bool needs { Shell, std.Unsafe } {
+    if b.conf.hide == 0 { return false }
+    if is_open(b) || b.dragging || b.tray_moves || b.sliding || b.goo.pulled || b.ask_until > 0.0 { b.up_at = now; return false }
+    let across = b.px >= 0.0 && b.px <= b.s.wide() && b.py <= b.s.tall() + 2.0
+    // Down there only the very edge calls it. Once it is up, all of it holds it.
+    if across && b.py >= if b.sink.to > 0.5 { b.s.tall() - 2.0 } else { rest_y(b) - HALF - 16.0 } { b.up_at = now }
+    if now - b.up_at < STAYS_UP { return false }
+    if b.conf.hide == 2 { return true }
+    if now >= b.way_next { b.way_next = now + 0.2; b.way = in_way(b) }
+    b.way
+}
+priv fn hide_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, std.Unsafe } {
+    // Only a bar that stays keeps the windows away from its place.
+    let room = b.conf.hide == 0
+    if b.s.whole && room != b.keeps_room { b.keeps_room = room; strip_take(b.s, room) }
+    let to = if should_hide(mut b, now) { 1.0 } else { 0.0 }
+    if to != b.sink.to {
+        b.sink.to = to
+        b.tip = false
+        b.stale = true
+        // Clicks count at once where it is going to be.
+        let y = b.goo.y
+        b.goo.y = rest_y(b) + to * SUNK
+        arrange(mut b)
+        b.goo.y = y
+        b.sink_done = false
+    } else if !b.sink_done && b.sink.rests() { b.sink_done = true; arrange(mut b) }
+}

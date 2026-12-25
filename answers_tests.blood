@@ -1,0 +1,15 @@
+namespace bloodbar
+
+test "sums" {
+    for (q, a) in [("2*(3+4)", "14"), ("2+3*4-1", "13"), ("-2^2", "-4"), ("15% of 80", "12"), ("1,5 * 2", "3"), ("0.1+0.2", "0.3"), ("2(3)", "6"), ("2^3^2", "512"), ("sqrt(16)=", "4")] { assert sum_of(q) == .Some(a.clone()) }
+    for q in ["42", "disc", "3+", "1/0", "c++", "2026-", "x64", "((((", ""] { assert sum_of(q) is .None }
+}
+test "addresses and searches" {
+    assert is_address("example.com") && is_address("a.org/b") && !is_address("notepad.exe") && !is_address("3.5") && !is_address("a b.com")
+    assert web_text("a b&c") == "a%20b%26c"
+}
+test "the calendar" {
+    assert day_number(1970i64, 1i64, 1i64) == 0i64 && weekday(day_number(2026i64, 12i64, 26i64)) == 5
+    assert month_length(2028i64, 2i64) == 29i64 && month_length(2100i64, 2i64) == 28i64 && month_length(2026i64, 12i64) == 31i64
+    assert time_left(65.0) == "1:05" && time_left(3725.0) == "1:02:05"
+}

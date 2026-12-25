@@ -1,0 +1,157 @@
+/// The hidden tray icons, as Windows shows them: a small grid above the arrow that stays open while a program's menu is up. An icon is
+/// dragged to the clock to keep it on the bar, and up from the bar to hide it again.
+namespace bloodbar
+
+priv const CELL_SIDE: f64 = 40.0
+priv const COLUMNS: u64 = 5
+/// Seconds until an icon tells its name.
+priv const TIP_AFTER: f64 = 0.45
+
+/// Moves `key` before `before`, or to the end when that is not there.
+pub fn put_key(mut kept: Vec<str>, key: str, before: str) {
+    let out: Vec<str> = []
+    let done = false
+    for k in kept {
+        if k == key { continue }
+        if k == before { out.push(key.clone()); done = true }
+        out.push(k.clone())
+    }
+    if !done { out.push(key.clone()) }
+    kept = out
+}
+priv fn flyout_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Tray }
+/// The places in the list of those that are not on the bar.
+priv fn tray_hidden(b: Bar) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..b.tray.len() { if b.tray[i].shows() && !(b.kept.contains(b.tray[i].key) && b.tray[i].slot != 0) { out.push(i) } }
+    out
+}
+priv fn tray_sheet(b: Bar, from: f64) -> Sheet {
+    let n = tray_hidden(b).len()
+    let rows: Vec<Row> = []
+    for k in 0..(n + COLUMNS - 1) / COLUMNS { rows.push(Row { kind: .Icons, id: k + 1, text: "", note: "", on: false }) }
+    if n == 0 { rows.push(Row.text("No hidden icons", "")) }
+    Sheet { which: .Tray, rows, wide: RIM * 2.0 + CELL_SIDE * COLUMNS.to_f64(), from }
+}
+priv fn flyout_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if !flyout_open(b) { return }
+    let s = tray_sheet(b, b.sheet.from)
+    b.sheet = move s
+    b.stale = true
+    arrange(mut b)
+}
+/// The left upper corner of cell `k`.
+priv fn cell_place(b: Bar, k: u64) -> (f64, f64) {
+    let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
+    (p.x - p.half + RIM + CELL_SIDE * (k % COLUMNS).to_f64(), p.y - p.tall + RIM + CELL_SIDE * (k / COLUMNS).to_f64())
+}
+/// The number of the icon under the pointer, in the grid or on the bar, or 0.
+priv fn tray_under(b: Bar) -> u64 {
+    if flyout_open(b) && b.goo.open.x > 0.7 {
+        let hidden = tray_hidden(b)
+        for k in 0..hidden.len() {
+            let (x, y) = cell_place(b, k)
+            if b.px >= x && b.px < x + CELL_SIDE && b.py >= y && b.py < y + CELL_SIDE { return b.tray[hidden[k]].id }
+        }
+    }
+    if pin_at(b) is .Some(i) { b.tray[i].id } else { 0 }
+}
+priv fn icon_of(b: Bar, id: u64) -> Option<u64> { for i in 0..b.tray.len() { if b.tray[i].id == id { return .Some(i) } }; .None }
+
+/// The left button went down on an icon: a click, or the beginning of a drag.
+priv fn tray_grab(mut b: Bar) needs { Shell } {
+    b.tray_drag = tray_under(b)
+    b.tray_moves = false
+    b.tray_from = (b.px, b.py)
+    b.tip = false
+    let _ = Shell.key(1i32)
+}
+/// Is the pointer over the clock's part of the bar?
+priv fn over_clock(b: Bar) -> bool { let (x, w) = b.parts[6]; b.px >= x && b.px <= x + w && std.f64.abs(b.py - b.goo.y) <= HALF + 6.0 }
+/// Before which pinned icon the dragged one would come.
+priv fn drop_place(b: Bar) -> u64 { std.f64.clamp((b.px - pin_x(b, 0)) / TRAY_WIDE + 1.0, 0.0, b.pins.to_f64()).to_u64() }
+priv fn tray_drop(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (id, moved) = (b.tray_drag, b.tray_moves)
+    b.tray_drag = 0
+    b.tray_moves = false
+    b.stale = true
+    if !moved { return }
+    b.press = -1i64
+    if icon_of(b, id) is .Some(i) {
+        let key = b.tray[i].key.clone()
+        if key == "" { return }
+        if over_clock(b) {
+            let (pins, before) = (tray_pins(b), "")
+            for k in drop_place(b)..pins.len() { if before == "" && b.tray[pins[k]].key != key { before = b.tray[pins[k]].key.clone() } }
+            put_key(mut b.kept, key, before)
+        } else if b.py < b.goo.y - HALF { b.kept.retain(|k| k != key) }
+        else { return }
+        let _ = lines_write(b.s, b.home, "tray.txt", b.kept)
+        flyout_again(mut b)
+        tray_settle(mut b)
+    }
+}
+/// Names, drags, and closing after a click.
+priv fn tray_along(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, std.Unsafe } {
+    if b.tray.len() == 0 { return }
+    if b.tray_shut > 0.0 && now >= b.tray_shut { b.tray_shut = 0.0; if flyout_open(b) { shut(mut b) } }
+    if flyout_open(b) && b.tray_own != 0 && menu_shown(b.s) { b.menu_at = now }
+    let over = if b.tray_moves { 0 } else { tray_under(b) }
+    if over != b.tray_over { b.tray_over = over; b.tip = false; b.tip_at = now + TIP_AFTER; b.stale = true }
+    if over != 0 && !b.tip && b.tray_drag == 0 && now >= b.tip_at && now - b.menu_at > 0.5 { b.tip = true; b.stale = true }
+    if b.tray_drag == 0 { return }
+    // The button may be let go where nobody tells.
+    if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { tray_drop(mut b); return }
+    let (x, y) = b.tray_from
+    if !b.tray_moves && std.f64.abs(b.px - x) < 6.0 && std.f64.abs(b.py - y) < 6.0 { return }
+    if !b.tray_moves {
+        b.tray_moves = true
+        b.tray_shut = 0.0
+        // So that one sees where a pinned icon can go.
+        if !flyout_open(b) { let s = tray_sheet(b, b.parts[6].0 + PAD + 3.0); show_sheet(mut b, move s) }
+    }
+    b.stale = true
+}
+/// Does the window under the pointer belong to the program whose icon was clicked? Then it is its menu, and the grid stays.
+priv fn on_its_menu(b: Bar) -> bool needs { Os, Shell, TrayOs, std.Unsafe } {
+    if b.tray_own == 0 { return false }
+    let m = b.s.m
+    let _ = Os.pointer(m + 512)
+    let h = TrayOs.under(get_long(m + 512))
+    put(m, 0u32)
+    let _ = Shell.owner(h, m)
+    let there = get(m)
+    put(m, 0u32)
+    let _ = Shell.owner(b.tray_own, m)
+    there != 0u32 && there == get(m)
+}
+
+priv fn draw_tray(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
+    let k = std.f64.clamp((b.goo.open.x - 0.7) / 0.3, 0.0, 1.0)
+    if b.sheet.which is .Tray && k > 0.0 {
+        let hidden = tray_hidden(b)
+        for n in 0..hidden.len() {
+            let i = b.tray[hidden[n]].clone()
+            let (x, y) = cell_place(b, n)
+            if i.id == b.tray_over { b.s.block(x + 1.0, y + 1.0, CELL_SIDE - 2.0, CELL_SIDE - 2.0, inner_round(b.goo.round, INSET), fade(0x2cffffffu32, k)) }
+            b.s.icon(i.slot, x + 10.0, y + 10.0, 20.0, if b.tray_moves && i.id == b.tray_drag { k * 0.3 } else { k })
+        }
+    }
+    if b.tray_moves && icon_of(b, b.tray_drag) is .Some(i) {
+        if over_clock(b) { b.s.block(pin_x(b, 0) - TRAY_WIDE / 2.0 + TRAY_WIDE * drop_place(b).to_f64() - 1.0, b.goo.y - 11.0, 2.0, 22.0, 1.0, red) }
+        b.s.icon(b.tray[i].slot, b.px - 12.0, b.py - 12.0, 24.0, 0.95)
+        return
+    }
+    if !b.tip { return }
+    if icon_of(b, b.tray_over) is .Some(i) {
+        let text = if b.tray[i].tip == "" { "No name" } else { b.tray[i].tip.clone() }
+        let wide = std.f64.min(b.s.width(12.5, 400i32, text) + 22.0, 420.0)
+        let (x, y) = (b.px, b.goo.y - HALF - 34.0)
+        let hidden = tray_hidden(b)
+        for n in 0..hidden.len() { if hidden[n] == i { let (cx, cy) = cell_place(b, n); x = cx + CELL_SIDE / 2.0; y = cy - 28.0 } }
+        let left = std.f64.clamp(x - wide / 2.0, 6.0, std.f64.max(b.s.wide() - wide - 6.0, 6.0))
+        b.s.block(left - 1.0, y - 1.0, wide + 2.0, 28.0, 7.0, 0x60ff5a5cu32)
+        b.s.block(left, y, wide, 26.0, 6.0, 0xff1a0305u32)
+        b.s.write(left + 11.0, y, wide - 20.0, 26.0, 12.5, 400i32, 0i32, BONE, text)
+    }
+}

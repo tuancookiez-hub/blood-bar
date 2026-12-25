@@ -1,0 +1,62 @@
+/// Short messages that rise from the bar and go by themselves: a limit that runs out, or what another program on this PC wants to say.
+namespace bloodbar
+
+pub struct Notice { title: str, text: str }
+/// Seconds a message stays.
+priv const STAYS: f64 = 8.0
+priv const SAID: str = "say.txt"
+
+/// What was already told about a limit: until when it runs, and how bad it was.
+pub struct Told { name: str, ends: f64, level: u64 }
+pub fn level_of(used: f64) -> u64 { if used >= 95.0 { 2 } else if used >= 80.0 { 1 } else { 0 } }
+/// Is there something new to say? Each step is told once until the limit starts over.
+pub fn tell_limit(mut told: Vec<Told>, name: str, l: Limit) -> bool {
+    let level = level_of(l.used)
+    for i in 0..told.len() {
+        if told[i].name != name { continue }
+        // The time is not always given to the same second.
+        if std.f64.abs(told[i].ends - l.ends) > 600.0 { told[i].ends = l.ends; told[i].level = level; return level > 0 }
+        if level <= told[i].level { return false }
+        told[i].level = level
+        return true
+    }
+    told.push(Told { name: name.clone(), ends: l.ends, level })
+    level > 0
+}
+priv fn warn_limits(mut b: Bar, now: f64) {
+    if !b.conf.warn || b.s.side != "" || now - b.claude.limits.asked > 3600.0 { return }
+    for (name, limit) in [("5 hour", b.claude.limits.short), ("weekly", b.claude.limits.week)] {
+        if limit is .Some(l) {
+            if l.ends > 0.0 && now >= l.ends { continue }
+            if tell_limit(mut b.told, name, l) { b.notices.push(Notice { title: "Claude: ${(l.used + 0.5).to_u64()}% of the $name limit used", text: "It starts over ${until(l.ends - now)}" }) }
+        }
+    }
+}
+
+/// `bloodbar --say title text` leaves a message for the running bar.
+pub fn say(s: Screen, home: str, title: str, text: str) -> bool needs { Os, std.Unsafe } {
+    let lines = lines_read(s, home, SAID)
+    if lines.len() > 20 { return false }
+    lines.push("${title.replace("\t", " ").replace("\n", " ")}\t${text.replace("\t", " ").replace("\n", " ")}")
+    lines_write(s, home, SAID, lines)
+}
+priv fn hear(mut b: Bar) needs { Os, Care, std.Unsafe } {
+    if b.s.side != "" { return }
+    let lines = lines_read(b.s, b.home, SAID)
+    if lines.len() == 0 { return }
+    let _ = put_text(b.s.m + 1024, 1000, "${b.home}\\$SAID")
+    let _ = Care.forget(b.s.m + 1024)
+    for l in lines { let f = l.split("\t"); if b.notices.len() < 20 { b.notices.push(Notice { title: f[0].clone(), text: if f.len() > 1 { f[1].clone() } else { "" } }) } }
+}
+/// Shows the next one when nothing else is open.
+priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    if is_open(b) { if b.sheet.which is .Notice && now > b.notice_until { shut(mut b) }; return }
+    if b.notices.len() == 0 || b.goo.open.x > 0.05 { return }
+    let n = b.notices.remove(0) catch { _ => { return } }
+    let wide = std.f64.clamp(std.f64.max(b.s.width(14.0, 600i32, n.title), b.s.width(13.0, 400i32, n.text)) + 44.0, 200.0, 520.0)
+    let rows: Vec<Row> = [Row.title(n.title)]
+    if n.text != "" { rows.push(Row.text(n.text, "")) }
+    let (x, w) = b.parts[5]
+    show_sheet(mut b, Sheet { which: .Notice, rows, wide, from: if w > 0.0 { x + w / 2.0 } else { b.s.wide() / 2.0 } })
+    b.notice_until = now + STAYS
+}

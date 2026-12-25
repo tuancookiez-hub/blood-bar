@@ -1,0 +1,721 @@
+/// Windows itself, called straight from Blood: two windows, a picture on the graphics card, text and icons.
+/// Lengths are in units of 1/96 inch from the corner of the bar's surface. What is not drawn is in desk.blood.
+namespace bloodbar
+
+/// Functions by their name in Windows. Handles and addresses are plain numbers; 0 is none.
+pub shareable extern service Os {
+    priv fn find_window(class: u64, title: u64) -> u64 = "FindWindowW";
+    priv fn post(h: u64, m: u32, w: u64, l: i64) -> i32 = "PostMessageW";
+    priv fn aware(how: i64) -> i32 = "SetProcessDpiAwarenessContext";
+    priv fn com_start(none: u64, how: u32) -> i32 = "CoInitializeEx";
+    priv fn com_make(class: u64, outer: u64, how: u32, id: u64, out: u64) -> i32 = "CoCreateInstance";
+    priv fn memory(n: u64) -> u64 = "CoTaskMemAlloc";
+    priv fn memory_free(p: u64) = "CoTaskMemFree";
+    priv fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memmove";
+    priv fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memmove";
+    priv fn dpi() -> u32 = "GetDpiForSystem";
+    priv fn monitor_dpi(m: u64, kind: i32, x: u64, y: u64) -> i32 = "GetDpiForMonitor";
+    priv fn monitor(point: u64, how: u32) -> u64 = "MonitorFromPoint";
+    priv fn monitor_info(m: u64, out: u64) -> i32 = "GetMonitorInfoW";
+    priv fn module(name: u64) -> u64 = "GetModuleHandleW";
+    priv fn cursor(module: u64, name: u64) -> u64 = "LoadCursorW";
+    priv fn stock(n: i32) -> u64 = "GetStockObject";
+    priv fn class(c: u64) -> u16 = "RegisterClassExW";
+    priv fn window(ex: u32, class: u64, title: u64, style: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, menu: u64, module: u64, extra: u64) -> u64 = "CreateWindowExW";
+    priv fn destroy(h: u64) -> i32 = "DestroyWindow";
+    priv fn see_through(h: u64, key: u32, alpha: u8, how: u32) -> i32 = "SetLayeredWindowAttributes";
+    priv fn place(h: u64, after: i64, x: i32, y: i32, w: i32, t: i32, how: u32) -> i32 = "SetWindowPos";
+    priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
+    priv fn region_rect(l: i32, t: i32, r: i32, b: i32) -> u64 = "CreateRectRgn";
+    priv fn region_join(to: u64, a: u64, b: u64, how: i32) -> i32 = "CombineRgn";
+    priv fn region_set(h: u64, r: u64, redraw: i32) -> i32 = "SetWindowRgn";
+    priv fn delete(o: u64) -> i32 = "DeleteObject";
+    priv fn message_name(name: u64) -> u32 = "RegisterWindowMessageW";
+    priv fn shell_hook(h: u64) -> i32 = "RegisterShellHookWindow";
+    priv fn track(t: u64) -> i32 = "TrackMouseEvent";
+    priv fn peek(m: u64, h: u64, a: u32, b: u32, how: u32) -> i32 = "PeekMessageW";
+    priv fn translate(m: u64) -> i32 = "TranslateMessage";
+    priv fn dispatch(m: u64) -> i64 = "DispatchMessageW";
+    priv fn wait(n: u32, handles: u64, ms: u32, what: u32, how: u32) -> u32 = "MsgWaitForMultipleObjectsEx";
+    priv fn wait_for(handle: u64, ms: u32, alert: i32) -> u32 = "WaitForSingleObjectEx";
+    priv fn close_handle(h: u64) -> i32 = "CloseHandle";
+    priv fn pointer(p: u64) -> i32 = "GetCursorPos";
+    priv fn ticks(t: u64) -> i32 = "QueryPerformanceCounter";
+    priv fn tick_rate(t: u64) -> i32 = "QueryPerformanceFrequency";
+    priv fn graphics(card: u64, kind: u32, soft: u64, flags: u32, levels: u64, n: u32, sdk: u32, device: u64, level: u64, context: u64) -> i32 = "D3D11CreateDevice";
+    priv fn painter(kind: u32, id: u64, options: u64, out: u64) -> i32 = "D2D1CreateFactory";
+    priv fn writer(kind: u32, id: u64, out: u64) -> i32 = "DWriteCreateFactory";
+    priv fn composer(device: u64, id: u64, out: u64) -> i32 = "DCompositionCreateDevice";
+    priv fn item(name: u64, context: u64, id: u64, out: u64) -> i32 = "SHCreateItemFromParsingName";
+    priv fn object(o: u64, n: i32, out: u64) -> i32 = "GetObjectW";
+    priv fn dc(h: u64) -> u64 = "GetDC";
+    priv fn dc_free(h: u64, dc: u64) -> i32 = "ReleaseDC";
+    priv fn pixels(dc: u64, b: u64, from: u32, rows: u32, to: u64, info: u64, how: u32) -> i32 = "GetDIBits";
+    priv fn letters_new(from: u64, n: u32, out: u64) -> i32 = "WindowsCreateString";
+    priv fn letters(h: u64, n: u64) -> u64 = "WindowsGetStringRawBuffer";
+    priv fn letters_free(h: u64) -> i32 = "WindowsDeleteString";
+    priv fn factory(name: u64, id: u64, out: u64) -> i32 = "RoGetActivationFactory";
+    priv fn plain_stream(of: u64, id: u64, out: u64) -> i32 = "CreateStreamOverRandomAccessStream";
+    priv fn file(name: u64, rights: u32, share: u32, safety: u64, how: u32, flags: u32, like: u64) -> i64 = "CreateFileW";
+    priv fn file_read(f: i64, to: u64, n: u32, read: u64, overlap: u64) -> i32 = "ReadFile";
+    priv fn file_write(f: i64, @ptr from: [u8], n: u32, wrote: u64, overlap: u64) -> i32 = "WriteFile";
+    priv fn folder(name: u64, safety: u64) -> i32 = "CreateDirectoryW";
+    priv fn thumb(to: u64, from: u64, out: u64) -> i32 = "DwmRegisterThumbnail";
+    priv fn thumb_size(t: u64, out: u64) -> i32 = "DwmQueryThumbnailSourceSize";
+    priv fn thumb_set(t: u64, how: u64) -> i32 = "DwmUpdateThumbnailProperties";
+    priv fn thumb_end(t: u64) -> i32 = "DwmUnregisterThumbnail";
+    priv fn date(out: u64) = "GetSystemTimeAsFileTime";
+    @c_symbol("bb_window") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
+    @c_symbol("DefWindowProcW") priv fn plain_procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
+}
+
+/// Calls into objects of Windows. `f` comes from `at`; the rest is what that method takes.
+pub shareable extern service Com {
+    @indirect priv fn c0(f: u64, me: u64) -> i32;
+    @indirect priv fn c1(f: u64, me: u64, a: u64) -> i32;
+    @indirect priv fn c2(f: u64, me: u64, a: u64, b: u64) -> i32;
+    @indirect priv fn c3(f: u64, me: u64, a: u64, b: u64, c: u64) -> i32;
+    @indirect priv fn c4(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64) -> i32;
+    @indirect priv fn c5(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64) -> i32;
+    @indirect priv fn c7(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64) -> i32;
+    @indirect priv fn level(f: u64, me: u64, x: f32, who: u64) -> i32;
+    @indirect priv fn handle(f: u64, me: u64) -> u64;
+    @indirect priv fn upload(f: u64, me: u64, to: u64, sub: u64, box: u64, @ptr data: [u16], row: u64, all: u64) -> i32;
+    @indirect priv fn upload_numbers(f: u64, me: u64, to: u64, sub: u64, box: u64, @ptr data: [f32], row: u64, all: u64) -> i32;
+    @indirect priv fn convert(f: u64, me: u64, from: u64, id: u64, dither: u64, colours: u64, least: f64, kind: u64) -> i32;
+    @indirect priv fn dpi(f: u64, me: u64, x: f32, y: f32) -> i32;
+    @indirect priv fn text_format(f: u64, me: u64, name: u64, fonts: u64, weight: u64, style: u64, stretch: u64, size: f32, locale: u64, out: u64) -> i32;
+    @indirect priv fn text_layout(f: u64, me: u64, text: u64, n: u64, format: u64, w: f32, h: f32, out: u64) -> i32;
+    @indirect priv fn line(f: u64, me: u64, from: u64, to: u64, ink: u64, width: f32, style: u64) -> i32;
+    @indirect priv fn picture(f: u64, me: u64, what: u64, to: u64, alpha: f32, how: u64, from: u64, turn: u64) -> i32;
+}
+
+/// What the window procedure may use: it runs inside Windows, where nothing else is at hand.
+pub shareable extern service Inside {
+    priv fn plain(h: u64, m: u32, w: u64, l: i64) -> i64 = "DefWindowProcW";
+    priv fn thread() -> u32 = "GetCurrentThreadId";
+    priv fn tell(thread: u32, m: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW";
+}
+priv const TOLD: u32 = 0x8001u32
+/// Some messages come straight to the window and not through the queue. They are passed on to it, so that `Screen.next` sees all.
+@c_fn("bb_window")
+pub fn window_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
+    provide { Inside } {
+        // WM_MOUSEACTIVATE: a click must not take the keyboard from the program in front.
+        if m == 0x21u32 { return 3i64 }
+        let pass = m == 0x7Eu32 || m == 0x2E0u32 || (m == 0x1Au32 && w == 0x2F) || (m == 0x16u32 && w != 0) || m == 0x10u32 || m >= 0xC000u32
+        if pass { let _ = Inside.tell(Inside.thread(), TOLD, m.to_u64(), l * 0x10000i64 + (w & 0xFFFF).to_i64()); return 0i64 }
+        Inside.plain(h, m, w, l)
+    }
+}
+
+priv fn put(at: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(v) }
+priv fn put_i(at: u64, v: i32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<i32>(at).write(v) }
+priv fn put_f(at: u64, v: f64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(at).write(v.to_f32()) }
+priv fn put_long(at: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(v) }
+priv fn get(at: u64) -> u32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u32>(at).read() }
+priv fn get_i(at: u64) -> i32 needs { std.Unsafe } { std.ffi.Ptr.from_raw<i32>(at).read() }
+priv fn get_f(at: u64) -> f64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<f32>(at).read().to_f64() }
+priv fn get_long(at: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(at).read() }
+priv fn get_byte(at: u64) -> u8 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u8>(at).read() }
+priv fn wipe(at: u64, n: u64) needs { std.Unsafe } { for i in 0..n / 8 { put_long(at + i * 8, 0) } }
+
+/// Text the way Windows wants it, with a 0 behind it. Returns how many units it has.
+priv fn put_text(at: u64, room: u64, s: str) -> u64 needs { std.Unsafe } {
+    let (i, n) = (0u64, 0u64)
+    while i < s.len() && n + 3 < room {
+        let d = std.text.decode_char(s, i)
+        i = i + d.len
+        let c: u32 = d.c
+        if c < 0x10000u32 { std.ffi.MutPtr.from_raw<u16>(at + n * 2).write(c.to_u16()); n = n + 1 }
+        else {
+            std.ffi.MutPtr.from_raw<u16>(at + n * 2).write((0xD800u32 + ((c - 0x10000u32) >> 10u32)).to_u16())
+            std.ffi.MutPtr.from_raw<u16>(at + n * 2 + 2).write((0xDC00u32 + ((c - 0x10000u32) & 0x3FFu32)).to_u16())
+            n = n + 2
+        }
+    }
+    std.ffi.MutPtr.from_raw<u16>(at + n * 2).write(0u16)
+    n
+}
+/// Text from Windows, up to its 0. Signs that would break a list become spaces.
+priv fn get_text(at: u64, room: u64) -> str needs { std.Unsafe } {
+    let s = ""
+    let i: u64 = 0
+    while at != 0 && i < room {
+        let c = std.ffi.Ptr.from_raw<u16>(at + i * 2).read().to_u32()
+        i = i + 1
+        if c == 0u32 { break }
+        if c >= 0xD800u32 && c < 0xDC00u32 && i < room {
+            let low = std.ffi.Ptr.from_raw<u16>(at + i * 2).read().to_u32()
+            if low >= 0xDC00u32 && low < 0xE000u32 { i = i + 1; c = 0x10000u32 + ((c - 0xD800u32) << 10u32) + (low - 0xDC00u32) } else { c = 0xFFFDu32 }
+        } else if c >= 0xD800u32 && c < 0xE000u32 { c = 0xFFFDu32 }
+        s.push_scalar(if c < 32u32 { 32u32 } else { c })
+    }
+    s
+}
+
+/// The names Windows gives its objects, in two halves.
+priv const ID_DXGI_DEVICE: (u64, u64) = (0x44e6137754ec77fau64, 0x4cc8445ffd88328cu64)
+priv const ID_DXGI_FACTORY: (u64, u64) = (0x4c48e07250c83a1cu64, 0xd0a636fa3036b087u64)
+priv const ID_SWAP_CHAIN: (u64, u64) = (0x4946199fa8be2ac4u64, 0xe78db99f597931b3u64)
+priv const ID_TEXTURE: (u64, u64) = (0x4e89d2086f15aaf2u64, 0x9c4fd3359548b49au64)
+priv const ID_SURFACE: (u64, u64) = (0x48896ac3cafcb56cu64, 0xec60d2bb239e47bfu64)
+priv const ID_PAINTER: (u64, u64) = (0x4b9adaeebb12d362u64, 0x1ffa1c40ba141daau64)
+priv const ID_COMPOSER: (u64, u64) = (0x450de7aac37ea93au64, 0xf30704cb46976fb1u64)
+priv const ID_WRITER: (u64, u64) = (0x4b5bd838b859ee5au64, 0x48db937ddc1ae8a2u64)
+priv const ID_ITEM_PICTURE: (u64, u64) = (0x442fba16bcc18b79u64, 0x3b460cc3598ac480u64)
+priv fn put_id(at: u64, id: (u64, u64)) -> u64 needs { std.Unsafe } { put_long(at, id.0); put_long(at + 8, id.1); at }
+
+/// Where method number `n` of an object is.
+priv fn at(me: u64, n: u64) -> u64 needs { std.Unsafe } { get_long(get_long(me) + n * 8) }
+priv fn let_go(me: u64) needs { Com, std.Unsafe } { if me != 0 { let _ = Com.c0(at(me, 2), me) } }
+
+@derive(Copy)
+priv struct Style { size: f64, weight: i32, icon: i32, align: i32, format: u64 }
+
+/// Everything that belongs to the picture. The numbers are handles and objects of Windows.
+pub struct Screen {
+    // Memory shared with Windows: 0 for structures, 512 for answers, 1024 for text, 16384 for lists.
+    m: u64
+    shown: u64, input: u64, x: i32, y: i32, w: i32, h: i32, scale: f64
+    device: u64 = 0, context: u64 = 0, chain: u64 = 0, ready: u64 = 0, target: u64 = 0, vs: u64 = 0, ps: u64 = 0, numbers: u64 = 0, raster: u64 = 0
+    blood: u64 = 0, blood_view: u64 = 0, sampler: u64 = 0
+    painter: u64 = 0, painter_device: u64 = 0, pen: u64 = 0, page: u64 = 0, ink: u64 = 0, still: u64 = 0
+    composer: u64 = 0, composed: u64 = 0, visual: u64 = 0
+    writer: u64 = 0, styles: Vec<Style>, icons: Vec<u64>
+    side: str = ""
+    // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
+    // For tests: where the pointer is said to be.
+    pretend: Option<(f64, f64)> = .None
+    whole: bool = false, reborn: u32 = 0u32
+    // Copies of what programs sent to the notification area.
+    mail: Vec<u64> = []
+    dirty_top: i32 = 0, visible: bool = true, broken: bool = false
+    shell: u32 = 0u32, tracked: bool = false, rate: f64 = 1.0, trouble: i32 = 0i32
+}
+/// How tall the surface is: room for the bar and the panels above it.
+priv const TALL: f64 = 692.0
+priv const ICONS: u64 = 192
+/// From here on the pictures in Start.
+priv const ICONS_START: u64 = 128
+priv const BIG: u64 = 262144
+
+// What `Screen.next` tells.
+priv const MOVE: i32 = 1
+priv const LEAVE: i32 = 2
+priv const DOWN: i32 = 3
+priv const UP: i32 = 4
+priv const WINDOWS: i32 = 5
+priv const QUIT: i32 = 6
+priv const FLASH: i32 = 7
+priv const RESET: i32 = 8
+priv const REBORN: i32 = 9
+priv const TRAY: i32 = 10
+priv const WHEEL: i32 = 11
+priv const TYPED: i32 = 12
+priv const KEY: i32 = 13
+priv const TAP: i32 = 14
+priv const SWITCH: i32 = 15
+
+/// Asks the running copy to end.
+pub fn quit_other() needs { Os, std.Unsafe } {
+    let m = Os.memory(512)
+    let _ = put_text(m, 200, "BloodBarInput")
+    let h = Os.find_window(m, 0)
+    if h != 0 { let _ = Os.post(h, 0x10u32, 0, 0i64) }
+    Os.memory_free(m)
+}
+
+/// What the window for clicks is called. The bar on another screen has the corner of that screen in it.
+pub fn input_name(side: str) -> str { if side == "" { "BloodBarInput" } else { "BloodBarInput@$side" } }
+/// The screen this bar is on, or 0 when that is gone.
+pub fn Screen.monitor(s: Screen) -> u64 needs { Os } { if s.side == "" { Os.monitor(0, 1u32) } else if corner(s.side) is .Some(p) { Os.monitor(p, 0u32) } else { 0 } }
+
+/// `side` is the corner of the screen it goes to, or empty for the main one.
+/// `Err` has 3 when another copy is running, and otherwise what Windows answered.
+pub fn Screen.open(side: str) -> Result<Screen, i32> needs { Os, Com, std.Unsafe } {
+    let m = Os.memory(BIG)
+    let text = m + 1024
+    let _ = put_text(text, 200, input_name(side))
+    if Os.find_window(text, 0) != 0 { return .Err(3i32) }
+    let _ = Os.aware(-4i64)
+    let _ = Os.com_start(0, 6u32)
+    let s = Screen { m, shown: 0, input: 0, x: 0i32, y: 0i32, w: 0i32, h: 0i32, scale: 1.0, styles: [], icons: Vec.filled<u64>(ICONS, 0), side: side.clone() }
+    if s.monitor() == 0 { return .Err(6i32) }
+    s.find_place()
+    let _ = Os.tick_rate(m + 512)
+    s.rate = get_long(m + 512).to_f64()
+    let module = Os.module(0)
+    let picture = m + 2048
+    let _ = put_text(picture, 200, "BloodBarPicture")
+    for (name, proc) in [(picture, Os.plain_procedure().raw()), (text, Os.procedure().raw())] {
+        wipe(m, 80)
+        put(m, 80u32)
+        put_long(m + 8, proc)
+        put_long(m + 24, module)
+        put_long(m + 40, Os.cursor(0, 32512))
+        put_long(m + 48, Os.stock(4i32))
+        put_long(m + 64, name)
+        let _ = Os.class(m)
+    }
+    // Always on top, not in Alt+Tab, never taking the keyboard, see-through.
+    let both = 0x08080088u32
+    s.shown = Os.window(both | 0x00200020u32, picture, picture, 0x80000000u32, 0i32, 0i32, 1i32, 1i32, 0, 0, module, 0)
+    s.input = Os.window(both, text, text, 0x80000000u32, 0i32, 0i32, 1i32, 1i32, 0, 0, module, 0)
+    if s.shown == 0 || s.input == 0 { return .Err(4i32) }
+    let _ = Os.see_through(s.input, 0u32, 1u8, 2u32)
+    let _ = Os.region_set(s.input, Os.region_rect(0i32, 0i32, 0i32, 0i32), 0i32)
+    s.put_windows()
+    if Os.writer(0u32, put_id(m, ID_WRITER), m + 512) < 0i32 { return .Err(5i32) }
+    s.writer = get_long(m + 512)
+    if !s.prepare() { return .Err(s.trouble) }
+    let _ = put_text(text, 200, "SHELLHOOK")
+    s.shell = Os.message_name(text)
+    let _ = put_text(text, 200, "TaskbarCreated")
+    s.reborn = Os.message_name(text)
+    let _ = Os.shell_hook(s.input)
+    let _ = Os.show(s.shown, 4i32)
+    let _ = Os.show(s.input, 4i32)
+    .Ok(s)
+}
+pub fn Screen.close(mut s: Screen) needs { Os, Com, std.Unsafe } {
+    // The windows go last: when they went while the card still drew into them, Windows sometimes never ended the program.
+    s.release()
+    let _ = Os.destroy(s.input)
+    let _ = Os.destroy(s.shown)
+}
+
+/// The strip above the Windows taskbar on its screen.
+fn Screen.find_place(mut s: Screen) needs { Os, std.Unsafe } {
+    put(s.m, 40u32)
+    let screen = s.monitor()
+    put(s.m + 64, Os.dpi())
+    let _ = Os.monitor_dpi(screen, 0i32, s.m + 64, s.m + 68)
+    s.scale = get(s.m + 64).to_f64() / 96.0
+    let _ = Os.monitor_info(screen, s.m)
+    let (left, top, right, bottom) = if s.whole { (get_i(s.m + 4), get_i(s.m + 8), get_i(s.m + 12), get_i(s.m + 16)) } else { (get_i(s.m + 20), get_i(s.m + 24), get_i(s.m + 28), get_i(s.m + 32)) }
+    let h = std.f64.min(TALL * s.scale, (bottom - top).to_f64()).to_i32()
+    s.x = left
+    s.y = bottom - h
+    s.w = right - left
+    s.h = h
+}
+fn Screen.put_windows(s: Screen) needs { Os } { for h in [s.shown, s.input] { let _ = Os.place(h, -1i64, s.x, s.y, s.w, s.h, 0x10u32) } }
+
+fn Screen.release(mut s: Screen) needs { Os, Com, std.Unsafe } {
+    // Take the picture off the window, wait until that is done, and let the card finish what it has.
+    if s.visual != 0 { let _ = Com.c1(at(s.visual, 15), s.visual, 0) }
+    if s.composed != 0 { let _ = Com.c1(at(s.composed, 3), s.composed, 0) }
+    if s.composer != 0 { let _ = Com.c0(at(s.composer, 3), s.composer); let _ = Com.c0(at(s.composer, 4), s.composer) }
+    if s.pen != 0 { let _ = Com.c1(at(s.pen, 74), s.pen, 0) }
+    if s.context != 0 { let _ = Com.c0(at(s.context, 110), s.context); let _ = Com.c0(at(s.context, 111), s.context) }
+    for i in 0..s.icons.len() { let_go(s.icons[i]); s.icons[i] = 0 }
+    for o in [s.still, s.ink, s.page, s.pen, s.painter_device, s.painter, s.sampler, s.blood_view, s.blood, s.target, s.raster, s.numbers, s.ps, s.vs, s.visual, s.composed, s.composer] { let_go(o) }
+    if s.ready != 0 { let _ = Os.close_handle(s.ready) }
+    for o in [s.chain, s.context, s.device] { let_go(o) }
+    s.still = 0; s.ink = 0; s.page = 0; s.pen = 0; s.painter_device = 0; s.painter = 0; s.sampler = 0; s.blood_view = 0; s.blood = 0; s.target = 0
+    s.raster = 0; s.numbers = 0; s.ps = 0; s.vs = 0; s.visual = 0; s.composed = 0; s.composer = 0; s.ready = 0; s.chain = 0; s.context = 0; s.device = 0
+}
+
+/// Remembers the first thing that went wrong.
+fn Screen.ok(mut s: Screen, r: i32) -> bool { if r < 0i32 && s.trouble == 0i32 { s.trouble = r }; r >= 0i32 }
+fn Screen.prepare(mut s: Screen) -> bool needs { Os, Com, std.Unsafe } {
+    s.trouble = 0i32
+    let made = s.build()
+    if !made { s.release() }
+    s.broken = !made
+    made
+}
+fn Screen.build(mut s: Screen) -> bool needs { Os, Com, std.Unsafe } {
+    let (m, out) = (s.m, s.m + 512)
+    // The card, or Windows' own drawing when there is none.
+    put(m, 0xb000u32)
+    if Os.graphics(0, 1u32, 0, 0x29u32, m, 1u32, 7u32, out, 0, out + 8) < 0i32 { if !s.ok(Os.graphics(0, 5u32, 0, 0x29u32, m, 1u32, 7u32, out, 0, out + 8)) { return false } }
+    s.device = get_long(out)
+    s.context = get_long(out + 8)
+    if !s.ok(Com.c2(at(s.device, 0), s.device, put_id(m, ID_DXGI_DEVICE), out)) { return false }
+    let dx = get_long(out)
+    defer let_go(dx)
+    if !s.ok(Com.c1(at(dx, 7), dx, out)) { return false }
+    let card = get_long(out)
+    let found = s.ok(Com.c2(at(card, 6), card, put_id(m, ID_DXGI_FACTORY), out))
+    let_go(card)
+    if !found { return false }
+    let factory = get_long(out)
+    // Size, colours, one sample, drawn to, two pages, kept between pictures, see-through, and a sign when the next may come.
+    let shape: Vec<u32> = [s.w.to_u32(), s.h.to_u32(), 87u32, 0u32, 1u32, 0u32, 0x20u32, 2u32, 0u32, 3u32, 1u32, 64u32]
+    for i in 0..12u64 { put(m + i * 4, shape[i]) }
+    let made = s.ok(Com.c4(at(factory, 24), factory, s.device, m, 0, out))
+    let_go(factory)
+    if !made { return false }
+    let first = get_long(out)
+    let same = s.ok(Com.c2(at(first, 0), first, put_id(m, ID_SWAP_CHAIN), out))
+    let_go(first)
+    if !same { return false }
+    s.chain = get_long(out)
+    let _ = Com.c1(at(s.chain, 31), s.chain, 1)
+    s.ready = Com.handle(at(s.chain, 33), s.chain)
+
+    if !s.ok(Com.c3(at(s.chain, 9), s.chain, 0, put_id(m, ID_TEXTURE), out)) { return false }
+    let back = get_long(out)
+    defer let_go(back)
+    if !s.ok(Com.c3(at(s.device, 9), s.device, back, 0, out)) { return false }
+    s.target = get_long(out)
+    if !s.ok(Com.c2(at(back, 0), back, put_id(m, ID_SURFACE), out)) { return false }
+    let surface = get_long(out)
+    defer let_go(surface)
+    for (code, n) in [(SHADER_VS, 12u64), (SHADER_PS, 15u64)] {
+        let bytes = std.text.from_hex(code) catch { _ => { s.trouble = -1i32; return false } }
+        let p = Os.memory(bytes.len())
+        let _ = Os.copy_in(p, bytes.view_of(), bytes.len())
+        let good = s.ok(Com.c4(at(s.device, n), s.device, p, bytes.len(), 0, out))
+        Os.memory_free(p)
+        if !good { return false }
+        if n == 12 { s.vs = get_long(out) } else { s.ps = get_long(out) }
+    }
+    wipe(m, 64)
+    put(m, (NUMBERS * 4).to_u32())
+    put(m + 8, 4u32)
+    if !s.ok(Com.c3(at(s.device, 3), s.device, m, 0, out)) { return false }
+    s.numbers = get_long(out)
+    wipe(m, 40)
+    put(m, 3u32)
+    put(m + 4, 1u32)
+    put(m + 24, 1u32)
+    put(m + 28, 1u32)
+    if !s.ok(Com.c2(at(s.device, 22), s.device, m, out)) { return false }
+    s.raster = get_long(out)
+    // The grid of the free blood, read with soft steps between its points.
+    let grid: Vec<u32> = [COLS.to_u32(), ROWS.to_u32(), 1u32, 1u32, 56u32, 1u32, 0u32, 0u32, 8u32, 0u32, 0u32]
+    for i in 0..11u64 { put(m + i * 4, grid[i]) }
+    if !s.ok(Com.c3(at(s.device, 5), s.device, m, 0, out)) { return false }
+    s.blood = get_long(out)
+    if !s.ok(Com.c3(at(s.device, 7), s.device, s.blood, 0, out)) { return false }
+    s.blood_view = get_long(out)
+    wipe(m, 56)
+    for (i, v) in [(0u64, 0x15u32), (1u64, 3u32), (2u64, 3u32), (3u64, 3u32), (5u64, 1u32), (6u64, 1u32)] { put(m + i * 4, v) }
+    if !s.ok(Com.c2(at(s.device, 23), s.device, m, out)) { return false }
+    s.sampler = get_long(out)
+
+    if !s.ok(Os.painter(0u32, put_id(m, ID_PAINTER), 0, out)) { return false }
+    s.painter = get_long(out)
+    if !s.ok(Com.c2(at(s.painter, 17), s.painter, dx, out)) { return false }
+    s.painter_device = get_long(out)
+    if !s.ok(Com.c2(at(s.painter_device, 4), s.painter_device, 0, out)) { return false }
+    s.pen = get_long(out)
+    s.put_format(96.0 * s.scale, 3u32)
+    if !s.ok(Com.c3(at(s.pen, 62), s.pen, surface, m, out)) { return false }
+    s.page = get_long(out)
+    let _ = Com.c1(at(s.pen, 74), s.pen, s.page)
+    let _ = Com.dpi(at(s.pen, 51), s.pen, (96.0 * s.scale).to_f32(), (96.0 * s.scale).to_f32())
+    let _ = Com.c1(at(s.pen, 34), s.pen, 2)
+    wipe(m, 16)
+    if !s.ok(Com.c3(at(s.pen, 8), s.pen, m, 0, out)) { return false }
+    s.ink = get_long(out)
+
+    if !s.ok(Os.composer(dx, put_id(m, ID_COMPOSER), out)) { return false }
+    s.composer = get_long(out)
+    if !s.ok(Com.c3(at(s.composer, 6), s.composer, s.shown, 1, out)) { return false }
+    s.composed = get_long(out)
+    if !s.ok(Com.c1(at(s.composer, 7), s.composer, out)) { return false }
+    s.visual = get_long(out)
+    s.dirty_top = 0i32
+    s.ok(Com.c1(at(s.visual, 15), s.visual, s.chain)) && s.ok(Com.c1(at(s.composed, 3), s.composed, s.visual)) && s.ok(Com.c0(at(s.composer, 3), s.composer))
+}
+/// How a bitmap is stored: blue, green, red and alpha, multiplied. Written to the start of the shared memory.
+fn Screen.put_format(s: Screen, dpi: f64, options: u32) needs { std.Unsafe } {
+    wipe(s.m, 32)
+    put(s.m, 87u32)
+    put(s.m + 4, 1u32)
+    put_f(s.m + 8, dpi)
+    put_f(s.m + 12, dpi)
+    put(s.m + 16, options)
+}
+
+/// Builds the picture again after the screen or the graphics card changed. Icons have to be loaded anew.
+pub fn Screen.rebuild(mut s: Screen) -> bool needs { Os, Com, std.Unsafe } { if s.monitor() == 0 { return false }; s.release(); s.find_place(); s.put_windows(); s.prepare() }
+pub fn Screen.wide(s: Screen) -> f64 { s.w.to_f64() / s.scale }
+pub fn Screen.tall(s: Screen) -> f64 { s.h.to_f64() / s.scale }
+
+/// The next thing that happened: what, where, and which button or window. False when there is nothing.
+pub fn Screen.next(mut s: Screen, mut e: Vec<i32>) -> bool needs { Os, std.Unsafe } {
+    if s.broken { s.broken = false; e[0] = RESET; return true }
+    let m = s.m + 256
+    while Os.peek(m, 0, 0u32, 0u32, 1u32) != 0i32 {
+        let kind = get(m + 8)
+        let (w, l) = (get_long(m + 16), get_long(m + 24))
+        if kind == MAIL { s.mail.push(w); e[0] = TRAY; return true }
+        if kind == TAPPED { e[0] = TAP; return true }
+        if kind == SWITCHED { e[0] = SWITCH; e[3] = (w & 0xFFFF).to_i32(); return true }
+        let told = kind == TOLD
+        let code = if told { (w & 0xFFFF).to_u32() } else { kind }
+        // The window procedure packs both numbers of a message into one.
+        let word = if told { (l & 0xFFFF).to_u32() } else { (w & 0xFFFF).to_u32() }
+        let long = if told { (l >> 16) & 0xFFFFFFFF } else { l & 0xFFFFFFFF }
+        if s.shell != 0u32 && code == s.shell {
+            // Windows also tells of every new title, and some programs change theirs many times a second.
+            e[0] = if word == 0x8006u32 { FLASH } else if word == 1u32 || word == 2u32 || (word & 0x7FFFu32) == 4u32 { WINDOWS } else { 0i32 }
+            e[1] = (long & 0x7FFFFFFF).to_i32()
+            if e[0] != 0i32 { return true }
+            continue
+        }
+        if s.reborn != 0u32 && code == s.reborn { e[0] = REBORN; return true }
+        let (x, y) = (signed(long & 0xFFFF) / s.scale, signed(long >> 16) / s.scale)
+        e[1] = x.to_i32()
+        e[2] = y.to_i32()
+        e[3] = 0i32
+        e[0] = 0i32
+        if code == 0x200u32 { if !s.tracked { s.track() }; e[0] = MOVE }
+        else if code == 0x2A3u32 { s.tracked = false; e[0] = LEAVE }
+        else if code == 0x201u32 { e[0] = DOWN }
+        else if code == 0x202u32 { e[0] = UP }
+        else if kind == 0x102u32 { e[0] = TYPED; e[3] = (w & 0xFFFF).to_i32() }
+        else if kind == 0x100u32 { let _ = Os.translate(m); e[0] = KEY; e[3] = (w & 0xFFFF).to_i32() }
+        else if kind == 0x20Au32 { e[0] = WHEEL; e[3] = signed((w >> 16) & 0xFFFF).to_i32() }
+        else if code == 0x208u32 { e[0] = UP; e[3] = 1i32 }
+        else if code == 0x205u32 { e[0] = UP; e[3] = 2i32 }
+        else if code == 0x10u32 || code == 0x16u32 || code == 0x12u32 { e[0] = QUIT }
+        else if told && (code == 0x7Eu32 || code == 0x2E0u32 || code == 0x1Au32) { e[0] = RESET }
+        if e[0] != 0i32 { return true }
+        if !told { let _ = Os.translate(m); let _ = Os.dispatch(m) }
+    }
+    false
+}
+priv fn signed(n: u64) -> f64 { let v = n & 0xFFFF; if v >= 0x8000 { v.to_f64() - 65536.0 } else { v.to_f64() } }
+fn Screen.track(mut s: Screen) needs { Os, std.Unsafe } {
+    wipe(s.m, 24)
+    put(s.m, 24u32)
+    put(s.m + 4, 2u32)
+    put_long(s.m + 8, s.input)
+    s.tracked = Os.track(s.m) != 0i32
+}
+pub fn Screen.sleep(_s: Screen, ms: u32) needs { Os } { let _ = Os.wait(0u32, 0, ms, 0x04FFu32, 4u32) }
+/// Until the screen can take another picture.
+pub fn Screen.frame_wait(s: Screen) needs { Os } { let _ = Os.wait_for(s.ready, 100u32, 1i32) }
+pub fn Screen.pointer(s: Screen) -> (f64, f64) needs { Os, std.Unsafe } { if s.pretend is .Some(p) { return p }; let _ = Os.pointer(s.m + 512); ((get_i(s.m + 512) - s.x).to_f64() / s.scale, (get_i(s.m + 516) - s.y).to_f64() / s.scale) }
+/// Seconds since the start of Windows.
+pub fn Screen.now(s: Screen) -> f64 needs { Os, std.Unsafe } { let _ = Os.ticks(s.m + 512); get_long(s.m + 512).to_f64() / s.rate }
+
+/// Clicks reach the bar inside these rectangles (x, y, width, height) and go to whatever lies below elsewhere.
+pub fn Screen.catch_clicks(s: Screen, boxes: Vec<(f64, f64, f64, f64)>) needs { Os } {
+    let all = Os.region_rect(0i32, 0i32, 0i32, 0i32)
+    for (x, y, w, h) in boxes {
+        let one = Os.region_rect((x * s.scale).to_i32(), (y * s.scale).to_i32(), ((x + w) * s.scale).to_i32(), ((y + h) * s.scale).to_i32())
+        let _ = Os.region_join(all, all, one, 2i32)
+        let _ = Os.delete(one)
+    }
+    let _ = Os.region_set(s.input, all, 0i32)
+}
+pub fn Screen.show(mut s: Screen, on: bool) needs { Os } {
+    if s.visible == on { return }
+    s.visible = on
+    for h in [s.shown, s.input] { let _ = Os.show(h, if on { 4i32 } else { 0i32 }) }
+    if on { s.put_windows() }
+}
+
+/// Draws the liquid from `top` down. `v` is laid out as `Bar` in win/blood.hlsl; `grid` is the free blood, when `free`.
+pub fn Screen.begin(mut s: Screen, mut v: Vec<f32>, top: f64, grid: Vec<u16>, free: bool) needs { Com, std.Unsafe } {
+    let (c, m) = (s.context, s.m)
+    if c == 0 { return }
+    v[0] = s.w.to_f32()
+    v[1] = s.h.to_f32()
+    v[2] = s.scale.to_f32()
+    let _ = Com.upload_numbers(at(c, 48), c, s.numbers, 0, 0, v.view_of(), 0, 0)
+    if free { let _ = Com.upload(at(c, 48), c, s.blood, 0, 0, grid.view_of(), COLS * 2, 0) }
+    wipe(m, 64)
+    let _ = Com.c2(at(c, 50), c, s.target, m)
+    put_f(m + 8, s.w.to_f64())
+    put_f(m + 12, s.h.to_f64())
+    put_f(m + 20, 1.0)
+    let _ = Com.c2(at(c, 44), c, 1, m)
+    put_i(m + 32, 0i32)
+    put_i(m + 36, std.f64.max(top * s.scale, 0.0).to_i32())
+    put_i(m + 40, s.w)
+    put_i(m + 44, s.h)
+    let _ = Com.c2(at(c, 45), c, 1, m + 32)
+    let _ = Com.c1(at(c, 43), c, s.raster)
+    put_long(m + 64, s.target)
+    let _ = Com.c3(at(c, 33), c, 1, m + 64, 0)
+    let _ = Com.c3(at(c, 35), c, 0, 0, 0xFFFFFFFF)
+    let _ = Com.c1(at(c, 17), c, 0)
+    let _ = Com.c1(at(c, 24), c, 4)
+    let _ = Com.c3(at(c, 11), c, s.vs, 0, 0)
+    let _ = Com.c3(at(c, 9), c, s.ps, 0, 0)
+    put_long(m + 72, s.numbers)
+    put_long(m + 80, s.blood_view)
+    put_long(m + 88, s.sampler)
+    let _ = Com.c3(at(c, 16), c, 0, 1, m + 72)
+    let _ = Com.c3(at(c, 8), c, 0, 1, m + 80)
+    let _ = Com.c3(at(c, 10), c, 0, 1, m + 88)
+    let _ = Com.c2(at(c, 13), c, 3, 0)
+    put_long(m + 64, 0)
+    let _ = Com.c3(at(c, 33), c, 1, m + 64, 0)
+    let _ = Com.c0(at(s.pen, 48), s.pen)
+}
+pub fn Screen.end(mut s: Screen, top: f64) needs { Com, std.Unsafe } {
+    if s.context == 0 { return }
+    let r = Com.c2(at(s.pen, 49), s.pen, 0, 0)
+    // Only the part that changed goes to the screen, now or in the picture before.
+    let from = std.f64.max(top * s.scale, 0.0).to_i32()
+    let m = s.m
+    put_i(m + 32, 0i32)
+    put_i(m + 36, if from < s.dirty_top { from } else { s.dirty_top })
+    put_i(m + 40, s.w)
+    put_i(m + 44, s.h)
+    s.dirty_top = from
+    wipe(m, 32)
+    put(m, 1u32)
+    put_long(m + 8, m + 32)
+    if r < 0i32 || Com.c3(at(s.chain, 22), s.chain, 1, 0, m) < 0i32 { s.broken = true }
+}
+
+/// Text that seldom changes is written once, on a sheet of its own as wide as the bar, and then only copied.
+pub fn Screen.sheet_begin(mut s: Screen, top: f64, height: f64) -> bool needs { Com, std.Unsafe } {
+    let p = s.pen
+    if p == 0 { return false }
+    if s.still == 0 {
+        s.put_format(96.0 * s.scale, 1u32)
+        let size = s.w.to_u64() | ((height * s.scale).to_u64() << 32)
+        if Com.c5(at(p, 57), p, size, 0, 0, s.m, s.m + 512) < 0i32 { return false }
+        s.still = get_long(s.m + 512)
+    }
+    let _ = Com.c1(at(p, 74), p, s.still)
+    let _ = Com.c0(at(p, 48), p)
+    s.put_move(-top)
+    let _ = Com.c1(at(p, 30), p, s.m)
+    let _ = Com.c1(at(p, 47), p, 0)
+    true
+}
+fn Screen.put_move(s: Screen, down: f64) needs { std.Unsafe } { wipe(s.m, 24); put_f(s.m, 1.0); put_f(s.m + 12, 1.0); put_f(s.m + 20, down) }
+pub fn Screen.sheet_end(s: Screen) needs { Com, std.Unsafe } {
+    let p = s.pen
+    s.put_move(0.0)
+    let _ = Com.c1(at(p, 30), p, s.m)
+    let _ = Com.c2(at(p, 49), p, 0, 0)
+    let _ = Com.c1(at(p, 74), p, s.page)
+}
+/// The part of the sheet from `x` on, `w` wide, put at the height it was written for.
+pub fn Screen.sheet(s: Screen, x: f64, w: f64, top: f64, height: f64) needs { Com, std.Unsafe } {
+    if s.pen == 0 || s.still == 0 { return }
+    put_box(s.m, x, 0.0, w, height)
+    put_box(s.m + 16, x, top, w, height)
+    let _ = Com.picture(at(s.pen, 85), s.pen, s.still, s.m + 16, 1.0f32, 0, s.m, 0)
+}
+priv fn put_box(at: u64, x: f64, y: f64, w: f64, h: f64) needs { std.Unsafe } { put_f(at, x); put_f(at + 4, y); put_f(at + 8, x + w); put_f(at + 12, y + h) }
+fn Screen.colour(s: Screen, c: u32) needs { Com, std.Unsafe } {
+    for (i, shift) in [(0u64, 16u32), (1u64, 8u32), (2u64, 0u32), (3u64, 24u32)] { put_f(s.m + 128 + i * 4, ((c >> shift) & 255u32).to_f64() / 255.0) }
+    let _ = Com.c1(at(s.ink, 8), s.ink, s.m + 128)
+}
+
+fn Screen.style(mut s: Screen, size: f64, weight: i32, icon: i32, align: i32) -> u64 needs { Com, std.Unsafe } {
+    for t in s.styles { if t.size == size && t.weight == weight && t.icon == icon && t.align == align { return t.format } }
+    let (font, none) = (s.m + 2048, s.m + 2040)
+    let _ = put_text(font, 100, if icon == 1i32 { "Segoe Fluent Icons" } else { "Segoe UI Variable Text" })
+    put(none, 0u32)
+    if Com.text_format(at(s.writer, 15), s.writer, font, 0, weight.to_u64(), 0, 5, size.to_f32(), none, s.m + 512) < 0i32 { return 0 }
+    let f = get_long(s.m + 512)
+    let _ = Com.c1(at(f, 5), f, 1)
+    let _ = Com.c1(at(f, 4), f, 2)
+    let _ = Com.c1(at(f, 3), f, if align == 1i32 { 2 } else if align == 2i32 { 1 } else { 0 })
+    s.styles.push(Style { size, weight, icon, align, format: f })
+    f
+}
+/// `align`: 0 begins at the left, 1 is in the middle, 2 ends at the right.
+pub fn Screen.write(mut s: Screen, x: f64, y: f64, w: f64, h: f64, size: f64, weight: i32, align: i32, c: u32, text: str) needs { Com, std.Unsafe } { s.letters(x, y, w, h, size, weight, 0i32, align, c, text) }
+/// A sign from the font Windows draws its own with.
+pub fn Screen.sign(mut s: Screen, x: f64, y: f64, size: f64, c: u32, code: u32) needs { Com, std.Unsafe } { s.letters(x, y, size + 4.0, size + 4.0, size, 400i32, 1i32, 1i32, c, std.text.from_scalar(code)) }
+fn Screen.letters(mut s: Screen, x: f64, y: f64, w: f64, h: f64, size: f64, weight: i32, icon: i32, align: i32, c: u32, text: str) needs { Com, std.Unsafe } {
+    let f = s.style(size, weight, icon, align)
+    if s.pen == 0 || f == 0 || text.len() == 0 { return }
+    s.colour(c)
+    let n = put_text(s.m + 1024, 500, text)
+    put_box(s.m, x, y, w, h)
+    let _ = Com.c7(at(s.pen, 27), s.pen, s.m + 1024, n, f, s.m, s.ink, 2, 0)
+}
+pub fn Screen.width(mut s: Screen, size: f64, weight: i32, text: str) -> f64 needs { Com, std.Unsafe } {
+    let f = s.style(size, weight, 0i32, 0i32)
+    let n = put_text(s.m + 1024, 500, text)
+    if f == 0 || Com.text_layout(at(s.writer, 18), s.writer, s.m + 1024, n, f, 4000.0f32, 100.0f32, s.m + 512) < 0i32 { return 0.0 }
+    let l = get_long(s.m + 512)
+    let _ = Com.c1(at(l, 60), l, s.m)
+    let_go(l)
+    get_f(s.m + 12)
+}
+pub fn Screen.block(s: Screen, x: f64, y: f64, w: f64, h: f64, r: f64, c: u32) needs { Com, std.Unsafe } {
+    if s.pen == 0 { return }
+    s.colour(c)
+    put_box(s.m, x, y, w, h)
+    put_f(s.m + 16, r)
+    put_f(s.m + 20, r)
+    let _ = Com.c2(at(s.pen, 19), s.pen, s.m, s.ink)
+}
+pub fn Screen.line(s: Screen, x0: f64, y0: f64, x1: f64, y1: f64, w: f64, c: u32) needs { Com, std.Unsafe } {
+    if s.pen == 0 { return }
+    s.colour(c)
+    put_box(s.m, x0, y0, x1 - x0, y1 - y0)
+    let _ = Com.line(at(s.pen, 15), s.pen, get_long(s.m), get_long(s.m + 8), s.ink, w.to_f32(), 0)
+}
+
+/// `what` is a file, or shell:AppsFolder\ and an app's name.
+pub fn Screen.icon_load(mut s: Screen, slot: u64, what: str) -> bool needs { Os, Com, std.Unsafe } {
+    let (m, out) = (s.m, s.m + 512)
+    if slot >= ICONS || s.pen == 0 { return false }
+    let _ = put_text(m + 1024, 1000, what)
+    if Os.item(m + 1024, 0, put_id(m, ID_ITEM_PICTURE), out) < 0i32 { return false }
+    let item = get_long(out)
+    put_long(out, 0)
+    let got = Com.c3(at(item, 3), item, 64 | (64u64 << 32), 0x104, out)
+    let_go(item)
+    let b = get_long(out)
+    if got < 0i32 || b == 0 { return false }
+    defer { let _ = Os.delete(b) }
+    wipe(m, 32)
+    let _ = Os.object(b, 32i32, m)
+    let (w, h) = (get_i(m + 4), get_i(m + 8))
+    if w <= 0i32 || h <= 0i32 || w > 1024i32 || h > 1024i32 { return false }
+    wipe(m, 48)
+    put(m, 40u32)
+    put_i(m + 4, w)
+    put_i(m + 8, -h)
+    put(m + 12, 0x200001u32)
+    let pixels = Os.memory(w.to_u64() * h.to_u64() * 4)
+    let dc = Os.dc(0)
+    let read = Os.pixels(dc, b, 0u32, h.to_u32(), pixels, m, 0u32)
+    let _ = Os.dc_free(0, dc)
+    let good = false
+    if read != 0i32 { good = s.icon_pixels(slot, pixels, w.to_u64(), h.to_u64()) }
+    Os.memory_free(pixels)
+    good
+}
+pub fn Screen.icon_clear(mut s: Screen, slot: u64) needs { Com, std.Unsafe } { let_go(s.icons[slot]); s.icons[slot] = 0 }
+fn Screen.icon_pixels(mut s: Screen, slot: u64, pixels: u64, w: u64, h: u64) -> bool needs { Com, std.Unsafe } {
+    s.put_format(96.0, 0u32)
+    let good = Com.c5(at(s.pen, 57), s.pen, w | (h << 32), pixels, w * 4, s.m, s.m + 512) >= 0i32
+    if good { let_go(s.icons[slot]); s.icons[slot] = get_long(s.m + 512) }
+    good
+}
+/// A square picture, `pixels` wide, with round corners.
+pub fn Screen.picture_round(s: Screen, slot: u64, pixels: f64, x: f64, y: f64, size: f64, r: f64) needs { Com, std.Unsafe } {
+    let m = s.m
+    if slot >= ICONS || s.icons[slot] == 0 || s.pen == 0 { return }
+    // How solid the brush is, and how the picture is made smaller and moved.
+    wipe(m + 64, 32)
+    put_f(m + 64, 1.0)
+    put_f(m + 68, size / pixels)
+    put_f(m + 80, size / pixels)
+    put_f(m + 84, x)
+    put_f(m + 88, y)
+    put_long(m + 512, 0)
+    if Com.c4(at(s.pen, 7), s.pen, s.icons[slot], 0, m + 64, m + 512) < 0i32 { return }
+    let brush = get_long(m + 512)
+    put_box(m, x, y, size, size)
+    put_f(m + 16, r)
+    put_f(m + 20, r)
+    let _ = Com.c2(at(s.pen, 19), s.pen, m, brush)
+    let_go(brush)
+}
+pub fn Screen.icon(s: Screen, slot: u64, x: f64, y: f64, size: f64, alpha: f64) needs { Com, std.Unsafe } {
+    if slot >= ICONS || s.icons[slot] == 0 || s.pen == 0 { return }
+    put_box(s.m, x, y, size, size)
+    let _ = Com.picture(at(s.pen, 85), s.pen, s.icons[slot], s.m, alpha.to_f32(), 5, 0, 0)
+}

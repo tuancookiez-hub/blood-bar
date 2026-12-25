@@ -1,0 +1,120 @@
+/// The month, and a timer that runs on the bar beside the date.
+namespace bloodbar
+
+priv const MONTHS: Vec<str> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+priv const WEEKDAYS: Vec<str> = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+
+/// Days since 1 January 1970.
+pub fn day_number(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2i64 { year - 1i64 } else { year }
+    let era = y / 400i64
+    let of_era = y - era * 400i64
+    let of_year = (153i64 * (month + (if month > 2i64 { -3i64 } else { 9i64 })) + 2i64) / 5i64 + day - 1i64
+    era * 146097i64 + of_era * 365i64 + of_era / 4i64 - of_era / 100i64 + of_year - 719468i64
+}
+/// 0 is Monday.
+pub fn weekday(day: i64) -> u64 { (((day + 3i64) % 7i64 + 7i64) % 7i64).to_u64() }
+pub fn month_length(year: i64, month: i64) -> i64 { day_number(if month == 12i64 { year + 1i64 } else { year }, if month == 12i64 { 1i64 } else { month + 1i64 }, 1i64) - day_number(year, month, 1i64) }
+
+priv fn today(s: Screen) -> (i64, i64, i64) needs { Look, std.Unsafe } {
+    Look.local_time(s.m)
+    let (a, c) = (get(s.m), get(s.m + 4))
+    ((a & 0xFFFFu32).to_i64(), (a >> 16u32).to_i64(), (c >> 16u32).to_i64())
+}
+/// On which day a week begins, as Windows is set.
+priv fn first_weekday(s: Screen) -> u64 needs { Shell, std.Unsafe } {
+    let m = s.m
+    let _ = put_text(m + 1024, 100, "Control Panel\\International")
+    let _ = put_text(m + 2048, 40, "iFirstDayOfWeek")
+    put(m, 40u32)
+    if Shell.registry(-2147483647i64, m + 1024, m + 2048, 2u32, 0, m + 4096, m) != 0i32 { return 0 }
+    (std.text.parse_u64(get_text(m + 4096, 4)) ?? 0) % 7
+}
+
+priv const MONTH: u64 = 760
+priv const TIMER: u64 = 761
+priv const MORE_TIME: u64 = 762
+priv const STOP_TIMER: u64 = 763
+priv const TIMES: Vec<u64> = [5, 15, 25, 60]
+priv const DAY_TALL: f64 = 28.0
+
+priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// `m:ss`, or with hours in front.
+pub fn time_left(seconds: f64) -> str {
+    let s = std.f64.max(seconds, 0.0).to_u64()
+    if s >= 3600 { "${s / 3600}:${two(s / 60 % 60)}:${two(s % 60)}" } else { "${s / 60}:${two(s % 60)}" }
+}
+priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe } {
+    let (year, month, _) = today(b.s)
+    let at = year * 12i64 + month - 1i64 + b.month
+    let rows: Vec<Row> = [Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false }, Row { slot: at.to_u64(), kind: .Month, id: 0, text: "", note: "", on: false }, Row.title("Timer")]
+    if b.timer_ends > 0.0 {
+        rows.push(Row.text("Time left", time_left(std.f64.ceil(b.timer_ends - b.s.now()))))
+        rows.push(Row.button(MORE_TIME, "5 more minutes"))
+        rows.push(Row.button(STOP_TIMER, "Stop"))
+    } else { rows.push(Row { kind: .Chips, id: TIMER, text: "", note: "", on: false }) }
+    Sheet { which: .Calendar, rows, wide: 276.0, from }
+}
+priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
+    if !is_open(b) || !(b.sheet.which is .Calendar) { return }
+    let s = calendar_sheet(b, b.sheet.from)
+    b.sheet = move s
+    b.stale = true
+    arrange(mut b)
+}
+priv fn month_wheel(mut b: Bar, turned: f64) needs { Os, Com, Look, std.Unsafe } { b.month = std.num.clamp(b.month + if turned < 0.0 { 1i64 } else { -1i64 }, -600i64, 1200i64); calendar_again(mut b) }
+priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Look, std.Unsafe } {
+    let p = panel_now(b)
+    let (x, w) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0)
+    if id == MONTH {
+        // The two arrows. The name of the month leads back to today.
+        if b.px >= x + w - 28.0 { month_wheel(mut b, -1.0) } else if b.px >= x + w - 60.0 { month_wheel(mut b, 1.0) } else { b.month = 0i64; calendar_again(mut b) }
+        return
+    }
+    if id == TIMER { timer_start(mut b, TIMES[std.f64.clamp((b.px - x) / (w / 4.0), 0.0, 3.0).to_u64()].to_f64()) }
+    else if id == MORE_TIME && b.timer_ends > 0.0 { b.timer_ends = b.timer_ends + 300.0; b.timer_for = b.timer_for + 5.0; b.timer_shown = 0 }
+    else if id == STOP_TIMER { b.timer_ends = 0.0; day_show(mut b) }
+    calendar_again(mut b)
+}
+
+priv fn timer_start(mut b: Bar, minutes: f64) needs { Os, Com, std.Unsafe } {
+    b.timer_for = minutes
+    b.timer_ends = b.s.now() + minutes * 60.0
+    b.timer_shown = 0
+    day_show(mut b)
+}
+/// The date, and before it what is left of the timer.
+priv fn day_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    b.day = if b.timer_ends > 0.0 { "\u{23F1} ${time_left(std.f64.ceil(b.timer_ends - b.s.now()))}   ${b.plain_day}" } else { b.plain_day.clone() }
+    b.unwritten = true
+    b.stale = true
+    arrange(mut b)
+}
+priv fn timer_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
+    if b.timer_ends <= 0.0 { return }
+    if now >= b.timer_ends {
+        b.timer_ends = 0.0
+        b.notices.push(Notice { title: "Time is up", text: "${b.timer_for.to_u64()} minutes are over" })
+        let _ = Look.beep(0x40u32)
+    } else {
+        let left = std.f64.ceil(b.timer_ends - now).to_u64()
+        if left == b.timer_shown { return }
+        b.timer_shown = left
+    }
+    day_show(mut b)
+    calendar_again(mut b)
+}
+
+priv fn draw_month(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64, at: i64) needs { Com, Look, std.Unsafe } {
+    let (year, month, cell) = (at / 12i64, at % 12i64 + 1i64, w / 7.0)
+    let (ty, tm, td) = today(b.s)
+    for c in 0..7u64 { b.s.write(x + cell * c.to_f64(), y, cell, DAY_TALL - 4.0, 11.5, 600i32, 1i32, fade(DIM, k), WEEKDAYS[(c + b.week_from) % 7]) }
+    let skip = (weekday(day_number(year, month, 1i64)) + 7 - b.week_from) % 7
+    for d in 0..month_length(year, month).to_u64() {
+        let n = d + skip
+        let (dx, dy) = (x + cell * (n % 7).to_f64(), y + DAY_TALL * (n / 7 + 1).to_f64() - 3.0)
+        let now = year == ty && month == tm && d.to_i64() + 1i64 == td
+        if now { b.s.block(dx + cell / 2.0 - 14.0, dy, 28.0, DAY_TALL - 2.0, inner_round(b.goo.round, INSET), fade(red, k)) }
+        b.s.write(dx, dy, cell, DAY_TALL - 2.0, 13.0, if now { 600i32 } else { 400i32 }, 1i32, fade(if now { 0xff1a0305u32 } else { BONE }, k), "${d + 1}")
+    }
+}

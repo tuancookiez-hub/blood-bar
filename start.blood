@@ -1,0 +1,263 @@
+/// Start: every program on this PC, found by typing, and the power buttons.
+namespace bloodbar
+
+priv const ID_SHELL_ITEM: (u64, u64) = (0x42eee71843826d1eu64, 0xfe7bc361e2a155bcu64)
+priv const ID_EACH_ITEM: (u64, u64) = (0x4924285094f60519u64, 0x398086845ed15aaau64)
+priv const ID_ITEMS: (u64, u64) = (0x4a28e36370629033u64, 0xd7e60680b70d67a5u64)
+
+pub struct Program { name: str, id: str }
+pub struct Start {
+    programs: Vec<Program>
+    // While the list is read anew: what Windows gives them out with, and those so far.
+    source: u64, coming: Vec<Program>, next: f64
+    // `answers` are what is not a program.
+    answers: Vec<Answer>
+    query: str, found: Vec<u64>, chosen: u64, first: u64
+    // The pictures that are loaded: whose, and when they were last wanted.
+    pictures: Vec<(str, f64)>
+    // Whether it is open, had the keyboard, who had that before, and whether a program was started.
+    on: bool, typed: bool, before: u64, ran: bool
+    // The power button that waits for a second press, and until when.
+    sure: u64, sure_until: f64
+}
+priv const PICTURES: u64 = 64
+pub fn Start.new() -> Start {
+    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, sure: 0, sure_until: 0.0 }
+}
+
+// ---- finding ----
+priv fn signs(t: str) -> Vec<u32> { let (out, i): (Vec<u32>, u64) = ([], 0); while i < t.len() { let d = std.text.decode_char(t, i); i = i + d.len; let c: u32 = d.c; out.push(c) }; out }
+priv fn is_upper(c: u32) -> bool { c >= 65u32 && c <= 90u32 }
+priv fn is_word(c: u32) -> bool { is_upper(c) || (c >= 97u32 && c <= 122u32) || (c >= 48u32 && c <= 57u32) || c > 127u32 }
+priv fn small(c: u32) -> u32 { if is_upper(c) { c + 32u32 } else { c } }
+/// How well one word fits a name: whole, at the start, at the start of a word, inside, as initials ("vsc" is Visual Studio Code).
+priv fn fits(q: Vec<u32>, name: Vec<u32>) -> i64 {
+    let (n, best) = (q.len(), 0i64)
+    let starts = [i == 0 || !is_word(name[i - 1]) || (is_upper(name[i]) && !is_upper(name[i - 1])) for i in 0..name.len()]
+    if n <= name.len() {
+        for i in 0..name.len() - n + 1 {
+            let same = true
+            for k in 0..n { if small(name[i + k]) != small(q[k]) { same = false; break } }
+            if !same { continue }
+            let s = if i == 0 && n == name.len() { 1000i64 } else if i == 0 { 800i64 } else if starts[i] { 600i64 } else { 300i64 }
+            if s > best { best = s }
+        }
+    }
+    if best > 0i64 || n < 2 { return best }
+    let k: u64 = 0
+    for i in 0..name.len() { if starts[i] && is_word(name[i]) { if k < n && small(name[i]) == small(q[k]) { k = k + 1 } else { break } } }
+    if k == n { 500i64 } else { 0i64 }
+}
+/// 0 when `query` does not fit. Every word of it has to.
+pub fn score(query: str, name: str) -> i64 {
+    let (n, all) = (signs(name), 0i64)
+    for word in query.split(" ") {
+        if word == "" { continue }
+        let s = fits(signs(word), n)
+        if s == 0i64 { return 0i64 }
+        all = all + s
+    }
+    // Of two that fit alike the shorter comes first.
+    if all == 0i64 { 0i64 } else { all * 100i64 - n.len().to_i64() }
+}
+/// The places of the programs that fit, best first. All of them when nothing was typed.
+pub fn find(programs: Vec<Program>, query: str) -> Vec<u64> {
+    if query.trim() == "" { return [i for i in 0..programs.len()] }
+    let hits: Vec<(i64, u64)> = []
+    for i in 0..programs.len() { let s = score(query, programs[i].name); if s > 0i64 { hits.push((s, i)) } }
+    hits.sort_by { (a: (i64, u64), b: (i64, u64)) -> Ordering => if a.0 > b.0 { .Less } else if a.0 < b.0 { .Greater } else if a.1 < b.1 { .Less } else { .Greater } }
+    [h.1 for h in hits]
+}
+/// `t` without its last sign.
+pub fn shorter(t: str) -> str { let all = signs(t); let out = ""; if all.len() > 0 { for i in 0..all.len() - 1 { out.push_scalar(all[i]) } }; out }
+
+// ---- reading the list ----
+priv fn item_name(item: u64, kind: u64, m: u64) -> str needs { Os, Com, std.Unsafe } {
+    put_long(m + 512, 0)
+    if Com.c2(at(item, 5), item, kind, m + 512) < 0i32 { return "" }
+    let p = get_long(m + 512)
+    let t = get_text(p, 400)
+    Os.memory_free(p)
+    t
+}
+/// Reads a few programs at a time, so that the bar never stands still for it.
+priv fn start_load(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    let m = b.s.m
+    if b.start.source == 0 {
+        if now < b.start.next { return }
+        b.start.next = now + 600.0
+        let _ = put_text(m + 1024, 100, "shell:AppsFolder")
+        put_long(m + 512, 0)
+        if Os.item(m + 1024, 0, put_id(m, ID_SHELL_ITEM), m + 512) < 0i32 { return }
+        let folder = get_long(m + 512)
+        put_long(m + 512, 0)
+        if Com.c4(at(folder, 3), folder, 0, put_id(m, ID_EACH_ITEM), put_id(m + 16, ID_ITEMS), m + 512) >= 0i32 { b.start.source = get_long(m + 512) }
+        let_go(folder)
+        b.start.coming.clear()
+        return
+    }
+    let until = now + 0.004
+    while b.s.now() < until {
+        put_long(m + 512, 0)
+        if Com.c3(at(b.start.source, 3), b.start.source, 1, m + 512, 0) != 0i32 || get_long(m + 512) == 0 {
+            let_go(b.start.source)
+            b.start.source = 0
+            let all = b.start.coming.clone()
+            all.sort_by { (a: Program, c: Program) -> Ordering => { let (x, y) = (a.name.lower(), c.name.lower()); if x < y { .Less } else if x > y { .Greater } else { .Equal } } }
+            b.start.programs = all
+            b.start.coming.clear()
+            if start_open(b) { start_find(mut b) }
+            return
+        }
+        let item = get_long(m + 512)
+        let (name, id) = (item_name(item, 0, m), item_name(item, 0x80018001, m))
+        let_go(item)
+        // Links to web pages and removers are not programs one starts.
+        if name != "" && id != "" && !id.starts_with("http") && !name.lower().contains("uninstall") { b.start.coming.push(Program { name, id }) }
+    }
+}
+
+// ---- the panel ----
+priv const START_WIDE: f64 = 36.0
+priv const START_ROWS: u64 = 9
+/// Beside the place of a program.
+priv const PROGRAM: u64 = 5000
+priv const POWER: u64 = 18
+priv const POWERS: Vec<(u32, str)> = [(0xE72Eu32, "Lock"), (0xE708u32, "Sleep"), (0xF3B1u32, "sign out"), (0xE777u32, "restart"), (0xE7E8u32, "shut down")]
+priv const POWER_WIDE: f64 = 36.0
+
+priv fn start_x(b: Bar) -> f64 { b.parts[3].0 + 5.0 + START_WIDE / 2.0 }
+priv fn on_start(b: Bar) -> bool { std.f64.abs(b.px - start_x(b)) <= START_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
+priv fn start_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Start }
+priv fn program_file(p: Program) -> str { "shell:AppsFolder\\${p.id}" }
+priv fn picture_slot(b: Bar, id: str) -> u64 { for i in 0..PICTURES { if b.start.pictures[i].0 == id { return ICONS_START + i } }; 0 }
+
+priv fn start_sheet(b: Bar) -> Sheet {
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.start.query.clone(), note: "Type to search", on: false }]
+    for k in 0..START_ROWS {
+        let i = b.start.first + k
+        if i >= b.start.found.len() { rows.push(Row { kind: .Picture, id: 0, text: if k == 0 { if b.start.programs.len() == 0 { "Reading the list\u{2026}" } else { "Nothing found" } } else { "" }, note: "", on: false }); continue }
+        if b.start.found[i] >= ANSWER {
+            let a = b.start.answers[b.start.found[i] - ANSWER].clone()
+            rows.push(Row { on: i == b.start.chosen, sign: a.sign, ..Row.picture(PROGRAM + b.start.found[i], a.text, 0) })
+            continue
+        }
+        let p = b.start.programs[b.start.found[i]].clone()
+        rows.push(Row { on: i == b.start.chosen, ..Row.picture(PROGRAM + b.start.found[i], p.name, picture_slot(b, p.id)) })
+    }
+    let ask = if b.start.sure > 0 { "Press again to ${POWERS[b.start.sure - 1].1}" } else { "" }
+    rows.push(Row { kind: .Power, id: POWER, text: ask, note: "", on: false, slot: b.start.sure })
+    Sheet { which: .Start, rows, wide: 380.0, from: start_x(b) }
+}
+priv fn start_show(mut b: Bar) { let s = start_sheet(b); b.sheet = move s; b.stale = true }
+priv fn start_find(mut b: Bar) {
+    let (first, last) = answers_for(b.start.query)
+    let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
+    for i in find(b.start.programs, b.start.query) { all.push(i) }
+    for a in last { all.push(ANSWER + first.len()); first.push(a.clone()) }
+    b.start.answers = first
+    b.start.found = all
+    b.start.chosen = 0
+    b.start.first = 0
+    b.hover = .None
+    start_show(mut b)
+}
+priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside } {
+    b.start.query = ""
+    b.start.sure = 0
+    b.start.found = find(b.start.programs, "")
+    b.start.chosen = 0
+    b.start.first = 0
+    b.start.on = true
+    b.start.typed = false
+    b.start.ran = false
+    let front = Shell.front()
+    if front != b.s.input { b.start.before = front }
+    let s = start_sheet(b)
+    show_sheet(mut b, move s)
+    // Only now the bar takes the keyboard, and gives it back afterwards.
+    give_keyboard(b.s, b.s.input)
+}
+priv fn start_run(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe, Look } {
+    if i >= ANSWER { if i - ANSWER < b.start.answers.len() { let a = b.start.answers[i - ANSWER].clone(); use_answer(mut b, a) }; return }
+    if i >= b.start.programs.len() { return }
+    b.start.ran = open_file(b.s, program_file(b.start.programs[i]))
+    shut(mut b)
+}
+priv fn start_move(mut b: Bar, by: i64) {
+    let n = b.start.found.len().to_i64()
+    if n == 0i64 { return }
+    let to = b.start.chosen.to_i64() + by
+    b.start.chosen = (if to < 0i64 { 0i64 } else if to >= n { n - 1i64 } else { to }).to_u64()
+    if b.start.chosen < b.start.first { b.start.first = b.start.chosen }
+    if b.start.chosen >= b.start.first + START_ROWS { b.start.first = b.start.chosen + 1 - START_ROWS }
+    start_show(mut b)
+}
+priv fn start_wheel(mut b: Bar, turned: f64) {
+    let n = b.start.found.len()
+    let most = if n > START_ROWS { n - START_ROWS } else { 0 }
+    let step: u64 = if std.f64.abs(turned) >= 120.0 { 3 } else { 1 }
+    b.start.first = if turned < 0.0 { std.num.min(b.start.first + step, most) } else if b.start.first > step { b.start.first - step } else { 0 }
+    start_show(mut b)
+}
+/// A sign was typed.
+priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look } {
+    if !start_open(b) { return }
+    if c == 27u32 { shut(mut b); return }
+    if c == 13u32 { if b.start.chosen < b.start.found.len() { let i = b.start.found[b.start.chosen]; start_run(mut b, i) }; return }
+    if c == 8u32 { b.start.query = shorter(b.start.query) }
+    // Control and backspace together.
+    else if c == 127u32 { b.start.query = "" }
+    else if c >= 32u32 && (c < 0xD800u32 || c > 0xDFFFu32) && b.start.query.len() < 100 { b.start.query.push_scalar(c) }
+    else { return }
+    start_find(mut b)
+}
+priv fn start_key(mut b: Bar, key: i32) { if start_open(b) { if key == 38i32 { start_move(mut b, -1i64) } else if key == 40i32 { start_move(mut b, 1i64) } } }
+
+/// Loads the missing pictures one by one, and gives the keyboard back when the panel has gone.
+priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    if !b.start.on { return }
+    let mine = Shell.front() == b.s.input
+    if !start_open(b) {
+        b.start.on = false
+        if mine && !b.start.ran && b.start.before != 0 { give_keyboard(b.s, b.start.before) }
+        return
+    }
+    if mine { b.start.typed = true } else if b.start.typed { shut(mut b); return }
+    if b.start.sure > 0 && now > b.start.sure_until { b.start.sure = 0; start_show(mut b) }
+    for k in 0..START_ROWS {
+        let i = b.start.first + k
+        if i >= b.start.found.len() { break }
+        if b.start.found[i] >= ANSWER { continue }
+        let p = b.start.programs[b.start.found[i]].clone()
+        let slot = picture_slot(b, p.id)
+        if slot != 0 { b.start.pictures[slot - ICONS_START].1 = now; continue }
+        // In the place that was not wanted for the longest time.
+        let old: u64 = 0
+        for j in 0..PICTURES { if b.start.pictures[j].1 < b.start.pictures[old].1 { old = j } }
+        b.start.pictures[old] = (p.id.clone(), now)
+        if !b.s.icon_load(ICONS_START + old, program_file(p)) { b.s.icon_clear(ICONS_START + old) }
+        start_show(mut b)
+        return
+    }
+}
+
+priv fn power_at(b: Bar) -> Option<u64> {
+    let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
+    let from = p.x + p.half - 18.0 - POWER_WIDE * 5.0
+    if b.px < from || b.px >= from + POWER_WIDE * 5.0 { return .None }
+    .Some(((b.px - from) / POWER_WIDE).to_u64())
+}
+/// Locking and sleeping happen at once. What closes programs has to be pressed twice.
+priv fn start_power(mut b: Bar, k: u64, now: f64) needs { Os, Com, Shell, Power, std.Unsafe } {
+    if k >= 2 && b.start.sure != k + 1 { b.start.sure = k + 1; b.start.sure_until = now + 5.0; start_show(mut b); return }
+    b.start.sure = 0
+    shut(mut b)
+    if k == 0 { let _ = Power.lock() }
+    else if k == 1 { let _ = Power.sleep(0u8, 0u8, 0u8) }
+    else { let _ = open_as(b.s, "", "shutdown.exe", if k == 2 { "/l" } else if k == 3 { "/r /t 0" } else { "/s /t 0" }) }
+}
+pub shareable extern service Power {
+    priv fn lock() -> i32 = "LockWorkStation";
+    priv fn sleep(deep: u8, force: u8, no_wake: u8) -> u8 = "SetSuspendState";
+}

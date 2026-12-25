@@ -1,0 +1,300 @@
+/// What the bar has to know about the rest of Windows: open windows, pins, the time, and how busy the computer is.
+namespace bloodbar
+
+pub shareable extern service Shell {
+    priv fn top(h: u64) -> u64 = "GetTopWindow";
+    priv fn relative(h: u64, how: u32) -> u64 = "GetWindow";
+    priv fn visible(h: u64) -> i32 = "IsWindowVisible";
+    priv fn small(h: u64) -> i32 = "IsIconic";
+    priv fn long(h: u64, n: i32) -> i64 = "GetWindowLongPtrW";
+    priv fn attribute(h: u64, n: u32, out: u64, size: u32) -> i32 = "DwmGetWindowAttribute";
+    priv fn title(h: u64, to: u64, room: i32) -> i32 = "InternalGetWindowText";
+    priv fn class_of(h: u64, to: u64, room: i32) -> i32 = "GetClassNameW";
+    priv fn owner(h: u64, pid: u64) -> u32 = "GetWindowThreadProcessId";
+    priv fn key(k: i32) -> i16 = "GetAsyncKeyState";
+    priv fn front() -> u64 = "GetForegroundWindow";
+    priv fn to_front(h: u64) -> i32 = "SetForegroundWindow";
+    priv fn show_later(h: u64, how: i32) -> i32 = "ShowWindowAsync";
+    priv fn rect(h: u64, out: u64) -> i32 = "GetWindowRect";
+    priv fn process(rights: u32, inherit: i32, pid: u32) -> u64 = "OpenProcess";
+    priv fn path(p: u64, how: u32, to: u64, n: u64) -> i32 = "QueryFullProcessImageNameW";
+    priv fn app_id(p: u64, n: u64, to: u64) -> i32 = "GetApplicationUserModelId";
+    priv fn properties(h: u64, id: u64, out: u64) -> i32 = "SHGetPropertyStoreForWindow";
+    priv fn clear(v: u64) -> i32 = "PropVariantClear";
+    priv fn registry(root: i64, key: u64, name: u64, how: u32, kind: u64, to: u64, n: u64) -> i32 = "RegGetValueW";
+    priv fn run(h: u64, verb: u64, file: u64, args: u64, dir: u64, how: i32) -> i64 = "ShellExecuteW";
+    priv fn find(what: u64, out: u64) -> i64 = "FindFirstFileW";
+    priv fn find_more(f: i64, out: u64) -> i32 = "FindNextFileW";
+    priv fn find_end(f: i64) -> i32 = "FindClose";
+    priv fn times(idle: u64, kernel: u64, user: u64) -> i32 = "GetSystemTimes";
+    priv fn memory(out: u64) -> i32 = "GlobalMemoryStatusEx";
+    priv fn disk(path: u64, free: u64, all: u64, total: u64) -> i32 = "GetDiskFreeSpaceExW";
+    priv fn power(out: u64) -> i32 = "GetSystemPowerStatus";
+    priv fn own_times(p: i64, a: u64, b: u64, c: u64, d: u64) -> i32 = "GetProcessTimes";
+    priv fn time_text(locale: u64, how: u32, time: u64, format: u64, to: u64, room: i32) -> i32 = "GetTimeFormatEx";
+    priv fn date_text(locale: u64, how: u32, time: u64, format: u64, to: u64, room: i32, calendar: u64) -> i32 = "GetDateFormatEx";
+}
+priv const ID_PROPERTIES: (u64, u64) = (0x44468cf2886d8eebu64, 0x99cfbd1dbacd028du64)
+priv const ID_LINK: (u64, u64) = (0x00000000000214f9u64, 0x46000000000000c0u64)
+priv const ID_LINK_CLASS: (u64, u64) = (0x0000000000021401u64, 0x46000000000000c0u64)
+priv const ID_FILE: (u64, u64) = (0x000000000000010bu64, 0x46000000000000c0u64)
+priv const ID_ITEM: (u64, u64) = (0x42eee71843826d1eu64, 0xfe7bc361e2a155bcu64)
+/// Where an app writes down its name.
+priv const APP_NAME: (u64, u64) = (0x4b399f799f4c2855u64, 0xf3d5e12dd4e1d0a8u64)
+priv const LIST: u64 = 16384
+
+/// What a window belongs to. Asking is slow and the answer does not change, so it is kept.
+priv struct Known { window: u64, pid: u32, path: str, id: str }
+pub struct Desk { known: Vec<Known> }
+pub fn Desk.new() -> Desk { Desk { known: [] } }
+
+/// The app's name from a store of properties, which is let go.
+priv fn name_in(store: u64, m: u64) -> str needs { Com, Shell, std.Unsafe } {
+    let _ = put_id(m, APP_NAME)
+    put(m + 16, 5u32)
+    wipe(m + 32, 24)
+    let name = ""
+    if Com.c2(at(store, 5), store, m, m + 32) >= 0i32 && (get(m + 32) & 0xFFFFu32) == 31u32 { name = get_text(get_long(m + 40), 256) }
+    let _ = Shell.clear(m + 32)
+    let_go(store)
+    name
+}
+
+/// Open windows, front to back, a line for each: number, 1 in front | 2 minimised, program, app name, title.
+pub fn Desk.windows(mut d: Desk, s: Screen) -> str needs { Os, Com, Shell, std.Unsafe } {
+    let m = s.m
+    let out = ""
+    let front = Shell.front()
+    let h = Shell.top(0)
+    let seen: Vec<Known> = []
+    let steps: u64 = 0
+    while h != 0 && steps < 4000 {
+        let w = h
+        h = Shell.relative(h, 2u32)
+        steps = steps + 1
+        if Shell.visible(w) == 0i32 || w == s.shown || w == s.input { continue }
+        let ex = Shell.long(w, -20i32)
+        let app = ex & 0x40000i64 != 0i64
+        if ex & 0x80i64 != 0i64 || (!app && (Shell.relative(w, 4u32) != 0 || ex & 0x08000000i64 != 0i64)) { continue }
+        put(m, 0u32)
+        let _ = Shell.attribute(w, 14u32, m, 4u32)
+        if get(m) != 0u32 || Shell.title(w, m + 1024, 512i32) == 0i32 { continue }
+        let title = get_text(m + 1024, 512)
+        let _ = Shell.owner(w, m)
+        let pid = get(m)
+        let k = seen.len()
+        for o in d.known { if o.window == w && o.pid == pid { seen.push(o.clone()) } }
+        if k == seen.len() { seen.push(ask(w, pid, m)) }
+        let state: u64 = (if front == w { 1u64 } else { 0u64 }) + (if Shell.small(w) != 0i32 { 2u64 } else { 0u64 })
+        out.push("$w\t$state\t${seen[k].path}\t${seen[k].id}\t$title\n")
+        // The frame of a Store app gets its name a moment later.
+        if seen[k].path == "" || (seen[k].id == "" && seen[k].path.contains("ApplicationFrameHost")) { seen[k].window = 0 }
+    }
+    d.known = seen
+    out
+}
+priv fn ask(w: u64, pid: u32, m: u64) -> Known needs { Os, Com, Shell, std.Unsafe } {
+    let k = Known { window: w, pid, path: "", id: "" }
+    let p = Shell.process(0x1000u32, 0i32, pid)
+    if p != 0 {
+        put(m, 1000u32)
+        if Shell.path(p, 0u32, m + 4096, m) != 0i32 { k.path = get_text(m + 4096, 1000) }
+        put(m, 256u32)
+        if Shell.app_id(p, m, m + 4096) == 0i32 { k.id = get_text(m + 4096, 256) }
+        let _ = Os.close_handle(p)
+    }
+    if Shell.properties(w, put_id(m, ID_PROPERTIES), m + 512) >= 0i32 { let own = name_in(get_long(m + 512), m); if own != "" { k.id = own } }
+    k
+}
+
+/// `text` as it is stored in the registry.
+priv fn stored(text: str, m: u64) -> Vec<u8> needs { std.Unsafe } { let n = put_text(m + 4096, 1000, text); [get_byte(m + 4096 + i) for i in 0..n * 2] }
+/// Where `what` is in the taskbar's own list.
+priv fn spot(list: Vec<u8>, what: Vec<u8>) -> Option<u64> {
+    if what.len() == 0 || what.len() > list.len() { return .None }
+    for i in 0..list.len() - what.len() + 1 {
+        if list[i] != what[0] { continue }
+        let same = true
+        for k in 0..what.len() { if list[i + k] != what[k] { same = false; break } }
+        if same { return .Some(i) }
+    }
+    .None
+}
+
+/// What is in a folder: names, and whether each is a folder too. Blood's own way would bring the network library along.
+priv fn inside(dir: str, m: u64) -> Vec<(str, bool)> needs { Shell, std.Unsafe } {
+    let all: Vec<(str, bool)> = []
+    let _ = put_text(m + 1024, 1000, "$dir\\*")
+    let f = Shell.find(m + 1024, m + 8192)
+    if f == -1i64 { return all }
+    let more = 1i32
+    while more != 0i32 {
+        let name = get_text(m + 8192 + 44, 260)
+        if name != "." && name != ".." { all.push((name, get(m + 8192) & 16u32 != 0u32)) }
+        more = Shell.find_more(f, m + 8192)
+    }
+    let _ = Shell.find_end(f)
+    all
+}
+
+/// What is pinned to the Windows taskbar, in any order, a line for each: file, program, app name, name, place.
+pub fn pins_now(s: Screen) -> str needs { Os, Com, Shell, std.sys.Env, std.Unsafe } {
+    let m = s.m
+    let home = std.sys.Env.var("APPDATA") ?? ""
+    let _ = put_text(m + 1024, 200, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Taskband")
+    let _ = put_text(m + 2048, 200, "Favorites")
+    put(m, (BIG - LIST).to_u32())
+    if Shell.registry(-2147483647i64, m + 1024, m + 2048, 8u32, 0, m + LIST, m) != 0i32 { return "" }
+    let list = Vec.filled<u8>(get(m).to_u64(), 0u8)
+    let n = list.len()
+    let _ = Os.copy_out(mut list.slice_mut(0, n), m + LIST, n)
+    let out = ""
+    let base = "$home\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned"
+    let folders: Vec<str> = ["$base\\TaskBar"]
+    for (name, folder) in inside("$base\\ImplicitAppShortcuts", m) { if folder { folders.push("$base\\ImplicitAppShortcuts\\$name") } }
+    for dir in folders {
+        for (file, _) in inside(dir, m) {
+            if !file.lower().ends_with(".lnk") { continue }
+            let .Some(place) = spot(list, stored(file, m)) else { continue }
+            let (path, id) = read_link("$dir\\$file", m)
+            let name = file.replace(".lnk", "")
+            out.push("$dir\\$file\t$path\t$id\t$name\t$place\n")
+        }
+    }
+    // Apps from the Store have no file there, only their name, such as Maker.App_abc!App.
+    let done: Vec<str> = []
+    for i in 0..n {
+        if list[i] != '!' { continue }
+        let (from, end) = (i, i)
+        while from >= 2 && letter(list, from - 2) { from = from - 2 }
+        while letter(list, end) { end = end + 2 }
+        let id = ""
+        let k = from
+        while k < end { id.push_scalar(list[k].to_u32()); k = k + 2 }
+        if id.len() < 5 || id.len() > 200 || done.contains(id) { continue }
+        done.push(id.clone())
+        let file = "shell:AppsFolder\\$id"
+        let _ = put_text(m + 1024, 400, file)
+        if Os.item(m + 1024, 0, put_id(m, ID_ITEM), m + 512) < 0i32 { continue }
+        let item = get_long(m + 512)
+        put_long(m + 512, 0)
+        if Com.c2(at(item, 5), item, 0, m + 512) >= 0i32 {
+            let p = get_long(m + 512)
+            out.push("$file\t\t$id\t${get_text(p, 200)}\t$from\n")
+            Os.memory_free(p)
+        }
+        let_go(item)
+    }
+    out
+}
+priv fn letter(list: Vec<u8>, i: u64) -> bool { i + 1 < list.len() && list[i + 1] == 0u8 && (std.text.is_ascii_alnum(list[i]) || list[i] == '.' || list[i] == '_' || list[i] == '-' || list[i] == '!') }
+
+/// The program a shortcut starts, and the app's name.
+priv fn read_link(file: str, m: u64) -> (str, str) needs { Os, Com, Shell, std.Unsafe } {
+    let (path, id) = ("", "")
+    if Os.com_make(put_id(m, ID_LINK_CLASS), 0, 1u32, put_id(m + 16, ID_LINK), m + 512) < 0i32 { return (path, id) }
+    let link = get_long(m + 512)
+    if Com.c2(at(link, 0), link, put_id(m, ID_FILE), m + 512) >= 0i32 {
+        let f = get_long(m + 512)
+        let _ = put_text(m + 1024, 1000, file)
+        if Com.c2(at(f, 5), f, m + 1024, 0) >= 0i32 {
+            put(m + 4096, 0u32)
+            let _ = Com.c4(at(link, 3), link, m + 4096, 260, 0, 0)
+            path = get_text(m + 4096, 260)
+            if Com.c2(at(link, 0), link, put_id(m, ID_PROPERTIES), m + 512) >= 0i32 { id = name_in(get_long(m + 512), m) }
+        }
+        let_go(f)
+    }
+    let_go(link)
+    (path, id)
+}
+
+pub fn bring_up(w: i64) needs { Shell } { let h = w.to_u64(); if Shell.small(h) != 0i32 { let _ = Shell.show_later(h, 9i32) }; let _ = Shell.to_front(h) }
+pub fn put_away(w: i64) needs { Shell } { let _ = Shell.show_later(w.to_u64(), 6i32) }
+/// The lines of one of the bar's own files. None when it is not there.
+pub fn lines_read(s: Screen, home: str, file: str) -> Vec<str> needs { Os, std.Unsafe } {
+    let _ = put_text(s.m + 1024, 1000, "$home\\$file")
+    let f = Os.file(s.m + 1024, 0x80000000u32, 7u32, 0, 3u32, 128u32, 0)
+    if f == -1i64 { return [] }
+    put(s.m, 0u32)
+    let read = Os.file_read(f, s.m + LIST, 65536u32, s.m, 0)
+    let _ = Os.close_handle(f.to_u64())
+    let n = get(s.m).to_u64()
+    if read == 0i32 || n == 0 { return [] }
+    let b = std.bytes.Bytes.zeroed(n)
+    let _ = Os.copy_out(mut b.slice_mut(0, n), s.m + LIST, n)
+    let text = std.text.from_utf8_lossy(b.view_range(0, n))
+    let out: Vec<str> = []
+    for l in text.lines() { if l != "" { out.push(l.clone()) } }
+    out
+}
+pub fn lines_write(s: Screen, home: str, file: str, lines: Vec<str>) -> bool needs { Os, std.Unsafe } {
+    let _ = put_text(s.m + 1024, 1000, home)
+    let _ = Os.folder(s.m + 1024, 0)
+    let _ = put_text(s.m + 1024, 1000, "$home\\$file")
+    let f = Os.file(s.m + 1024, 0x40000000u32, 1u32, 0, 2u32, 128u32, 0)
+    if f == -1i64 { return false }
+    let text = ""
+    for k in lines { text.push("$k\n") }
+    let b = std.bytes.of_str(text)
+    let good = Os.file_write(f, b.view_of(), b.len().to_u32(), s.m, 0) != 0i32
+    let _ = Os.close_handle(f.to_u64())
+    good
+}
+pub fn close_window(w: i64) needs { Os } { let _ = Os.post(w.to_u64(), 0x10u32, 0, 0i64) }
+/// `verb` is "runas" to ask for administrator rights, or nothing.
+pub fn open_as(s: Screen, verb: str, what: str, args: str) -> bool needs { Shell, std.Unsafe } {
+    let (v, w, a) = (s.m + 1024, s.m + 2048, s.m + 4096)
+    let _ = put_text(v, 100, verb)
+    let _ = put_text(w, 1000, what)
+    let _ = put_text(a, 1000, args)
+    Shell.run(0, if verb == "" { 0 } else { v }, w, if args == "" { 0 } else { a }, 0, 1i32) > 32i64
+}
+pub fn open_file(s: Screen, what: str) -> bool needs { Shell, std.Unsafe } { let _ = put_text(s.m + 1024, 1000, what); Shell.run(0, 0, s.m + 1024, 0, 0, 1i32) > 32i64 }
+
+/// Is a game or a film filling the main screen?
+pub fn covered(s: Screen) -> bool needs { Os, Shell, std.Unsafe } {
+    let (h, m) = (Shell.front(), s.m)
+    if h == 0 || Shell.rect(h, m + 64) == 0i32 { return false }
+    let _ = Shell.class_of(h, m + 1024, 64i32)
+    let class = get_text(m + 1024, 64)
+    if class == "Progman" || class == "WorkerW" { return false }
+    put(m, 40u32)
+    let _ = Os.monitor_info(s.monitor(), m)
+    // A maximised window hangs over the edges a little, and for a moment over the bar too while the Windows taskbar goes.
+    if get_i(m + 64) < get_i(m + 4) && get_i(m + 68) < get_i(m + 8) { return false }
+    get_i(m + 64) <= get_i(m + 4) && get_i(m + 68) <= get_i(m + 8) && get_i(m + 72) >= get_i(m + 12) && get_i(m + 76) >= get_i(m + 16)
+}
+
+@derive(Copy)
+pub struct Numbers { idle: f64, busy: f64, memory: f64, memory_free: f64, disk_free: f64, disk: f64, battery: Option<u64>, own: f64 }
+/// Processor times count from the start of Windows, in units of 100 ns. `own` is this program's, in ms.
+pub fn numbers_now(s: Screen) -> Numbers needs { Shell, std.Unsafe } {
+    let m = s.m
+    let _ = Shell.times(m, m + 8, m + 16)
+    let (idle, all) = (get_long(m).to_f64(), get_long(m + 8).to_f64() + get_long(m + 16).to_f64())
+    let _ = Shell.own_times(-1i64, m, m + 8, m + 16, m + 24)
+    let own = (get_long(m + 16).to_f64() + get_long(m + 24).to_f64()) / 10000.0
+    wipe(m, 64)
+    put(m, 64u32)
+    let _ = Shell.memory(m)
+    let (memory, memory_free) = (get_long(m + 8).to_f64(), get_long(m + 16).to_f64())
+    let _ = put_text(m + 1024, 10, "C:\\")
+    wipe(m, 24)
+    let _ = Shell.disk(m + 1024, m, m + 8, 0)
+    let (disk_free, disk) = (get_long(m).to_f64(), get_long(m + 8).to_f64())
+    wipe(m, 16)
+    let _ = Shell.power(m)
+    let (flag, percent) = (get_byte(m + 1), get_byte(m + 2).to_u64())
+    Numbers { idle, busy: all - idle, memory, memory_free, disk_free, disk, battery: if flag & 128u8 == 0u8 && percent <= 100 { .Some(percent) } else { .None }, own }
+}
+/// The day and the time, the way Windows is set to write them.
+pub fn clock_now(s: Screen) -> (str, str) needs { Shell, std.Unsafe } {
+    let m = s.m
+    put(m + 1024, 0u32)
+    put(m + 2048, 0u32)
+    let _ = put_text(m + 4096, 20, "ddd d")
+    let _ = Shell.time_text(0, 2u32, 0, 0, m + 1024, 80i32)
+    let _ = Shell.date_text(0, 0u32, 0, m + 4096, m + 2048, 80i32, 0)
+    (get_text(m + 2048, 80), get_text(m + 1024, 80))
+}
