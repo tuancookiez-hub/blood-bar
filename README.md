@@ -15,12 +15,14 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - Appointments from `.ics` files in `%LOCALAPPDATA%\BloodBar\calendars`, the next one beside the date. Simple repeats are understood; times that
   name a time zone are taken as local.
 - A right click in Start pins a program to the bar, runs it as administrator or shows its file.
-- Four colours of blood.
+- Four colours of blood, dark and light, and music in the colour of its album.
+- Limits of Claude, of Codex if you want, and of your own `limits.json`.
+- Screen time per program, a wallpaper picker, and Steam games in Start.
 - Quick settings: volume, brightness, Bluetooth, dark mode, do not disturb and power plan.
 - Clipboard history for texts, in memory only. What password managers mark as private is skipped.
 - Volume for every app, the icons of the notification area, a bar on every screen, hiding by itself, and Alt+Tab with live windows.
 
-Reading notifications, clipboard history, the Windows key, Win+V, the volume keys, Alt+Tab and hiding are off until you switch them on.
+Reading notifications, login codes, Codex, screen time, clipboard history, the Windows key, Win+V, the volume keys, Alt+Tab and hiding are off until you switch them on.
 File names are read from your user folder while Start is open and kept in memory; that can be switched off.
 
 ## Your taskbar comes back
@@ -52,6 +54,9 @@ Blood 0.0.22, LLVM and the Visual Studio 2022 build tools. `b.ps1` holds the fol
 powershell -ExecutionPolicy Bypass -File b.ps1 check
 powershell -ExecutionPolicy Bypass -File b.ps1 build --release -o bloodbar.exe
 ```
+
+`bloodbar --install` copies it to your own programs, with an entry in Start and in Installed apps, and `--uninstall` undoes that. No
+administrator is needed.
 
 `bloodbar --try` starts it beside the normal taskbar. `bloodbar --quit` ends it.
 

@@ -4,12 +4,16 @@ namespace bloodbar
 /// The islands from left to right, by the names they have in the file and in the settings.
 pub const PARTS: Vec<(str, str)> = [("disk", "Disk"), ("memory", "Memory"), ("processor", "Processor"), ("apps", "Apps"), ("music", "Music"), ("claude", "Claude limit"), ("clock", "Date and time")]
 
+pub const SHADES: Vec<(str, f64)> = [("dark", 0.0), ("light", 1.0), ("like windows", 2.0)]
+/// How solid the glass is.
+pub const TINTS: Vec<(str, f64)> = [("clear", 0.35), ("normal", 0.82), ("solid", 1.0)]
+pub const LIMITS: Vec<(str, f64)> = [("all", 0.0), ("short", 1.0), ("long", 2.0)]
 pub const SIZES: Vec<(str, f64)> = [("small", 0.85), ("normal", 1.0), ("large", 1.15), ("larger", 1.3)]
 /// `replace` is whether the bar takes the place of the Windows taskbar, `screens` whether every screen has a bar,
 /// `keys` whether the Windows key opens the bar's Start, `warn` whether to tell when a limit runs out,
 /// `tabs` whether Alt+Tab opens the list of the bar, and `hide` is the place in `HIDES`.
-pub struct Config { glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, notes: bool, quiet: bool, clips: bool, clips_key: bool, inside: bool, files: bool, volume: bool, next_up: bool, size: u64, colour: u64, hide: u64, round: f64, shown: Vec<bool> }
-pub fn Config.new() -> Config { Config { glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, size: 1, colour: 0, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(7, true) } }
+pub struct Config { glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, notes: bool, quiet: bool, clips: bool, clips_key: bool, inside: bool, files: bool, volume: bool, next_up: bool, size: u64, colour: u64, shade: u64, tint: u64, album: bool, codes: bool, time: bool, codex: bool, left: bool, limits: u64, see_timer: bool, see_tabs: bool, see_month: bool, key_n: bool, key_a: bool, key_b: bool, key_s: bool, hide: u64, round: f64, shown: Vec<bool> }
+pub fn Config.new() -> Config { Config { glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, size: 1, colour: 0, shade: 0, tint: 1, album: true, codes: false, time: false, codex: false, left: false, limits: 0, see_timer: true, see_tabs: true, see_month: true, key_n: true, key_a: true, key_b: true, key_s: true, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(7, true) } }
 
 /// Lines that make no sense are passed over, so a damaged file never keeps the bar from starting.
 pub fn Config.read(lines: Vec<str>) -> Config {
@@ -20,6 +24,9 @@ pub fn Config.read(lines: Vec<str>) -> Config {
         let (key, word) = (f[0].trim(), f[1].trim())
         if key == "roundness" { let r = std.num.parse_f64(word) ?? -1.0; if r >= 0.0 && r <= HALF { c.round = std.f64.floor(r) }; continue }
         if key == "colour" { for i in 0..COLOURS.len() { if COLOURS[i].0 == word { c.colour = i } }; continue }
+        if key == "shade" { c.shade = place_in(SHADES, word, c.shade); continue }
+        if key == "glass tint" { c.tint = place_in(TINTS, word, c.tint); continue }
+        if key == "limits shown" { c.limits = place_in(LIMITS, word, c.limits); continue }
         if key == "size" { for i in 0..SIZES.len() { if SIZES[i].0 == word { c.size = i } }; continue }
         if key == "hide bar" { for i in 0..HIDES.len() { if HIDES[i].0 == word { c.hide = i } }; continue }
         if word != "on" && word != "off" { continue }
@@ -33,6 +40,18 @@ pub fn Config.read(lines: Vec<str>) -> Config {
         else if key == "messages in the bar" { c.inside = on }
         else if key == "find files" { c.files = on }
         else if key == "next appointment" { c.next_up = on }
+        else if key == "album colour" { c.album = on }
+        else if key == "login codes" { c.codes = on }
+        else if key == "screen time" { c.time = on }
+        else if key == "codex" { c.codex = on }
+        else if key == "what is left" { c.left = on }
+        else if key == "panel timer" { c.see_timer = on }
+        else if key == "panel lists" { c.see_tabs = on }
+        else if key == "panel month" { c.see_month = on }
+        else if key == "windows 1 to 9" { c.key_n = on }
+        else if key == "windows a" { c.key_a = on }
+        else if key == "windows b" { c.key_b = on }
+        else if key == "windows s" { c.key_s = on }
         else if key == "volume keys" { c.volume = on }
         else if key == "windows v" { c.clips_key = on }
         else if key == "notifications" { c.notes = on }
@@ -43,9 +62,10 @@ pub fn Config.read(lines: Vec<str>) -> Config {
     }
     c
 }
+priv fn place_in(list: Vec<(str, f64)>, word: str, or: u64) -> u64 { for i in 0..list.len() { if list[i].0 == word { return i } }; or }
 priv fn word(on: bool) -> str { if on { "on" } else { "off" } }
 pub fn Config.lines(c: Config) -> Vec<str> {
-    let out: Vec<str> = ["glass = ${word(c.glass)}", "calm = ${word(c.calm)}", "replace taskbar = ${word(c.replace)}", "every screen = ${word(c.screens)}", "windows key = ${word(c.keys)}", "warn of limits = ${word(c.warn)}", "alt tab = ${word(c.tabs)}", "notifications = ${word(c.notes)}", "remember copies = ${word(c.clips)}", "windows v = ${word(c.clips_key)}", "find files = ${word(c.files)}", "volume keys = ${word(c.volume)}", "next appointment = ${word(c.next_up)}", "size = ${SIZES[c.size].0}", "colour = ${COLOURS[c.colour].0}", "messages in the bar = ${word(c.inside)}", "do not disturb = ${word(c.quiet)}", "hide bar = ${HIDES[c.hide].0}", "roundness = ${c.round.to_u64()}"]
+    let out: Vec<str> = ["glass = ${word(c.glass)}", "calm = ${word(c.calm)}", "replace taskbar = ${word(c.replace)}", "every screen = ${word(c.screens)}", "windows key = ${word(c.keys)}", "warn of limits = ${word(c.warn)}", "alt tab = ${word(c.tabs)}", "notifications = ${word(c.notes)}", "remember copies = ${word(c.clips)}", "windows v = ${word(c.clips_key)}", "find files = ${word(c.files)}", "volume keys = ${word(c.volume)}", "next appointment = ${word(c.next_up)}", "shade = ${SHADES[c.shade].0}", "glass tint = ${TINTS[c.tint].0}", "limits shown = ${LIMITS[c.limits].0}", "album colour = ${word(c.album)}", "login codes = ${word(c.codes)}", "screen time = ${word(c.time)}", "codex = ${word(c.codex)}", "what is left = ${word(c.left)}", "panel timer = ${word(c.see_timer)}", "panel lists = ${word(c.see_tabs)}", "panel month = ${word(c.see_month)}", "windows 1 to 9 = ${word(c.key_n)}", "windows a = ${word(c.key_a)}", "windows b = ${word(c.key_b)}", "windows s = ${word(c.key_s)}", "size = ${SIZES[c.size].0}", "colour = ${COLOURS[c.colour].0}", "messages in the bar = ${word(c.inside)}", "do not disturb = ${word(c.quiet)}", "hide bar = ${HIDES[c.hide].0}", "roundness = ${c.round.to_u64()}"]
     for i in 0..PARTS.len() { if i != 3 { out.push("show ${PARTS[i].0} = ${word(c.shown[i])}") } }
     out
 }

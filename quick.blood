@@ -106,7 +106,7 @@ priv fn quick_sheet(b: Bar, from: f64) -> Sheet {
     if b.s.side == "" { rows.push(Row { note: "\u{203A}", ..Row.button(CLIPS_OPEN, "What I copied") }) }
     if b.ear != "" { rows.push(Row.text("Uses the microphone", b.ear)) }
     if b.eye != "" { rows.push(Row.text("Uses the camera", b.eye)) }
-    rows.push(chips(NIGHT, "Night light|Cast|Access|Network"))
+    rows.push(chips(NIGHT, "Night light|Cast|Access|Network|Wallpaper"))
     Sheet { which: .Quick, rows, wide: 410.0, from }
 }
 priv fn quick_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
@@ -138,7 +138,8 @@ priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, s
     }
     else if id == NIGHT {
         let p = panel_now(b)
-        let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 4.0), 0.0, 3.0).to_u64()
+        let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 5.0), 0.0, 4.0).to_u64()
+        if k == 4 { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return }
         shut(mut b)
         let _ = open_as(b.s, "", if k == 0 { "ms-settings:nightlight" } else if k == 1 { "ms-settings-connectabledevices:devicediscovery" } else if k == 2 { "ms-settings:easeofaccess" } else { "ms-settings:network" }, "")
         return

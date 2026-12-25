@@ -35,7 +35,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Never hide / hide when a window is in the way / always hide; edge touch brings it back | no | 2 |
 | [x] | Keep space so maximised windows stop above the bar | no | 2 |
 | [~] | Drag blobs to reorder them, switch each one on or off | no | 4 |
-| [~] | Four sizes | no | 4 |
+| [x] | Four sizes | no | 4 |
 | [x] | Icons grow under the pointer, name shown on hover (each can be switched off) | partly | 1 |
 | [~] | Right-click the bar: settings, what is on the bar, Task Manager, restart Explorer, quit | no | 2 |
 | [~] | Steps aside for full-screen games and videos, own list of games | no | 2 |
@@ -54,7 +54,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Middle click opens a new window | no | 1 |
 | [x] | Overflow for apps that do not fit | no | 2 |
 | [~] | Right-click: open, new window, run as administrator, file location, all windows, pin, change or reset icon, hide, close, end task | no | 2 |
-| [ ] | Steam games recognised | no | 3 |
+| [x] | Steam games recognised | no | 3 |
 
 ## System blobs
 
@@ -66,9 +66,9 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Network speed, up and down | no | 4 |
 | [~] | Clock and date, automatic / 12h / 24h | shown | 1 |
 | - | Weather beside the clock, with forecast panel (Open-Meteo) | no | left out: online |
-| [ ] | Screen time per app and per day | no | 4 |
+| [~] | Screen time per app and per day | no | 4 |
 | - | GitHub contributions | no | left out: online |
-| [ ] | Wallpaper changer | no | 4 |
+| [x] | Wallpaper changer | no | 4 |
 
 ## Music and live messages (Smooth's pill)
 
@@ -76,13 +76,13 @@ Total: 101 feature lines, 97 planned and 4 left out.
 |---|---|---|---|
 | [~] | Song, artist, cover, moving sound wave | shown | 3 |
 | [~] | Play, pause, next, previous, position, several players | partly | 3 |
-| [ ] | Bar colour from the album cover, scrolling long titles | no | 4 |
+| [~] | Bar colour from the album cover, scrolling long titles | no | 4 |
 | [~] | Volume shown in the bar when it changes, instead of the Windows bubble | no | 3 |
 | [~] | Running timer | no | 3 |
-| [~] | Next calendar event | no | 4 |
+| [x] | Next calendar event | no | 4 |
 | [~] | New notification | no | 3 |
 | [~] | Microphone or camera in use | no | 3 |
-| [ ] | Login code with one-click copy | no | 4 |
+| [~] | Login code with one-click copy | no | 4 |
 | - | Screenshot waits there: drag it out, look closer, draw on it | no | left out |
 | [~] | Greeting, and passing messages such as Copied | no | 4 |
 
@@ -91,12 +91,12 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
 | [~] | Timer, and focus mode that quiets alerts | no | 3 |
-| [~] | To-do list | no | 4 |
+| [x] | To-do list | no | 4 |
 | [~] | Notification list: open, dismiss, clear all | no | 3 |
 | [~] | Month calendar | shown | 3 |
 | [~] | Day agenda: add and delete own events | no | 4 |
 | [~] | Calendars from .ics files on this PC (no web addresses) | no | 4 |
-| [ ] | Choose which parts the panel shows | no | 4 |
+| [x] | Choose which parts the panel shows | no | 4 |
 
 ## Start and search
 
@@ -106,12 +106,12 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Pinned apps and all apps | partly | 3 |
 | [x] | Fuzzy app search | partly | 3 |
 | [~] | Search files, recent files | no | 3 |
-| [~] | Search Windows settings | no | 3 |
+| [x] | Search Windows settings | no | 3 |
 | [~] | Sums; typed web addresses and web searches open in the browser | no | 3 |
 | [~] | Words: timer 10, yt, gh, wiki, maps, so, crates | no | 3 |
 | [~] | Right-click: pin, administrator, file location, uninstall after a question | no | 3 |
 | [~] | Lock, sleep, sign out, restart, shut down | no | 3 |
-| [ ] | Account settings link | no | 3 |
+| [x] | Account settings link | no | 3 |
 
 ## Quick settings
 
@@ -125,7 +125,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Brightness, external monitors too | no | 3 |
 | [~] | Power mode, power plan; battery in the clock blob, hidden on a PC without one | partly | 3 |
 | [~] | Colour picker, screenshot, night light, cast, accessibility tiles | no | 4 |
-| [~] | Dark/light and do-not-disturb switches | no | 3 |
+| [x] | Dark/light and do-not-disturb switches | no | 3 |
 | [~] | Tray icons of other programs: click, double click, right-click, end task | no | 2 |
 
 ## Alt+Tab
@@ -150,10 +150,10 @@ Total: 101 feature lines, 97 planned and 4 left out.
 |---|---|---|---|
 | [x] | Claude limit in words on the bar | shown | 3 |
 | [~] | Session and week, reset time, will it last at this pace | partly | 3 |
-| [ ] | Codex and T3 Code limits, several accounts | no | 4 |
-| [ ] | Own JSON file on this PC (no web addresses) | no | 4 |
+| [~] | Codex and T3 Code limits, several accounts | no | 4 |
+| [~] | Own JSON file on this PC (no web addresses) | no | 4 |
 | [~] | Warning when nearly used up, and when it is back | no | 4 |
-| [ ] | Choose left/used, which limit, rings/numbers/names, where each account shows | no | 4 |
+| [~] | Choose left/used, which limit, rings/numbers/names, where each account shows | no | 4 |
 | [ ] | T3 Code agents: done, question, permission | no | 4 |
 
 ## Look and settings
@@ -161,8 +161,8 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
 | [~] | Blood and Glass themes | shown | 1 |
-| [ ] | Dark and light | no | 4 |
-| [ ] | Live blur / wallpaper blur / solid, tint strength | no | 4 |
+| [x] | Dark and light | no | 4 |
+| [~] | Live blur / wallpaper blur / solid, tint strength | no | 4 |
 | [~] | Accent colour, typeface | no | 4 |
 | [~] | Springy or calm, three speeds; follows Windows' no-animation setting | partly | 2 |
 | [~] | Settings window: general, bar, look, AI limits, privacy | partly | 1 |
@@ -176,7 +176,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 |---|---|---|---|
 | [~] | Win+1 to 9, with Shift for a new window | no | 3 |
 | [~] | Win+A, Win+B, Win+S | no | 3 |
-| [ ] | Each key can be handed back to Windows | no | 3 |
+| [x] | Each key can be handed back to Windows | no | 3 |
 | [ ] | Full keyboard control | partly | 2 |
 | [ ] | Names and values for screen readers | no | 2 |
 
@@ -188,7 +188,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [x] | Guard process brings the taskbar back after quit, crash or kill | no | 2 |
 | [x] | Trial, restore and quit, as commands and in settings | partly | 1 |
 | [~] | Recovers when Explorer restarts | no | 2 |
-| [ ] | Install and uninstall | no | 4 |
+| [x] | Install and uninstall | no | 4 |
 | - | Update check with checksum and roll-back | no | left out: online |
 
 ## Limits Smooth has too

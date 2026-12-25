@@ -143,6 +143,21 @@ fn Screen.cover_load(mut s: Screen, stream: u64) -> bool needs { Os, Com, std.Un
     let bytes = SIDE * SIDE * 4
     let pixels = Os.memory(bytes)
     let good = Com.c4(at(small, 7), small, 0, SIDE * 4, bytes, pixels) >= 0i32
+    if good {
+        // Strong colours count more than pale ones.
+        let (r, g, u, all) = (0.0f64, 0.0f64, 0.0f64, 0.001f64)
+        for i in 0..SIDE * SIDE / 4 {
+            let c = get(pixels + i * 16)
+            let (x, y, z) = (((c >> 16u32) & 255u32).to_f64() / 255.0, ((c >> 8u32) & 255u32).to_f64() / 255.0, (c & 255u32).to_f64() / 255.0)
+            let k = std.f64.max(std.f64.max(x, y), z) - std.f64.min(std.f64.min(x, y), z)
+            let weight = k * k + 0.002
+            r = r + x * weight; g = g + y * weight; u = u + z * weight; all = all + weight
+        }
+        let most = std.f64.max(std.f64.max(r, g), std.f64.max(u, 0.02 * all))
+        s.cover_red = r / most
+        s.cover_green = g / most
+        s.cover_blue = u / most
+    }
     if good { good = s.icon_pixels(COVER, pixels, SIDE, SIDE) }
     Os.memory_free(pixels)
     good

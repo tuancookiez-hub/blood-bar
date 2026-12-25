@@ -35,7 +35,11 @@ priv const WANTS_WIN: i64 = 16i64
 priv const WANTS_TABS: i64 = 32i64
 priv const WANTS_CLIPS: i64 = 64i64
 priv const WANTS_VOLUME: i64 = 128i64
-priv const WANTS_ALL: i64 = 240i64
+priv const WANTS_N: i64 = 256i64
+priv const WANTS_A: i64 = 512i64
+priv const WANTS_B: i64 = 1024i64
+priv const WANTS_S: i64 = 2048i64
+priv const WANTS_ALL: i64 = 4080i64
 /// Told to the bar for Win+V.
 priv const TELL_CLIPS: u32 = 600u32
 /// Marks the key without meaning as our own.
@@ -90,12 +94,12 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
                 if all & WANTS_TABS != 0i64 { let (a, c, d) = alt_step(all & 4i64 != 0i64, key, down, alt, win, ctrl, shift); list = a; hold = c; tell = d }
                 // 8 while a number is down, so that holding it does not repeat.
                 let number = all & 8i64
-                if key >= 0x31u32 && key <= 0x39u32 && all & WANTS_WIN != 0i64 {
+                if key >= 0x31u32 && key <= 0x39u32 && all & WANTS_N != 0i64 {
                     if !down { number = 0i64 }
                     else if win && !alt && !ctrl { hold = true; if number == 0i64 { tell = (if shift { 620u32 } else { 513u32 }) + key - 0x31u32 }; number = 8i64 }
                 }
                 // Win+A, B and S. With Shift they stay with Windows: Win+Shift+S is a screenshot.
-                if (key == 0x41u32 || key == 0x42u32 || key == 0x53u32) && all & WANTS_WIN != 0i64 {
+                if (key == 0x41u32 && all & WANTS_A != 0i64) || (key == 0x42u32 && all & WANTS_B != 0i64) || (key == 0x53u32 && all & WANTS_S != 0i64) {
                     if !down { number = 0i64 }
                     else if win && !alt && !ctrl && !shift { hold = true; if number == 0i64 { tell = if key == 0x41u32 { 604u32 } else if key == 0x42u32 { 605u32 } else { 606u32 } }; number = 8i64 }
                 }
@@ -159,7 +163,7 @@ pub fn keys_watch(pid: u64, wants: i64) needs { Os, Shell, Care, TrayOs, Keys, s
 /// Starts or ends the watcher, as the user has it.
 priv fn keys_look(mut b: Bar, now: f64) needs { Os, Care, std.Unsafe } {
     let h = keys_window(b.s)
-    let wants = (if b.conf.keys { WANTS_WIN } else { 0i64 }) | (if b.conf.tabs { WANTS_TABS } else { 0i64 }) | (if b.conf.clips && b.conf.clips_key { WANTS_CLIPS } else { 0i64 }) | (if b.conf.volume { WANTS_VOLUME } else { 0i64 })
+    let wants = (if b.conf.keys { WANTS_WIN | (if b.conf.key_n { WANTS_N } else { 0i64 }) | (if b.conf.key_a { WANTS_A } else { 0i64 }) | (if b.conf.key_b { WANTS_B } else { 0i64 }) | (if b.conf.key_s { WANTS_S } else { 0i64 }) } else { 0i64 }) | (if b.conf.tabs { WANTS_TABS } else { 0i64 }) | (if b.conf.clips && b.conf.clips_key { WANTS_CLIPS } else { 0i64 }) | (if b.conf.volume { WANTS_VOLUME } else { 0i64 })
     // One that was started for something else ends, and the next one follows.
     if h != 0 { if wants != b.keys_sent || wants == 0i64 { let _ = Os.post(h, 0x10u32, 0, 0i64); b.keys_wait = 0.0 }; return }
     if wants != 0i64 && now > b.keys_wait { b.keys_wait = now + 4.0; b.keys_sent = wants; let _ = spawn(b.s, "--keys ${Care.own_number()} $wants") }

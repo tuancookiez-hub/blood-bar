@@ -1,0 +1,220 @@
+/// Login codes in messages, games of Steam, time spent with programs, the wallpaper, and long titles that run through.
+namespace bloodbar
+
+pub shareable extern service Still {
+    priv fn input(out: u64) -> i32 = "GetLastInputInfo";
+    priv fn ticks() -> u32 = "GetTickCount";
+}
+
+// ---- login codes ----
+priv const HINTS: Vec<str> = ["code", "otp", "one-time", "one time", "verif", "login", "log in", "sign in", "sign-in", "2fa", "kod", "código", "codigo", "codice", "bestätigung"]
+/// The one-time code in a message, or nothing. Years, prices, times and parts of addresses are none.
+pub fn find_code(text: str) -> str {
+    let low = text.lower()
+    if !HINTS.any({ h => low.contains(h) }) { return "" }
+    let c = signs(text)
+    let (i, best, half, half_end): (u64, str, str, u64) = (0, "", "", 0)
+    while i < c.len() {
+        if !is_word(c[i]) { i = i + 1; continue }
+        let from = i
+        let (t, digits, capitals, plain) = ("", 0u64, 0u64, true)
+        while i < c.len() && is_word(c[i]) {
+            t.push_scalar(c[i])
+            if c[i] >= 48u32 && c[i] <= 57u32 { digits = digits + 1 } else if is_upper(c[i]) { capitals = capitals + 1 } else { plain = false }
+            i = i + 1
+        }
+        let n = i - from
+        let before = if from > 0 { c[from - 1] } else { 32u32 }
+        let after = if i < c.len() { c[i] } else { 32u32 }
+        let digit_next = i + 1 < c.len() && c[i + 1] >= 48u32 && c[i + 1] <= 57u32
+        // $ € £ # . , / + @ before it, and : / % @ after it. A dot ends a sentence unless a digit follows.
+        let bad = before == 36u32 || before == 0x20ACu32 || before == 0xA3u32 || before == 35u32 || before == 46u32 || before == 44u32 || before == 47u32 || before == 43u32 || before == 64u32
+            || after == 47u32 || after == 37u32 || after == 64u32 || ((after == 58u32 || after == 46u32 || after == 44u32) && digit_next)
+            || (before == 58u32 && from >= 2 && c[from - 2] >= 48u32 && c[from - 2] <= 57u32)
+        // "482 913" and "482-913" are one.
+        if !bad && digits == 3 && n == 3 { if half != "" && from == half_end + 1 { return "$half$t" }; half = t.clone(); half_end = i; continue }
+        half = ""
+        if bad || !plain { continue }
+        let good = if digits == n { n >= 4 && n <= 8 && !(n == 4 && (t.starts_with("19") || t.starts_with("20"))) } else { n >= 6 && n <= 8 && digits >= 1 && capitals >= 1 }
+        if good && (best == "" || (best.len() != 6 && n == 6)) { best = t }
+    }
+    best
+}
+
+// ---- Steam ----
+/// The value behind a name in Steam's own files: `"name"  "Portal"`.
+pub fn steam_value(lines: Vec<str>, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in lines { let f = l.split("\""); if f.len() >= 5 && f[1] == key { out.push(f[3].replace("\\\\", "\\")) } }
+    out
+}
+priv fn steam_home(s: Screen) -> str needs { Shell, std.Unsafe } {
+    let m = s.m
+    let _ = put_text(m + 1024, 200, "Software\\Valve\\Steam")
+    let _ = put_text(m + 2048, 60, "SteamPath")
+    put(m, 1000u32)
+    if Shell.registry(-2147483647i64, m + 1024, m + 2048, 2u32, 0, m + 4096, m) != 0i32 { "" } else { get_text(m + 4096, 500).replace("/", "\\") }
+}
+/// The games that are installed. `id` has the number and the folder.
+priv fn steam_games(s: Screen) -> Vec<Program> needs { Os, Shell, std.Unsafe } {
+    let (out, home): (Vec<Program>, str) = ([], steam_home(s))
+    if home == "" { return out }
+    for lib in steam_value(ics_read(s, "$home\\steamapps\\libraryfolders.vdf"), "path") {
+        for (file, folder) in inside("$lib\\steamapps", s.m) {
+            if folder || !file.starts_with("appmanifest_") || !file.ends_with(".acf") { continue }
+            let l = ics_read(s, "$lib\\steamapps\\$file")
+            let (id, name, dir) = (steam_value(l, "appid"), steam_value(l, "name"), steam_value(l, "installdir"))
+            // The first is a set of helpers and no game.
+            if id.len() == 0 || name.len() == 0 || dir.len() == 0 || id[0] == "228980" { continue }
+            out.push(Program { name: name[0].clone(), id: "steam:${id[0]}|$lib\\steamapps\\common\\${dir[0]}" })
+        }
+    }
+    out
+}
+pub fn steam_number(id: str) -> str { if id.starts_with("steam:") { id.replace("steam:", "").split("|")[0].clone() } else { "" } }
+priv fn steam_folder(id: str) -> str { let f = id.split("|"); if f.len() > 1 { f[1].clone() } else { "" } }
+/// The file with the picture of an entry of Start.
+priv fn program_picture(s: Screen, p: Program) -> str needs { Shell, std.Unsafe } {
+    let n = steam_number(p.id)
+    if n == "" { return program_file(p) }
+    let dir = "${steam_home(s)}\\appcache\\librarycache\\$n"
+    for (f, _) in inside(dir, s.m) { if f.len() == 44 && f.ends_with(".jpg") { return "$dir\\$f" } }
+    "$dir\\logo.png"
+}
+
+// ---- time with programs ----
+priv const TIME_FILE: str = "time.txt"
+pub struct Spent { day: i64, name: str, seconds: f64 }
+/// Adds to what was spent, and forgets what is older than 30 days.
+pub fn spend(mut list: Vec<Spent>, day: i64, name: str, seconds: f64) {
+    for i in 0..list.len() { if list[i].day == day && list[i].name == name { list[i].seconds = list[i].seconds + seconds; return } }
+    list.push(Spent { day, name: name.clone(), seconds })
+    list.retain(|s| s.day > day - 30i64)
+}
+priv fn time_look(mut b: Bar, now: f64) needs { Os, Look, Still, std.Unsafe } {
+    if b.s.side != "" || !b.conf.time { return }
+    if !b.time_loaded {
+        b.time_loaded = true
+        for l in lines_read(b.s, b.home, TIME_FILE) { let f = l.split("\t"); if f.len() == 3 { b.spent.push(Spent { day: std.text.parse_i64(f[0]) ?? 0i64, name: f[1].clone(), seconds: std.num.parse_f64(f[2]) ?? 0.0 }) } }
+    }
+    if now < b.time_next { return }
+    let passed = std.f64.min(now - b.time_was, 6.0)
+    b.time_was = now
+    b.time_next = now + 5.0
+    put(b.s.m, 8u32)
+    let _ = Still.input(b.s.m)
+    // Nobody is there after five minutes without a key or the mouse.
+    let quiet = (Still.ticks().to_u64() + 0x100000000 - get(b.s.m + 4).to_u64()) & 0xFFFFFFFF
+    if quiet < 300000 { for a in b.apps { if a.windows.any({ w => w.front }) { spend(mut b.spent, day_today(b.s), a.name, passed); break } } }
+    if now > b.time_save { b.time_save = now + 60.0; let _ = lines_write(b.s, b.home, TIME_FILE, ["${s.day}\t${s.name}\t${s.seconds.to_u64()}" for s in b.spent]) }
+}
+priv fn time_sheet(b: Bar, from: f64) -> Sheet needs { Look, std.Unsafe } {
+    let day = day_today(b.s)
+    let (list, all, week): (Vec<Spent>, f64, f64) = ([], 0.0, 0.0)
+    for s in b.spent { if s.day == day { list.push(s.clone()); all = all + s.seconds }; if s.day > day - 7i64 { week = week + s.seconds } }
+    list.sort_by { (a: Spent, c: Spent) -> Ordering => if a.seconds > c.seconds { .Less } else if a.seconds < c.seconds { .Greater } else { .Equal } }
+    let rows: Vec<Row> = [Row.title("Screen time"), Row.text("Today", hours_words(all)), Row.text("Last 7 days", hours_words(week))]
+    for i in 0..std.num.min(list.len(), 8) { rows.push(Row.meter(0, list[i].name, hours_words(list[i].seconds), list[i].seconds / std.f64.max(list[0].seconds, 1.0))) }
+    if list.len() == 0 { rows.push(Row.text("It has just begun to count", "")) }
+    Sheet { which: .Time, rows, wide: 300.0, from }
+}
+pub fn hours_words(seconds: f64) -> str { let m = (seconds / 60.0).to_u64(); if m < 60 { "$m min" } else { "${m / 60} h ${m % 60} min" } }
+
+// ---- the wallpaper ----
+priv const ID_DESKTOP_CLASS: (u64, u64) = (0x4fc1460ec2cf3110u64, 0xbdc49c0c1c8ad0b9u64)
+priv const ID_DESKTOP: (u64, u64) = (0x4e148b55b92b56a9u64, 0x3bf9b6bb9901899au64)
+priv const WALL: u64 = 900
+priv const WALLS_ACROSS: u64 = 5
+priv const WALLS_DEEP: u64 = 4
+priv fn walls_find(mut b: Bar) needs { Shell, std.Unsafe } {
+    let (m, dirs, out): (u64, Vec<str>, Vec<str>) = (b.s.m, [], [])
+    let _ = put_text(m + 1024, 100, "Control Panel\\Desktop")
+    let _ = put_text(m + 2048, 40, "WallPaper")
+    put(m, 1000u32)
+    if Shell.registry(-2147483647i64, m + 1024, m + 2048, 2u32, 0, m + 4096, m) == 0i32 {
+        let parts = get_text(m + 4096, 500).split("\\")
+        let dir = ""
+        for i in 0..parts.len() - 1 { if i > 0 { dir.push("\\") }; dir.push(parts[i]) }
+        if dir != "" && !dir.lower().ends_with("\\themes") { dirs.push(dir) }
+    }
+    dirs.push("${b.home.split("\\AppData\\")[0]}\\Pictures\\Wallpapers")
+    for (d, folder) in inside("C:\\Windows\\Web\\Wallpaper", m) { if folder { dirs.push("C:\\Windows\\Web\\Wallpaper\\$d") } }
+    for d in dirs { for (f, folder) in inside(d, m) {
+        let l = f.lower()
+        if !folder && out.len() < 200 && (l.ends_with(".jpg") || l.ends_with(".jpeg") || l.ends_with(".png") || l.ends_with(".bmp")) && !out.contains("$d\\$f") { out.push("$d\\$f") }
+    } }
+    b.walls = out
+    b.walls_first = 0
+}
+priv fn walls_sheet(b: Bar) -> Sheet {
+    let rows: Vec<Row> = [Row.title("Wallpaper")]
+    if b.walls.len() == 0 { rows.push(Row.text("Put pictures into Pictures\\Wallpapers", "")) }
+    for k in 0..WALLS_DEEP { if b.walls_first + k * WALLS_ACROSS < b.walls.len() { rows.push(Row { kind: .Walls, id: WALL + k, text: "", note: "", on: false }) } }
+    Sheet { which: .Walls, rows, wide: 480.0, from: b.s.wide() / 2.0 }
+}
+priv fn walls_wheel(mut b: Bar, turned: i32) needs { Os, Com, std.Unsafe } {
+    let page = WALLS_ACROSS * WALLS_DEEP
+    if turned < 0i32 { if b.walls_first + page < b.walls.len() { b.walls_first = b.walls_first + WALLS_ACROSS } } else if b.walls_first >= WALLS_ACROSS { b.walls_first = b.walls_first - WALLS_ACROSS }
+    let s = walls_sheet(b)
+    b.sheet = move s
+    b.stale = true
+    arrange(mut b)
+}
+priv fn wall_column(b: Bar) -> u64 { let p = panel_now(b); std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / WALLS_ACROSS.to_f64()), 0.0, WALLS_ACROSS.to_f64() - 1.0).to_u64() }
+priv fn choose_wall(mut b: Bar, id: u64) needs { Os, Com, std.Unsafe } {
+    let i = b.walls_first + (id - WALL) * WALLS_ACROSS + wall_column(b)
+    if id < WALL || i >= b.walls.len() { return }
+    let m = b.s.m
+    put_long(m + 512, 0)
+    if Os.com_make(put_id(m, ID_DESKTOP_CLASS), 0, 23u32, put_id(m + 16, ID_DESKTOP), m + 512) < 0i32 { return }
+    let d = get_long(m + 512)
+    let _ = put_text(m + 1024, 1000, b.walls[i])
+    let _ = Com.c2(at(d, 3), d, 0, m + 1024)
+    let_go(d)
+}
+/// Loads one missing picture at a time.
+priv fn walls_look(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    if !is_open(b) || !(b.sheet.which is .Walls) { return }
+    for k in 0..WALLS_ACROSS * WALLS_DEEP {
+        let i = b.walls_first + k
+        if i >= b.walls.len() { return }
+        let id = "wall:${b.walls[i]}"
+        let slot = picture_slot(b, id)
+        if slot != 0 { b.start.pictures[slot - ICONS_START].1 = now; continue }
+        let old: u64 = 0
+        for j in 0..PICTURES { if b.start.pictures[j].1 < b.start.pictures[old].1 { old = j } }
+        b.start.pictures[old] = (id, now)
+        if !b.s.shell_picture(ICONS_START + old, b.walls[i], 160, 0x28) { b.s.icon_clear(ICONS_START + old) }
+        b.stale = true
+        return
+    }
+}
+priv fn draw_walls(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    let each = w / WALLS_ACROSS.to_f64()
+    let here = b.hover is .Some(n) && n < b.sheet.rows.len() && b.sheet.rows[n].id == r.id
+    for c in 0..WALLS_ACROSS {
+        let i = b.walls_first + (r.id - WALL) * WALLS_ACROSS + c
+        if i >= b.walls.len() { return }
+        let tx = x + each * c.to_f64()
+        if here && wall_column(b) == c { b.s.block(tx + 1.0, y + 1.0, each - 2.0, each - 2.0, 9.0, fade(red, k)) }
+        else { b.s.block(tx + 4.0, y + 4.0, each - 8.0, each - 8.0, 7.0, fade(0x18ffffffu32, k)) }
+        if k > 0.5 { b.s.icon(picture_slot(b, "wall:${b.walls[i]}"), tx + 4.0, y + 4.0, each - 8.0, k) }
+    }
+}
+
+// ---- long titles ----
+/// While the pointer rests on the song its title runs through, sign by sign.
+priv fn song_run(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    let (x, w) = b.parts[4]
+    let on = b.media.any() && w > 0.0 && b.px >= x && b.px <= x + w && std.f64.abs(b.py - b.goo.y) <= HALF
+    if !on { if b.run_at > 0 { b.run_at = 0; new_song(mut b) }; b.run_next = now + 0.8; return }
+    if now < b.run_next || b.s.width(12.5, 600i32, b.media.title) <= SONG { return }
+    b.run_next = now + 0.22
+    b.run_at = b.run_at + 1
+    let all = signs("${b.media.title}     ")
+    let t = ""
+    for i in 0..all.len() { t.push_scalar(all[(i + b.run_at) % all.len()]) }
+    b.song = fit(mut b.s, 12.5, 600i32, t)
+    b.unwritten = true
+    b.stale = true
+}

@@ -1,0 +1,105 @@
+/// `bloodbar --install` copies the program to the user's own programs, with an entry in Start and in Installed apps. `--uninstall` undoes that.
+/// Nothing here needs an administrator.
+namespace bloodbar
+
+pub shareable extern service Setup {
+    priv fn copy(from: u64, to: u64, keep: i32) -> i32 = "CopyFileW";
+    priv fn ask(h: u64, text: u64, title: u64, how: u32) -> i32 = "MessageBoxW";
+    priv fn drop_tree(root: i64, key: u64) -> i32 = "RegDeleteTreeW";
+}
+priv const LISTED: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BloodBar"
+pub const VERSION: str = "0.2.0"
+/// The bar's own files, and nothing else, go when the user says so.
+priv const OWN_FILES: Vec<str> = ["settings.txt", "order.txt", "music.txt", "tray.txt", "todo.txt", "unpinned.txt", "added.txt", "time.txt", "say.txt", "limits.json"]
+
+priv fn key_text(m: u64, key: str, name: str, value: str) needs { Care, std.Unsafe } {
+    let _ = put_text(m + 1024, 300, key)
+    let _ = put_text(m + 2048, 100, name)
+    let n = put_text(m + 4096, 1500, value)
+    let _ = Care.registry_put(-2147483647i64, m + 1024, m + 2048, 1u32, m + 4096, (n * 2 + 2).to_u32())
+}
+priv fn key_number(m: u64, key: str, name: str, value: u32) needs { Care, std.Unsafe } {
+    let _ = put_text(m + 1024, 300, key)
+    let _ = put_text(m + 2048, 100, name)
+    put(m + 4096, value)
+    let _ = Care.registry_put(-2147483647i64, m + 1024, m + 2048, 4u32, m + 4096, 4u32)
+}
+/// Asks the running bar to end, and waits until it has.
+priv fn wait_quit(s: Screen) needs { Os, Care, std.Unsafe } {
+    quit_other()
+    for _ in 0..100u64 { if !bar_runs(s) { break }; Care.pause(100u32) }
+    Care.pause(1500u32)
+}
+priv fn start_entry(roaming: str) -> str { "$roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Blood Bar.lnk" }
+priv fn entry_write(s: Screen, file: str, target: str) -> bool needs { Os, Com, std.Unsafe } {
+    let m = s.m
+    if Os.com_make(put_id(m, ID_LINK_CLASS), 0, 1u32, put_id(m + 16, ID_LINK), m + 512) < 0i32 { return false }
+    let link = get_long(m + 512)
+    let _ = put_text(m + 1024, 1000, target)
+    let good = Com.c1(at(link, 20), link, m + 1024) >= 0i32
+    if good && Com.c2(at(link, 0), link, put_id(m, ID_FILE), m + 512) >= 0i32 {
+        let f = get_long(m + 512)
+        let _ = put_text(m + 1024, 1000, file)
+        good = Com.c2(at(f, 6), f, m + 1024, 1) >= 0i32
+        let_go(f)
+    } else { good = false }
+    let_go(link)
+    good
+}
+priv fn drop_file(s: Screen, file: str) needs { Care, std.Unsafe } { let _ = put_text(s.m + 1024, 1000, file); let _ = Care.forget(s.m + 1024) }
+
+/// The answer is what went wrong, or nothing.
+pub fn install(local: str, roaming: str) -> str needs { Os, Com, Shell, Care, Setup, std.Unsafe } {
+    let s = Screen.paper()
+    let _ = Os.com_start(0, 6u32)
+    let (from, dir) = (own_file(s), "$local\\Programs\\BloodBar")
+    let to = "$dir\\bloodbar.exe"
+    let new = from.lower() != to.lower()
+    if new {
+        wait_quit(s)
+        for d in ["$local\\Programs", dir.clone()] { let _ = put_text(s.m + 1024, 1000, d); let _ = Os.folder(s.m + 1024, 0) }
+        let good = false
+        for _ in 0..20u64 {
+            let _ = put_text(s.m + 1024, 1000, from)
+            let _ = put_text(s.m + 4096, 1000, to)
+            if Setup.copy(s.m + 1024, s.m + 4096, 0i32) != 0i32 { good = true; break }
+            Care.pause(500u32)
+        }
+        if !good { return "The program could not be copied to $dir" }
+    }
+    if !entry_write(s, start_entry(roaming), to) { return "The entry in Start could not be written" }
+    for (name, value) in [("DisplayName", "Blood Bar"), ("DisplayVersion", VERSION), ("Publisher", "Blood Bar"), ("DisplayIcon", to.clone()), ("InstallLocation", dir.clone()), ("UninstallString", "\"$to\" --uninstall"), ("QuietUninstallString", "\"$to\" --uninstall --quiet")] { key_text(s.m, LISTED, name, value) }
+    for (name, value) in [("EstimatedSize", 1500u32), ("NoModify", 1u32), ("NoRepair", 1u32)] { key_number(s.m, LISTED, name, value) }
+    // Windows starts the installed copy from now on, if it did before.
+    if starts_with_windows(s) { key_text(s.m, RUN, "BloodBar", "\"$to\"") }
+    if new { let _ = open_as(s, "", to, "") }
+    ""
+}
+pub fn uninstall(local: str, roaming: str, home: str, quiet: bool) needs { Os, Com, Shell, Care, Setup, std.Unsafe } {
+    let s = Screen.paper()
+    let (dir, m) = ("$local\\Programs\\BloodBar", s.m)
+    let to = "$dir\\bloodbar.exe"
+    let _ = put_text(m + 2048, 60, "Blood Bar")
+    if !quiet {
+        let _ = put_text(m + 1024, 400, "Remove Blood Bar from this computer? The Windows taskbar comes back.")
+        if Setup.ask(0, m + 1024, m + 2048, 0x10024u32) != 6i32 { return }
+    }
+    wait_quit(s)
+    let _ = restore_taskbar(s, home)
+    let _ = put_text(m + 1024, 300, RUN)
+    let _ = put_text(m + 2048, 100, "BloodBar")
+    let _ = Care.registry_drop(-2147483647i64, m + 1024, m + 2048)
+    let _ = put_text(m + 1024, 300, LISTED)
+    let _ = Setup.drop_tree(-2147483647i64, m + 1024)
+    drop_file(s, start_entry(roaming))
+    if !quiet {
+        let _ = put_text(m + 1024, 400, "Delete your settings, pins and to-do list too?")
+        let _ = put_text(m + 2048, 60, "Blood Bar")
+        if Setup.ask(0, m + 1024, m + 2048, 0x10124u32) == 6i32 { for f in OWN_FILES { drop_file(s, "$home\\$f") } }
+    }
+    // A program that runs cannot delete itself, so a command does it a moment later: this one file, and its folder if nothing else is in it.
+    let _ = put_text(m + 1024, 1500, "cmd.exe /C ping -n 4 127.0.0.1 >nul & del /q \"$to\" & rmdir \"$dir\"")
+    wipe(m, 256)
+    put(m, 104u32)
+    if Care.start(0, m + 1024, 0, 0, 0i32, 0x08000000u32, 0, 0, m, m + 128) != 0i32 { for h in [m + 128, m + 136] { let _ = Os.close_handle(get_long(h)) } }
+}

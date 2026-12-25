@@ -108,19 +108,21 @@ priv fn round_along(mut b: Bar) {
 
 priv fn claude_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
     let now = date_now(b.s)
-    let rows: Vec<Row> = [Row.title("Claude limit")]
-    for (name, limit) in [("5 hours", b.claude.limits.short), ("Week", b.claude.limits.week)] {
-        if limit is .Some(l) {
-            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(name, "started over")) }
-            else {
-                rows.push(Row.text(name, "${(l.used + 0.5).to_u64()}% used"))
-                if l.ends > 0.0 { rows.push(Row.text("Starts over", until(l.ends - now))) }
-            }
+    let rows: Vec<Row> = []
+    let all: Vec<Account> = [claude_account(b)]
+    for a in b.accounts { all.push(a.clone()) }
+    for a in all {
+        rows.push(Row.title(a.name))
+        for (name, l) in a.windows {
+            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(name, "started over")); continue }
+            let pace = pace_words(l, now)
+            rows.push(Row.meter(0, if name == "" { "Used" } else { name.clone() }, "${used_words(b, l.used)} ${if b.conf.left { "left" } else { "used" }}${if l.ends > 0.0 { ", starts over ${until(l.ends - now)}" } else { "" }}", l.used / 100.0))
+            if pace != "" { rows.push(Row.text("At this pace", pace)) }
         }
     }
     if b.claude.limits.asked > 0.0 { rows.push(Row.text("Claude Code checked", "${((now - b.claude.limits.asked) / 60.0).to_u64()} min ago")) }
     else { rows.push(Row.text("Claude Code has saved no numbers yet", "")) }
-    Sheet { which: .Claude, rows, wide: 280.0, from }
+    Sheet { which: .Claude, rows, wide: 320.0, from }
 }
 
 /// Gives the keyboard back when the program did not want it.
@@ -210,7 +212,7 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
     if id == QUIT_HERE { if b.s.side != "" { quit_other() }; return false }
     if b.sheet.which is .Start && id >= TILE_PINS && id < TILE_ALL + 20 { choose_tile(mut b, id); return true }
     if choose_detail(mut b, id) { return true }
-    if id >= PREVIEW && id < TRAY_ROW { choose_preview(mut b, id - PREVIEW); return true }
+    if b.sheet.which is .Preview { if id >= PREVIEW { choose_preview(mut b, id - PREVIEW) }; return true }
     if b.sheet.which is .More {
         let key = b.hidden[id - MORE].clone()
         shut(mut b)
@@ -218,11 +220,12 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
         return true
     }
     if b.sheet.which is .Start {
-        if id == POWER { if power_at(b) is .Some(k) { start_power(mut b, k, b.s.now()) } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
+        if id == POWER { if power_at(b) is .Some(k) { start_power(mut b, k, b.s.now()) } else { b.start.ran = true; shut(mut b); let _ = open_as(b.s, "", "ms-settings:yourinfo", "") } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
         return true
     }
     if b.sheet.which is .Sound { let _ = choose_sound(mut b, id); return true }
     if b.sheet.which is .Clips { choose_clip(mut b, id); return true }
+    if b.sheet.which is .Walls { choose_wall(mut b, id); return true }
     if b.sheet.which is .Quick { choose_quick(mut b, id); return true }
     // The main bar takes the others with it.
     if id == QUIT_BAR { if b.s.side != "" { quit_other() }; return false }
@@ -331,7 +334,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -341,6 +344,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             .Icons => {}
             .Dial => draw_dial(mut b, red, x, y, w, k)
             .Level => draw_level(mut b, red, r, x, y, w, h, k)
+            .Walls => draw_walls(mut b, red, r, x, y, w, k)
             .Task => draw_task(mut b, red, r, x, y, w, h, k)
             .Note => {
                 if r.note == "" { b.s.write(x, y, w, h, 14.0, 600i32, 1i32, fade(red, k), r.text) }
@@ -409,6 +413,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.block(x + 31.0 + if r.text == "" { -4.0 } else { b.s.width(14.0, 600i32, r.text) }, y + 11.0, 1.5, 16.0, 0.7, fade(red, k))
             }
             .Power => {
+                if r.text == "" { b.s.sign(x, y + 11.0, 15.0, fade(BONE, k), 0xE77Bu32); b.s.write(x + 28.0, y + 4.0, w - 230.0, h - 4.0, 13.0, 400i32, 0i32, fade(BONE, k), "Account") }
                 b.s.write(x, y + 4.0, w, h - 4.0, 13.0, 600i32, 0i32, fade(red, k), r.text)
                 for j in 0..5u64 { b.s.sign(x + w - POWER_WIDE * (4.5 - j.to_f64()) - 9.0, y + 12.0, 14.0, fade(if r.slot == j + 1 { red } else { BONE }, k), POWERS[j].0) }
             }

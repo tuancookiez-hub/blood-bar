@@ -56,8 +56,9 @@ priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
         } else {
             if n >= b.start.programs.len() { return }
             let g = b.start.programs[n].clone()
-            let file = program_target(b.s, g.id)
-            p = Picked { name: g.name.clone(), id: g.id.clone(), key: key_of(file, g.id), launch: program_file(g), file, program: true }
+            let game = steam_number(g.id) != ""
+            let file = if game { "" } else { program_target(b.s, g.id) }
+            p = Picked { name: g.name.clone(), id: g.id.clone(), key: if game { "${steam_folder(g.id).lower()}\\*" } else { key_of(file, g.id) }, launch: program_file(g), file, program: true }
         }
     }
     let rows: Vec<Row> = [Row.title(short_text(p.name, 28)), Row.button(P_OPEN, "Open")]
@@ -93,16 +94,17 @@ priv const ADDED: str = "added.txt"
 pub fn add_pins(mut apps: Vec<App>, added: Vec<str>) {
     for l in added {
         let f = l.split("\t")
-        if f.len() != 4 || f[0] == "" { continue }
+        if f.len() < 4 || f[0] == "" { continue }
         let there = false
         for a in mut apps { if a.key == f[0] || same_program(a.key, f[0]) { a.pinned = true; there = true } }
-        if !there { apps.push(new_app(f[0], f[1], f[2], f[3], true)) }
+        if !there { let a = new_app(f[0], f[1], f[2], f[3], true); if f.len() > 4 { a.icon = f[4].clone() }; apps.push(a) }
     }
 }
-priv fn pin_app(mut b: Bar, key: str, id: str, name: str, launch: str) needs { Os, std.Unsafe } {
+priv fn pin_app(mut b: Bar, key: str, id: str, name: str, launch: str) needs { Os, Shell, std.Unsafe } {
     b.gone.retain(|k| k != key)
     let _ = lines_write(b.s, b.home, "unpinned.txt", b.gone)
-    let line = "$key\t$id\t$name\t$launch"
+    let picture = if steam_number(id) != "" { "\t${program_picture(b.s, Program { name: name.clone(), id: id.clone() })}" } else { "" }
+    let line = "$key\t$id\t$name\t$launch$picture"
     add_pins(mut b.apps, [line.clone()])
     let all = lines_read(b.s, b.home, ADDED)
     all.retain(|l| !l.starts_with("$key\t"))

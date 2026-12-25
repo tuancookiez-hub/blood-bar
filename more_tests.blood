@@ -1,0 +1,26 @@
+namespace bloodbar
+
+test "login codes" {
+    for (t, c) in [("Your login code is 482913", "482913"), ("Code: 482 913", "482913"), ("Use G-8472 to verify", "8472"), ("Your code K7QM2X expires", "K7QM2X"), ("Meeting at 14:30", ""), ("Order code #12345 costs $5000", ""), ("Verify by 2026", ""), ("Lunch 482913", "")] { assert find_code(t) == c }
+}
+test "json and limits" {
+    let j = flat_json("{\"a\":[{\"b\":1.5,\"c\":\"x\\\"y\\u0041\"},null],\"d\":{}}")
+    assert json_at(j, "a.0.b") == "1.5" && json_at(j, "a.0.c") == "x\"yA" && json_at(j, "a.1") == "null" && flat_json("{\"a\":").len() == 0
+    let l = "{\"payload\":{\"rate_limits\":{\"primary\":{\"used_percent\":11.0,\"window_minutes\":43200,\"resets_at\":1800724513},\"secondary\":null}}}"
+    if codex_in([l], 5.0) is .Some(a) { assert a.windows.len() == 1 && a.windows[0].0 == "month" && a.windows[0].1.used == 11.0 } else { assert false }
+    let o = own_accounts("{\"accounts\":[{\"name\":\"X\",\"windows\":[{\"label\":\"week\",\"used\":4,\"of\":10}]}]}")
+    assert o.len() == 1 && o[0].windows[0].1.used == 40.0
+    let q = Quota { used: 50.0, ends: 9000.0, minutes: 300.0 }
+    assert pace_words(q, 0.0) == "lasts" && pace_words(Quota { used: 80.0, ends: 9000.0, minutes: 300.0 }, 0.0) != "lasts"
+}
+test "Steam's files" {
+    let l: Vec<str> = ["\t\"appid\"\t\t\"400\"", "\t\"name\"\t\t\"Portal\"", "\t\t\"path\"\t\t\"D:\\\\SteamLibrary\""]
+    assert steam_value(l, "name")[0] == "Portal" && steam_value(l, "path")[0] == "D:\\SteamLibrary" && steam_number("steam:400|c:\\x") == "400" && steam_number("Discord") == ""
+    assert same_program("d:\\g\\portal\\*", "d:\\g\\portal\\bin\\hl2.exe") && !same_program("d:\\g\\portal\\*", "d:\\g\\portal 2\\p.exe")
+}
+test "time with programs" {
+    let l: Vec<Spent> = []
+    spend(mut l, 100i64, "a", 5.0); spend(mut l, 100i64, "a", 5.0); spend(mut l, 140i64, "b", 5.0)
+    assert l.len() == 1 && l[0].name == "b" && hours_words(5400.0) == "1 h 30 min"
+}
+test "colours by daylight" { assert daylight(0x80efe6dcu32) == 0x802b1214u32 && daylight(0xff123456u32) == 0xff123456u32 }

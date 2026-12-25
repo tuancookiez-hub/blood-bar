@@ -66,6 +66,7 @@ priv const DRIVE: u64 = 700
 priv const CLEAN: u64 = 740
 priv const TASKS_HERE: u64 = 741
 priv const HEAVIEST: u64 = 6
+priv const TIME_HERE: u64 = 742
 
 priv fn disk_sheet(b: Bar, from: f64) -> Sheet needs { Shell, Look, std.Unsafe } {
     let (m, rows, all): (u64, Vec<Row>, u32) = (b.s.m, [Row.title("Disks")], Look.drives())
@@ -97,6 +98,7 @@ priv fn programs_sheet(b: Bar, memory: bool, from: f64) -> Sheet needs { Shell, 
         rows.push(Row.text(list[i].name, if memory { if list[i].memory < 1073741824.0 { "${(list[i].memory / 1048576.0).to_u64()} MB" } else { "${gigabytes(list[i].memory)} GB" } } else { "${std.text.fmt_f64_fixed(list[i].cpu * 100.0, 1)}%" }))
     }
     rows.push(Row.button(TASKS_HERE, "Task Manager"))
+    if b.conf.time && !memory && b.s.side == "" { rows.push(Row { note: "\u{203A}", ..Row.button(TIME_HERE, "Screen time") }) }
     Sheet { which: if memory { .Memory } else { .Processor }, rows, wide: 290.0, from }
 }
 /// The island under the pointer.
@@ -149,6 +151,7 @@ priv fn choose_detail(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, Look,
     if b.sheet.which is .Calendar { choose_calendar(mut b, id); return true }
     if !(b.sheet.which is .Disk || b.sheet.which is .Memory || b.sheet.which is .Processor) { return false }
     if id == 0 { return true }
+    if id == TIME_HERE { let s = time_sheet(b, b.sheet.from); show_sheet(mut b, move s); return true }
     shut(mut b)
     if id == CLEAN { let _ = open_as(b.s, "", "ms-settings:storagesense", "") }
     else if id == TASKS_HERE { let _ = open_as(b.s, "", "taskmgr.exe", "") }

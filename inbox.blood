@@ -145,6 +145,9 @@ priv fn inbox_read(mut b: Bar, list: u64) needs { Os, Com, Look, std.Unsafe } {
         if !known {
             let l = letter_from(note, id, m)
             changed = true
+            // A login code is one click from the clipboard, when the user wants that.
+            let code = if b.inbox.read && b.conf.codes { find_code("${l.title}  ${l.text}") } else { "" }
+            if code != "" { b.notices.push(Notice { title: code.clone(), text: "Login code. Click to copy it", from: "code:$code" }); next.push(l); let_go(note); continue }
             // What was there before is not news.
             if b.inbox.read && !b.conf.quiet && l.title != "" && b.notices.len() < 20 { b.notices.push(Notice { title: l.title.clone(), text: l.text.clone(), from: if l.from == "" { "inbox:" } else { l.from.clone() } }) }
             next.push(l)

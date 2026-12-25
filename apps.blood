@@ -37,6 +37,8 @@ priv fn place_of(f: Vec<str>) -> u64 { if f.len() < 5 { 0 } else { std.text.pars
 /// The same program, also when an update has put it in a folder of its own: chat\\chat.exe and chat\\app-2\\chat.exe.
 priv fn same_program(pin: str, open: str) -> bool {
     if pin == open { return true }
+    // A game is any program in its folder.
+    if pin.ends_with("\\*") { return open.starts_with(shorter(pin)) }
     let (a, b) = (pin.split("\\"), open.split("\\"))
     if a.len() < 4 || b.len() <= a.len() || a[a.len() - 1] != b[b.len() - 1] { return false }
     for i in 0..a.len() - 1 { if a[i] != b[i] { return false } }

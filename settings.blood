@@ -11,6 +11,19 @@ priv const PICK_PLACE: u64 = 789
 priv const PICK_SIZE: u64 = 856
 priv const PICK_COLOUR: u64 = 860
 priv const NEXT_UP: u64 = 858
+priv const PICK_SHADE: u64 = 861
+priv const PICK_TINT: u64 = 862
+priv const ALBUM: u64 = 863
+priv const CODES_ON: u64 = 864
+priv const TIME_ON: u64 = 865
+priv const CODEX_ON: u64 = 866
+priv const PICK_LEFT: u64 = 880
+priv const PICK_LIMITS: u64 = 881
+priv const PICK_KEYS: u64 = 882
+priv const SEE_TIMER: u64 = 883
+priv const SEE_TABS: u64 = 884
+priv const SEE_MONTH: u64 = 885
+priv const WALLS_OPEN: u64 = 886
 priv const NOTES_ON: u64 = 784
 priv const QUIET: u64 = 785
 priv const DATA: u64 = 786
@@ -19,6 +32,7 @@ priv const QUIT_HERE: u64 = 788
 /// How wide one choice of a row with several is.
 priv const CHOICE: f64 = 98.0
 
+priv fn mark(on: bool) -> str { if on { "\u{2713} " } else { "" } }
 priv fn card(r: Row) -> Row { Row { card: true, ..r.clone() } }
 priv fn with_note(r: Row, note: str) -> Row { Row { card: true, note: note.clone(), ..r.clone() } }
 /// `choices` stand in one text with | between them.
@@ -37,11 +51,14 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
         rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
+        rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
+        rows.push(pick(PICK_TINT, "Glass", "Clear|Normal|Solid", c.tint))
         rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", c.colour))
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
         rows.push(card(round_row(c.round)))
         rows.push(pick(PICK_CALM, "Motion", "Lively|Calm", if c.calm { 1 } else { 0 }))
-        rows.push(Row.text("Calm leaves out the splashes and moves faster", ""))
+        rows.push(card(Row.switch(ALBUM, "Music in the colour of its album", c.album)))
+        rows.push(card(Row { note: "\u{203A}", ..Row.button(WALLS_OPEN, "Wallpaper") }))
     } else if b.page == 2 {
         rows.push(pick(HIDE_BAR, "Hide by itself", "Never|If in the way|Always", c.hide))
         rows.push(Row.text("Touch the edge of the screen to bring it back", ""))
@@ -57,7 +74,12 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if main { rows.push(with_note(Row.switch(NOTES_ON, "Show notifications", c.notes), "From other programs, in the panel of the clock")) }
         rows.push(pick(PICK_PLACE, "Messages appear", "Above|In the bar", if c.inside { 1 } else { 0 }))
         rows.push(with_note(Row.switch(QUIET, "Do not disturb", c.quiet), "New ones wait quietly in that panel"))
-        rows.push(with_note(Row.switch(WARN, "Tell me about my AI limits", c.warn), "When one is nearly used up"))
+        if main {
+            rows.push(with_note(Row.switch(CODES_ON, "Offer login codes", c.codes), "One click copies the code in a message"))
+            rows.push(card(Row.switch(SEE_TIMER, "Timer in the clock's panel", c.see_timer)))
+            rows.push(card(Row.switch(SEE_TABS, "Messages, to-do and day there", c.see_tabs)))
+            rows.push(card(Row.switch(SEE_MONTH, "Month there", c.see_month)))
+        }
         rows.push(card(Row { note: "\u{203A}", ..Row.button(BANNERS, "Windows shows its own banners too") }))
     } else if b.page == 5 {
         if main {
@@ -66,15 +88,22 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
             rows.push(with_note(Row.switch(VOLUME_KEYS, "Volume keys", c.volume), "The bar shows the volume instead of Windows"))
             rows.push(with_note(Row.switch(TABS_SWITCH, "Alt+Tab", c.tabs), "Live windows; type to filter, Delete closes"))
         }
-        rows.push(Row.title("All shortcuts"))
-        for (a, what) in [("Start and search", "Win"), ("An app on the bar", "Win + 1 to 9"), ("Switch windows", "Alt + Tab"), ("Close a panel", "Esc")] { rows.push(card(Row.text(a, what))) }
+        if main && c.keys {
+            rows.push(Row.text("Which of them the bar takes. The others stay with Windows", ""))
+            rows.push(chips(PICK_KEYS, "${mark(c.key_n)}Win+1 to 9|${mark(c.key_a)}Win+A|${mark(c.key_b)}Win+B|${mark(c.key_s)}Win+S"))
+        }
     } else if b.page == 6 {
         rows.push(card(Row.switch(SHOW + 5, "Show on the bar", c.shown[5])))
+        rows.push(pick(PICK_LEFT, "Numbers", "Used|Left", if c.left { 1 } else { 0 }))
+        rows.push(pick(PICK_LIMITS, "On the bar", "All|Shortest|Longest", c.limits))
+        rows.push(with_note(Row.switch(CODEX_ON, "Codex too", c.codex), "Reads the limits from its session files on this PC"))
         rows.push(with_note(Row.switch(WARN, "Tell me about my limits", c.warn), "At 80% and at 95%"))
         rows.push(Row.text("Read from what Claude Code keeps on this PC", ""))
+        rows.push(Row.text("Numbers of your own: limits.json in the settings folder", ""))
     } else if b.page == 7 {
         for t in ["The bar never goes online. It has no updater and no account.", "Notifications are only read if you switch them on, and not kept.", "Keys are only watched if you switch a shortcut on."] { rows.push(Row.text(t, "")) }
         if main { rows.push(with_note(Row.switch(CLIPS_ON, "Remember what I copy", c.clips), "Texts only, until the bar ends. Private ones are skipped")) }
+        if main { rows.push(with_note(Row.switch(TIME_ON, "Count screen time", c.time), "Per program, kept 30 days on this PC. Under Processor")) }
         rows.push(card(Row { note: "\u{203A}", ..Row.button(DATA, "Open the folder with my settings") }))
     } else {
         rows.push(card(Row.text("Blood bar", "0.1, early")))
@@ -134,14 +163,20 @@ priv fn draw_pick(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, 
 }
 /// True when the row was one of these. `.None` of the answer's second part means the bar goes on.
 priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
-    if id == PICK_LOOK || id == PICK_CALM || id == PICK_PLACE || id == PICK_SIZE || id == PICK_COLOUR || id == HIDE_BAR {
+    let names: u64 = 0
+    for r in b.child.rows { if r.id == id && r.kind is .Pick { names = r.note.split("|").len() } }
+    if names > 0 {
         let p = side_place(b).panel
-        let n: u64 = if id == HIDE_BAR { 3 } else if id == PICK_SIZE || id == PICK_COLOUR { 4 } else { 2 }
+        let n = names
         let at = (b.px - (p.x + p.half - 18.0 - CHOICE * n.to_f64())) / CHOICE
         if at < 0.0 || at >= n.to_f64() { return true }
         let k = at.to_u64()
         if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
         else if id == PICK_CALM { b.conf.calm = k == 1 }
+        else if id == PICK_SHADE { b.conf.shade = k; let light = k == 1 || (k == 2 && !is_dark(b.s)); b.s.light = light }
+        else if id == PICK_TINT { b.conf.tint = k }
+        else if id == PICK_LEFT { b.conf.left = k == 1 }
+        else if id == PICK_LIMITS { b.conf.limits = k }
         else if id == PICK_COLOUR { b.conf.colour = k }
         else if id == PICK_SIZE { b.conf.size = k; size_look(mut b) }
         // Shows itself once the settings are closed.
@@ -152,6 +187,19 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == QUIET { b.conf.quiet = !b.conf.quiet }
     else if id == FILES_ON { b.conf.files = !b.conf.files }
     else if id == VOLUME_KEYS { b.conf.volume = !b.conf.volume }
+    else if id == PICK_KEYS {
+        let p = page_part(side_place(b).panel, b.child.nav)
+        let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 4.0), 0.0, 3.0).to_u64()
+        if k == 0 { b.conf.key_n = !b.conf.key_n } else if k == 1 { b.conf.key_a = !b.conf.key_a } else if k == 2 { b.conf.key_b = !b.conf.key_b } else { b.conf.key_s = !b.conf.key_s }
+    }
+    else if id == ALBUM { b.conf.album = !b.conf.album }
+    else if id == CODES_ON { b.conf.codes = !b.conf.codes }
+    else if id == TIME_ON { b.conf.time = !b.conf.time }
+    else if id == CODEX_ON { b.conf.codex = !b.conf.codex; b.limits_next = 0.0 }
+    else if id == SEE_TIMER { b.conf.see_timer = !b.conf.see_timer }
+    else if id == SEE_TABS { b.conf.see_tabs = !b.conf.see_tabs }
+    else if id == SEE_MONTH { b.conf.see_month = !b.conf.see_month }
+    else if id == WALLS_OPEN { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return true }
     else if id == NEXT_UP { b.conf.next_up = !b.conf.next_up; b.events.next = 0.0 }
     else if id == DAY_FILES { calendars_open(mut b); return true }
     else if id == CLIPS_ON { b.conf.clips = !b.conf.clips }

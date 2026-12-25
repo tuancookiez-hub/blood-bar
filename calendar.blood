@@ -54,9 +54,9 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     let (_, _, day) = today(b.s)
     let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: hello, note: "$day ${MONTHS[(month - 1i64).to_u64()]} $year", on: false }]
     let runs = b.timer_ends > 0.0
-    for r in timer_rows(b) { rows.push(r.clone()) }
+    if b.conf.see_timer || runs { for r in timer_rows(b) { rows.push(r.clone()) } }
     let n = b.inbox.list.len()
-    if b.s.side == "" {
+    if b.s.side == "" && b.conf.see_tabs {
         let open: u64 = 0
         for t in b.todo.list { if !t.done { open = open + 1 } }
         rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n > 0 { "$n waiting" } else { "" } } else if open > 0 { "$open open" } else { "" }, note: "Messages|To do|Day", on: false, slot: b.todo.tab })
@@ -74,6 +74,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
             rows.push(Row.button(CLEAR_ALL, "Clear all"))
         }
     }
+    if !b.conf.see_month { return Sheet { which: .Calendar, rows, wide: 400.0, from } }
     rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false })
     rows.push(Row { slot: at.to_u64(), kind: .Month, id: if b.s.side == "" { MONTH_DAYS } else { 0 }, text: month_marks(b, day_number(at / 12i64, at % 12i64 + 1i64, 1i64), month_length(at / 12i64, at % 12i64 + 1i64).to_u64()), note: "", on: false })
     Sheet { which: .Calendar, rows, wide: 400.0, from }

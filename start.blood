@@ -105,6 +105,7 @@ priv fn start_load(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
             let_go(b.start.source)
             b.start.source = 0
             let all = b.start.coming.clone()
+            for g in steam_games(b.s) { if !all.any({ p => p.name.lower() == g.name.lower() }) { all.push(g.clone()) } }
             all.sort_by { (a: Program, c: Program) -> Ordering => { let (x, y) = (a.name.lower(), c.name.lower()); if x < y { .Less } else if x > y { .Greater } else { .Equal } } }
             b.start.programs = all
             b.start.coming.clear()
@@ -131,7 +132,7 @@ priv const POWER_WIDE: f64 = 36.0
 priv fn start_x(b: Bar) -> f64 { b.parts[3].0 + 5.0 + START_WIDE / 2.0 }
 priv fn on_start(b: Bar) -> bool { std.f64.abs(b.px - start_x(b)) <= START_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
 priv fn start_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Start }
-priv fn program_file(p: Program) -> str { "shell:AppsFolder\\${p.id}" }
+priv fn program_file(p: Program) -> str { let game = steam_number(p.id); if game != "" { return "steam://rungameid/$game" }; "shell:AppsFolder\\${p.id}" }
 priv fn picture_slot(b: Bar, id: str) -> u64 { for i in 0..PICTURES { if b.start.pictures[i].0 == id { return ICONS_START + i } }; 0 }
 
 /// Side of a program in the grid, how many stand in a row, and how many rows of all programs show.
@@ -316,7 +317,7 @@ priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, 
         let old: u64 = 0
         for j in 0..PICTURES { if b.start.pictures[j].1 < b.start.pictures[old].1 { old = j } }
         b.start.pictures[old] = (p.id.clone(), now)
-        if !b.s.icon_load(ICONS_START + old, program_file(p)) { b.s.icon_clear(ICONS_START + old) }
+        if !b.s.icon_load(ICONS_START + old, program_picture(b.s, p)) { b.s.icon_clear(ICONS_START + old) }
         start_show(mut b)
         return
     }

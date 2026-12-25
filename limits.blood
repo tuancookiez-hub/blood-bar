@@ -1,0 +1,190 @@
+/// What is left of the plans of other AI programs: Codex writes it into the files of its sessions, and the user can keep a file of their own.
+/// Of the sessions only the lines with limits are used. Off until the user wants it.
+namespace bloodbar
+
+// ---- JSON, as a flat list of paths and values ----
+priv struct Json { c: Vec<u32>, i: u64, out: Vec<(str, str)>, bad: bool, deep: u64 }
+priv fn Json.gap(mut j: Json) { while j.i < j.c.len() && j.c[j.i] <= 32u32 { j.i = j.i + 1 } }
+priv fn Json.next(j: Json) -> u32 { if j.i < j.c.len() { j.c[j.i] } else { 0u32 } }
+priv fn Json.text(mut j: Json) -> str {
+    let out = ""
+    j.i = j.i + 1
+    while true {
+        let c = j.next()
+        if c == 0u32 { j.bad = true; return out }
+        j.i = j.i + 1
+        if c == 34u32 { return out }
+        if c != 92u32 { out.push_scalar(c); continue }
+        let e = j.next()
+        j.i = j.i + 1
+        if e == 117u32 {
+            let n = 0u32
+            for _ in 0..4u64 { let d = small(j.next()); j.i = j.i + 1; n = n * 16u32 + if d >= 97u32 && d <= 102u32 { d - 87u32 } else if d >= 48u32 && d <= 57u32 { d - 48u32 } else { 0u32 } }
+            out.push_scalar(if n >= 0xD800u32 && n < 0xE000u32 { 0xFFFDu32 } else { n })
+        } else { out.push_scalar(if e == 110u32 { 10u32 } else if e == 116u32 { 9u32 } else if e == 114u32 { 13u32 } else { e }) }
+    }
+    out
+}
+priv fn Json.value(mut j: Json, path: str) {
+    j.deep = j.deep + 1
+    if j.deep > 40 { j.bad = true; return }
+    j.gap()
+    let open = j.next()
+    if open == 34u32 { let t = j.text(); j.out.push((path.clone(), t)) }
+    else if open == 123u32 || open == 91u32 {
+        j.i = j.i + 1
+        let n: u64 = 0
+        while !j.bad {
+            j.gap()
+            let c = j.next()
+            if c == 125u32 || c == 93u32 { j.i = j.i + 1; break }
+            if c == 44u32 { j.i = j.i + 1; continue }
+            if open == 123u32 {
+                if c != 34u32 { j.bad = true; break }
+                let key = j.text()
+                j.gap()
+                if j.next() != 58u32 { j.bad = true; break }
+                j.i = j.i + 1
+                j.value(if path == "" { key } else { "$path.$key" })
+            } else { j.value(if path == "" { "$n" } else { "$path.$n" }); n = n + 1 }
+        }
+    } else {
+        let t = ""
+        while j.next() > 32u32 && j.next() != 44u32 && j.next() != 125u32 && j.next() != 93u32 { t.push_scalar(j.next()); j.i = j.i + 1 }
+        if t == "" { j.bad = true } else { j.out.push((path.clone(), t)) }
+    }
+    j.deep = j.deep - 1
+}
+/// `{"a":[{"b":1}]}` becomes `a.0.b` with `1`. Empty when it is damaged.
+pub fn flat_json(t: str) -> Vec<(str, str)> { let j = Json { c: signs(t), i: 0, out: [], bad: false, deep: 0 }; j.value(""); if j.bad { [] } else { j.out } }
+priv fn json_at(all: Vec<(str, str)>, path: str) -> str { for (p, v) in all { if p == path { return v.clone() } }; "" }
+priv fn json_number(all: Vec<(str, str)>, path: str) -> f64 { std.num.parse_f64(json_at(all, path)) ?? -1.0 }
+
+// ---- accounts ----
+@derive(Copy)
+pub struct Quota { used: f64, ends: f64, minutes: f64 }
+pub struct Account { name: str, windows: Vec<(str, Quota)>, seen: f64 }
+pub fn span_name(minutes: f64) -> str { if minutes <= 0.0 { "" } else if minutes < 1440.0 { "${(minutes / 60.0 + 0.5).to_u64()}h" } else if minutes < 9000.0 { "${(minutes / 1440.0 + 0.5).to_u64()}d" } else if minutes < 20000.0 { "week" } else { "month" } }
+/// The last limits in the lines of a Codex session.
+pub fn codex_in(lines: Vec<str>, seen: f64) -> Option<Account> {
+    let i = lines.len()
+    while i > 0 {
+        i = i - 1
+        if !lines[i].contains("\"rate_limits\"") { continue }
+        let all = flat_json(lines[i])
+        let out = Account { name: "Codex", windows: [], seen }
+        for k in ["primary", "secondary"] {
+            let base = "payload.rate_limits.$k"
+            let used = json_number(all, "$base.used_percent")
+            if used < 0.0 { continue }
+            let minutes = json_number(all, "$base.window_minutes")
+            let ends = json_number(all, "$base.resets_at")
+            if ends < 0.0 { let after = json_number(all, "$base.resets_in_seconds"); ends = if after >= 0.0 { seen + after } else { 0.0 } }
+            out.windows.push((span_name(minutes), Quota { used, ends, minutes }))
+        }
+        if out.windows.len() > 0 { return .Some(out) }
+    }
+    .None
+}
+/// The user's own file: `{"accounts":[{"name":"X","windows":[{"label":"week","used":4,"of":10,"resets_at":"2026-12-31T00:00:00Z"}]}]}`.
+pub fn own_accounts(text: str) -> Vec<Account> {
+    let (all, out): (Vec<(str, str)>, Vec<Account>) = (flat_json(text), [])
+    for i in 0..8u64 {
+        let name = json_at(all, "accounts.$i.name")
+        if name == "" { break }
+        let a = Account { name, windows: [], seen: 0.0 }
+        for k in 0..4u64 {
+            let base = "accounts.$i.windows.$k"
+            let used = json_number(all, "$base.used")
+            if used < 0.0 { break }
+            let of = json_number(all, "$base.of")
+            let when = json_at(all, "$base.resets_at")
+            let ends = if when.contains("T") { moment(when) } else { std.f64.max(std.num.parse_f64(when) ?? 0.0, 0.0) }
+            a.windows.push((json_at(all, "$base.label"), Quota { used: std.f64.clamp(used / (if of > 0.0 { of } else { 100.0 }) * 100.0, 0.0, 100.0), ends, minutes: 0.0 }))
+        }
+        if a.windows.len() > 0 { out.push(a) }
+    }
+    out
+}
+priv const LIMIT_FILE: str = "limits.json"
+priv const TAIL: u64 = 524288
+
+/// When a file was last written, or 0.
+priv fn file_stamp(path: str, m: u64) -> u64 needs { Peek, std.Unsafe } {
+    let _ = put_text(m + 1024, 1000, path)
+    if Peek.file(m + 1024, 0i32, m) == 0i32 { 0 } else { get(m + 20).to_u64() | (get(m + 24).to_u64() << 32) }
+}
+/// The last part of a file, in lines.
+priv fn tail_read(s: Screen, path: str) -> Vec<str> needs { Os, Peek, std.Unsafe } {
+    let _ = put_text(s.m + 1024, 1000, path)
+    let f = Os.file(s.m + 1024, 0x80000000u32, 7u32, 0, 3u32, 128u32, 0)
+    if f == -1i64 { return [] }
+    let _ = Peek.seek(f, -(TAIL.to_i64()), 0, 2u32)
+    let p = Os.memory(TAIL)
+    put(s.m, 0u32)
+    let _ = Os.file_read(f, p, TAIL.to_u32(), s.m, 0)
+    let _ = Os.close_handle(f.to_u64())
+    let n = get(s.m).to_u64()
+    let out: Vec<str> = []
+    if n > 0 {
+        let b = std.bytes.Bytes.zeroed(n)
+        let _ = Os.copy_out(mut b.slice_mut(0, n), p, n)
+        for l in std.text.from_utf8_lossy(b.view_range(0, n)).lines() { if l.contains("\"rate_limits\"") { out.push(l.clone()) } }
+    }
+    Os.memory_free(p)
+    out
+}
+/// The names in a folder, the last ones first.
+priv fn last_names(dir: str, m: u64, most: u64) -> Vec<str> needs { Shell, std.Unsafe } {
+    let all: Vec<str> = [e.0.clone() for e in inside(dir, m)]
+    all.sort_by { (a: str, b: str) -> Ordering => if a > b { .Less } else if a < b { .Greater } else { .Equal } }
+    let out: Vec<str> = []
+    for i in 0..std.num.min(all.len(), most) { out.push(all[i].clone()) }
+    out
+}
+priv fn limits_look(mut b: Bar, now: f64) needs { Os, Shell, Peek, std.Unsafe } {
+    if now < b.limits_next { return }
+    b.limits_next = now + 20.0
+    let (m, list, user): (u64, Vec<Account>, str) = (b.s.m, [], b.home.split("\\AppData\\")[0].clone())
+    if b.conf.codex {
+        let files: Vec<(u64, str)> = []
+        let root = "$user\\.codex\\sessions"
+        for y in last_names(root, m, 2) { for mo in last_names("$root\\$y", m, 2) { for d in last_names("$root\\$y\\$mo", m, 3) {
+            let dir = "$root\\$y\\$mo\\$d"
+            for f in last_names(dir, m, 40) { if f.ends_with(".jsonl") { files.push((file_stamp("$dir\\$f", m), "$dir\\$f")) } }
+        } } }
+        files.sort_by { (a: (u64, str), c: (u64, str)) -> Ordering => if a.0 > c.0 { .Less } else if a.0 < c.0 { .Greater } else { .Equal } }
+        if files.len() > 0 && files[0].0 == b.codex_stamp { for a in b.accounts { if a.name == "Codex" { list.push(a.clone()) } } }
+        else {
+            for i in 0..std.num.min(files.len(), 4) {
+                if codex_in(tail_read(b.s, files[i].1), files[i].0.to_f64() / 10000000.0 - 11644473600.0) is .Some(a) { list.push(a); b.codex_stamp = files[0].0; break }
+            }
+        }
+    }
+    let own = ""
+    for l in lines_read(b.s, b.home, LIMIT_FILE) { own.push(l); own.push("\n") }
+    if own != "" { for a in own_accounts(own) { list.push(a.clone()) } }
+    b.accounts = list
+}
+/// Those of a plan the user wants to see on the bar: all, the first, or the last.
+priv fn shown_windows(b: Bar, a: Account) -> Vec<(str, Quota)> {
+    if b.conf.limits == 0 || a.windows.len() < 2 { return a.windows.clone() }
+    [a.windows[if b.conf.limits == 1 { 0 } else { a.windows.len() - 1 }].clone()]
+}
+priv fn used_words(b: Bar, used: f64) -> str { "${(if b.conf.left { std.f64.max(100.0 - used, 0.0) } else { used } + 0.5).to_u64()}%" }
+priv fn claude_account(b: Bar) -> Account {
+    let a = Account { name: "Claude", windows: [], seen: b.claude.limits.asked }
+    if b.claude.limits.short is .Some(l) { a.windows.push(("5h", Quota { used: l.used, ends: l.ends, minutes: 300.0 })) }
+    if b.claude.limits.week is .Some(l) { a.windows.push(("week", Quota { used: l.used, ends: l.ends, minutes: 10080.0 })) }
+    a
+}
+/// At this pace, will it last until it starts over? `now` and `ends` in seconds.
+pub fn pace_words(q: Quota, now: f64) -> str {
+    let long = q.minutes * 60.0
+    if long <= 0.0 || q.ends <= now || q.used < 1.0 { return "" }
+    let gone = std.f64.max(long - (q.ends - now), 60.0)
+    // Too early to say anything.
+    if gone < long * 0.05 { return "" }
+    let dry = now + gone * (100.0 - q.used) / q.used
+    if dry >= q.ends { "lasts" } else { "empty ${until(dry - now)}" }
+}

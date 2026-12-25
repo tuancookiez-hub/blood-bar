@@ -6,6 +6,7 @@ pub shareable extern service Peek {
     priv fn open(root: i64, key: u64, none: u32, rights: u32, out: u64) -> i32 = "RegOpenKeyExW";
     priv fn each(k: u64, i: u32, name: u64, n: u64, a: u64, b: u64, c: u64, d: u64) -> i32 = "RegEnumKeyExW";
     priv fn shut(k: u64) -> i32 = "RegCloseKey";
+    priv fn seek(f: i64, by: i64, out: u64, from: u32) -> i32 = "SetFilePointerEx";
     priv fn file(name: u64, level: i32, out: u64) -> i32 = "GetFileAttributesExW";
 }
 

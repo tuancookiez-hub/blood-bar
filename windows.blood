@@ -184,6 +184,8 @@ pub struct Screen {
     composer: u64 = 0, composed: u64 = 0, visual: u64 = 0
     writer: u64 = 0, styles: Vec<Style>, icons: Vec<u64>
     side: str = ""
+    // Light: every colour is turned to its counterpart. And the colour of the album cover.
+    light: bool = false, cover_red: f64 = 0.6, cover_green: f64 = 0.6, cover_blue: f64 = 0.6
     // How large the user wants it, beside what Windows says of the screen.
     size: f64 = 1.0
     // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
@@ -604,7 +606,14 @@ pub fn Screen.sheet(s: Screen, x: f64, w: f64, top: f64, height: f64) needs { Co
     let _ = Com.picture(at(s.pen, 85), s.pen, s.still, s.m + 16, 1.0f32, 0, s.m, 0)
 }
 priv fn put_box(at: u64, x: f64, y: f64, w: f64, h: f64) needs { std.Unsafe } { put_f(at, x); put_f(at + 4, y); put_f(at + 8, x + w); put_f(at + 12, y + h) }
-fn Screen.colour(s: Screen, c: u32) needs { Com, std.Unsafe } {
+/// The same place in the light look.
+pub fn daylight(c: u32) -> u32 {
+    let rgb = c & 0xffffffu32
+    for (dark, light) in [(0xefe6dcu32, 0x2b1214u32), (0xb9a7a0u32, 0x76585au32), (0xffffffu32, 0x4a1014u32), (0x1a0305u32, 0xfff6f2u32), (0xff5a5cu32, 0xc21a20u32), (0x6fa8ffu32, 0x1f5fc4u32), (0x86dd5cu32, 0x35800fu32), (0xc48affu32, 0x8a3fd0u32), (0x8fc7ffu32, 0x1b6fb8u32), (0xffb84du32, 0xa86400u32), (0x0c0406u32, 0xf3dfdau32), (0x10151au32, 0xe8eef2u32), (0x000000u32, 0x7a3030u32)] { if rgb == dark { return (c & 0xff000000u32) | light } }
+    c
+}
+fn Screen.colour(s: Screen, given: u32) needs { Com, std.Unsafe } {
+    let c = if s.light { daylight(given) } else { given }
     for (i, shift) in [(0u64, 16u32), (1u64, 8u32), (2u64, 0u32), (3u64, 24u32)] { put_f(s.m + 128 + i * 4, ((c >> shift) & 255u32).to_f64() / 255.0) }
     let _ = Com.c1(at(s.ink, 8), s.ink, s.m + 128)
 }
@@ -659,14 +668,16 @@ pub fn Screen.line(s: Screen, x0: f64, y0: f64, x1: f64, y1: f64, w: f64, c: u32
 }
 
 /// `what` is a file, or shell:AppsFolder\ and an app's name.
-pub fn Screen.icon_load(mut s: Screen, slot: u64, what: str) -> bool needs { Os, Com, std.Unsafe } {
+pub fn Screen.icon_load(mut s: Screen, slot: u64, what: str) -> bool needs { Os, Com, std.Unsafe } { s.shell_picture(slot, what, 64, if what.ends_with(".jpg") || what.ends_with(".png") { 0x108 } else { 0x104 }) }
+/// `how`: 0x4 only its icon, 0x8 only its picture, 0x20 cut to a square, 0x100 made larger if need be.
+pub fn Screen.shell_picture(mut s: Screen, slot: u64, what: str, size: u64, how: u64) -> bool needs { Os, Com, std.Unsafe } {
     let (m, out) = (s.m, s.m + 512)
     if slot >= ICONS || s.pen == 0 { return false }
     let _ = put_text(m + 1024, 1000, what)
     if Os.item(m + 1024, 0, put_id(m, ID_ITEM_PICTURE), out) < 0i32 { return false }
     let item = get_long(out)
     put_long(out, 0)
-    let got = Com.c3(at(item, 3), item, 64 | (64u64 << 32), 0x104, out)
+    let got = Com.c3(at(item, 3), item, size | (size << 32), how, out)
     let_go(item)
     let b = get_long(out)
     if got < 0i32 || b == 0 { return false }

@@ -11,7 +11,8 @@ cbuffer Bar : register(b0) {
     float4 U;                        // how far it is drawn out, then where and how deep the bar sinks
     float4 M;                        // the second panel, which grows out of the first: centre, half size
     float4 H;                        // its root x and y, how far it has grown, and to which side
-    float4 J;                        // 1 when the first panel grows like flesh too, 2 when it is a pool above the bar, 3 when it lies between the islands, how round every corner is, and the colour
+    float4 J;                        // 1 when the first panel grows like flesh too, 2 when it is a pool above the bar, 3 when it lies between the islands, how round every corner is, the colour, and 1 when it is light
+    float4 V;                        // how solid the glass is, and the colour of the album cover; below 0 when there is none
 };
 Texture2D<float> free_blood : register(t0);
 SamplerState smooth_ : register(s0);
@@ -195,8 +196,13 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     c += float3(0.8, 0.16, 0.16) * pow(s, 22) * lerp(0.13, 0.04, dry);
     // Another colour: what is red beyond its grey becomes that one, and the light on it stays white.
     if (J.z > 0.5) c = c.g + max(c.r - c.g, 0) * (J.z < 1.5 ? float3(0.10, 0.36, 1.30) : J.z < 2.5 ? float3(0.26, 0.86, 0.06) : float3(0.66, 0.12, 1.15));
+    // The island with the music takes the colour of the album.
+    if (V.y >= 0) c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * smoothstep(5, -7, abs(p.x - B[4].x) - B[4].z) * step(T.y - 5, p.y));
+    // By daylight it is pale like plasma, with the colour left at its rim and in thin threads.
+    if (J.w > 0.5) c = lerp(lerp(c * 2.3 + 0.10, float3(0.955, 0.895, 0.885) + 0.05 * pow(s, 60), smoothstep(0.5, 8, t)), c * 2.2, 0.85 * thin);
     float3 glass = lerp(float3(0.10, 0.13, 0.16), float3(0.045, 0.06, 0.075), smoothstep(0, 12, t)) + float3(0.55, 0.65, 0.72) * exp(-t * 1.1) * (0.25 + 0.4 * max(-g.y, 0));
+    if (J.w > 0.5) glass = lerp(float3(0.99, 0.995, 1), float3(0.90, 0.925, 0.945), smoothstep(0, 12, t));
     c = lerp(c, glass, G);
-    float solid = lerp(0.985, 0.86, G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
+    float solid = lerp(0.985, lerp(0.30, 0.985, V.x), G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
     return float4(saturate(c) * solid * m, lerp(shade, solid, m));
 }

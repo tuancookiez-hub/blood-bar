@@ -25,13 +25,18 @@ pub fn tell_limit(mut told: Vec<Told>, name: str, l: Limit) -> bool {
     level > 0
 }
 priv fn warn_limits(mut b: Bar, now: f64) {
-    if !b.conf.warn || b.s.side != "" || now - b.claude.limits.asked > 3600.0 { return }
+    if !b.conf.warn || b.s.side != "" { return }
     for (name, limit) in [("5 hour", b.claude.limits.short), ("weekly", b.claude.limits.week)] {
+        if now - b.claude.limits.asked > 3600.0 { break }
         if limit is .Some(l) {
             if l.ends > 0.0 && now >= l.ends { continue }
             if tell_limit(mut b.told, name, l) { b.notices.push(Notice { title: "Claude: ${(l.used + 0.5).to_u64()}% of the $name limit used", text: "It starts over ${until(l.ends - now)}", from: "claude:" }) }
         }
     }
+    for a in b.accounts { for (span, q) in a.windows {
+        if q.ends > 0.0 && now >= q.ends { continue }
+        if tell_limit(mut b.told, "${a.name} $span", Limit { used: q.used, ends: q.ends }) { b.notices.push(Notice { title: "${a.name}: ${(q.used + 0.5).to_u64()}% of the limit used", text: "It starts over ${until(q.ends - now)}", from: "claude:" }) }
+    } }
 }
 
 /// `bloodbar --say title text` leaves a message for the running bar.
@@ -62,6 +67,7 @@ priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.
     b.showing = ""
     shut(mut b)
     if from == "" { return }
+    if from.starts_with("code:") { let c = from.replace("code:", ""); if copy_text(b.s, c) { b.notices.push(Notice { title: c, text: "Copied" }) }; return }
     if from == "claude:" {
         let (x, w) = b.parts[5]
         let s = claude_sheet(b, if w > 0.0 { x + w / 2.0 } else { b.s.wide() / 2.0 })
