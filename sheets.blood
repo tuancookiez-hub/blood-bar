@@ -92,22 +92,16 @@ priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { no
 priv fn round_row(r: f64) -> Row { Row { text: "Roundness", note: "${r.to_u64()}", ..Row.slider(ROUND, r / HALF) } }
 /// The corners follow the slider while it is held.
 priv fn round_along(mut b: Bar) {
-    let p = if has_side(b) { side_place(b).panel } else { b.sheet.place(b.goo.y - HALF, b.s.wide()) }
+    let p = if has_side(b) { page_part(side_place(b).panel, b.child.nav) } else { b.sheet.place(b.goo.y - HALF, b.s.wide()) }
     let r = std.f64.floor(slider_after(p, b.px, LABEL) * HALF + 0.5)
     if r == b.conf.round { return }
     b.conf.round = r
     b.goo.round = r
     for i in 0..b.sheet.rows.len() { if b.sheet.rows[i].id == ROUND { b.sheet.rows[i] = round_row(r) } }
-    for i in 0..b.child.rows.len() { if b.child.rows[i].id == ROUND { b.child.rows[i] = round_row(r) } }
+    for i in 0..b.child.rows.len() { if b.child.rows[i].id == ROUND { b.child.rows[i] = card(round_row(r)) } }
     b.stale = true
 }
-priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
-    // Only the main bar can do these.
-    let rows: Vec<Row> = if b.s.side == "" { [Row.title("Taskbar"), Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), Row.switch(KEYS_SWITCH, "Windows key opens Start here", b.conf.keys), Row.switch(TABS_SWITCH, "Alt+Tab opens here", b.conf.tabs)] } else { [] }
-    for r in [Row.title("Look"), Row.switch(GLASS, "Glass instead of blood", b.conf.glass), round_row(b.conf.round), Row.switch(CALM, "Calm, without splashes", b.conf.calm), Row.switch(SCREENS, "On every screen", b.conf.screens), Row.switch(WARN, "Warn when Claude runs out", b.conf.warn), Row { note: HIDES[b.conf.hide].1.clone(), ..Row.button(HIDE_BAR, "Hide the bar") }, Row.title("On the bar")] { rows.push(r.clone()) }
-    for i in 0..PARTS.len() { if i != 3 { rows.push(Row.switch(SHOW + i, PARTS[i].1, b.conf.shown[i])) } }
-    Sheet { which: .Settings, rows, wide: 320.0, from }
-}
+
 priv fn claude_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
     let now = date_now(b.s)
     let rows: Vec<Row> = [Row.title("Claude limit")]
@@ -207,13 +201,9 @@ priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home,
 priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
-    if i >= CHILD && (id == TABS_SWITCH || id == HIDE_BAR) {
-        if id == TABS_SWITCH { b.conf.tabs = !b.conf.tabs; row_on(mut b, i, b.conf.tabs) }
-        else { b.conf.hide = (b.conf.hide + 1) % HIDES.len(); b.child.rows[i - CHILD].note = HIDES[b.conf.hide].1.clone() }
-        save(b)
-        b.stale = true
-        return true
-    }
+    if i >= CHILD && choose_setting(mut b, id) { return true }
+    if id == QUIT_HERE { if b.s.side != "" { quit_other() }; return false }
+    if b.sheet.which is .Start && id >= TILE_PINS && id < TILE_ALL + 20 { choose_tile(mut b, id); return true }
     if choose_detail(mut b, id) { return true }
     if id >= PREVIEW && id < TRAY_ROW { choose_preview(mut b, id - PREVIEW); return true }
     if b.sheet.which is .More {
@@ -324,7 +314,8 @@ priv fn reached(b: Bar, y: f64) -> f64 {
     std.f64.clamp((g.panel.tall * high - 20.0 - std.f64.abs(y - middle)) / 18.0 + high * high, 0.0, 1.0) * std.f64.clamp((wide - 0.9) / 0.1, 0.0, 1.0)
 }
 priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u64) needs { Com, std.Unsafe, Look } {
-    let (x, w, y) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0, p.y - p.tall + RIM)
+    let (x, w, y) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM)
+    if s.nav > 0.0 { let k = std.f64.clamp((b.goo.side.x - 0.5) * 2.5, 0.0, 1.0); draw_nav(mut b, red, p, std.f64.min(shown, k)) }
     for i in 0..s.rows.len() {
         let r = s.rows[i].clone()
         let h = r.tall()
@@ -332,7 +323,8 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         // A preview that still grows shows only what fits.
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Shots) && !(r.kind is .Chips) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Shots) && !(r.kind is .Chips) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -340,6 +332,20 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), r.note)
             }
             .Icons => {}
+            .Space => {}
+            .Pick => draw_pick(mut b, red, r, x, y, w, h, k)
+            .Hello => {
+                b.s.write(x, y + 4.0, w - 120.0, 26.0, 18.0, 600i32, 0i32, fade(BONE, k), r.text)
+                b.s.write(x, y + 29.0, w - 120.0, 20.0, 12.5, 400i32, 0i32, fade(DIM, k), r.note)
+                b.s.write(x + w - 150.0, y, 150.0, h - 4.0, 25.0, 600i32, 2i32, fade(red, k), b.time)
+            }
+            .Letter => {
+                b.s.write(x, y + 5.0, w - 84.0, 22.0, 13.0, 600i32, 0i32, fade(BONE, k), r.text)
+                b.s.write(x, y + 27.0, w - 28.0, 20.0, 12.0, 400i32, 0i32, fade(DIM, k), r.note)
+                b.s.write(x + w - 84.0, y + 5.0, 58.0, 22.0, 11.5, 400i32, 2i32, fade(DIM, k), ago(r.level))
+                b.s.sign(x + w - 16.0, y + 9.0, 10.0, fade(DIM, k), 0xE8BBu32)
+            }
+            .Tiles => draw_tiles(mut b, r, x, y, w, k)
             .Shots => draw_shots(mut b, red, k)
             .Meter => {
                 b.s.write(x, y + 2.0, w, 24.0, 13.0, 600i32, 0i32, fade(BONE, k), r.text)
@@ -398,7 +404,11 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), if r.note == "" { percent(r.level) } else { r.note.clone() })
             }
             .Switch => {
-                b.s.write(x, y, w - 44.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                if r.note == "" { b.s.write(x, y, w - 44.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text) }
+                else {
+                    b.s.write(x, y + 8.0, w - 44.0, 22.0, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                    b.s.write(x, y + 28.0, w - 44.0, 18.0, 12.0, 400i32, 0i32, fade(DIM, k), r.note)
+                }
                 let (sx, sy) = (x + w - 34.0, y + h / 2.0 - 9.0)
                 b.s.block(sx, sy, 34.0, 18.0, 9.0, fade(if r.on { red } else { 0x50efe6dcu32 }, k))
                 b.s.block(sx + if r.on { 18.0 } else { 2.0 }, sy + 2.0, 14.0, 14.0, 7.0, fade(BONE, k))

@@ -12,6 +12,8 @@ pub struct Start {
     source: u64, coming: Vec<Program>, next: f64
     // `answers` are what is not a program.
     answers: Vec<Answer>
+    // Whether the arrows were used.
+    moved: bool
     query: str, found: Vec<u64>, chosen: u64, first: u64
     // The pictures that are loaded: whose, and when they were last wanted.
     pictures: Vec<(str, f64)>
@@ -22,7 +24,7 @@ pub struct Start {
 }
 priv const PICTURES: u64 = 64
 pub fn Start.new() -> Start {
-    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, sure: 0, sure_until: 0.0 }
+    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], moved: false, query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, sure: 0, sure_until: 0.0 }
 }
 
 // ---- finding ----
@@ -132,7 +134,67 @@ priv fn start_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Start }
 priv fn program_file(p: Program) -> str { "shell:AppsFolder\\${p.id}" }
 priv fn picture_slot(b: Bar, id: str) -> u64 { for i in 0..PICTURES { if b.start.pictures[i].0 == id { return ICONS_START + i } }; 0 }
 
+/// Side of a program in the grid, how many stand in a row, and how many rows of all programs show.
+priv const TILE: f64 = 84.0
+priv const ACROSS: u64 = 6
+priv const DEEP: u64 = 3
+priv const TILE_PINS: u64 = 800
+priv const TILE_ALL: u64 = 820
+/// Nothing typed: the grid.
+priv fn start_grid(b: Bar) -> bool { b.start.query.trim() == "" && b.start.programs.len() > 0 }
+/// How many programs show at once, and how many make a row.
+priv fn start_page(b: Bar) -> (u64, u64) { if start_grid(b) { (ACROSS * DEEP, ACROSS) } else { (START_ROWS, 1) } }
+priv fn start_pins(b: Bar) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..b.apps.len() { if b.apps[i].pinned && out.len() < ACROSS * 2 { out.push(i) } }
+    out
+}
+priv fn tiles(id: u64) -> Row { Row { kind: .Tiles, id, text: "", note: "", on: false } }
+priv fn grid_sheet(b: Bar) -> Sheet {
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: "", note: "Search apps, settings and the web", on: false }]
+    let pins = start_pins(b).len()
+    if pins > 0 { rows.push(Row.title("Pinned")) }
+    for k in 0..(pins + ACROSS - 1) / ACROSS { rows.push(tiles(TILE_PINS + k)) }
+    rows.push(Row.title("All apps"))
+    for k in 0..DEEP { rows.push(tiles(TILE_ALL + k)) }
+    let ask = if b.start.sure > 0 { "Press again to ${POWERS[b.start.sure - 1].1}" } else { "" }
+    rows.push(Row { kind: .Power, id: POWER, text: ask, note: "", on: false, slot: b.start.sure })
+    Sheet { which: .Start, rows, wide: 620.0, from: start_x(b) }
+}
+/// Column of the grid under the pointer.
+priv fn tile_column(b: Bar) -> u64 { let p = panel_now(b); std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / ACROSS.to_f64()), 0.0, ACROSS.to_f64() - 1.0).to_u64() }
+priv fn draw_tiles(mut b: Bar, r: Row, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    let (each, pinned) = (w / ACROSS.to_f64(), r.id < TILE_ALL)
+    let pins = start_pins(b)
+    let over = tile_column(b)
+    let here = b.hover is .Some(n) && n < b.sheet.rows.len() && b.sheet.rows[n].id == r.id
+    for c in 0..ACROSS {
+        let i = if pinned { (r.id - TILE_PINS) * ACROSS + c } else { b.start.first + (r.id - TILE_ALL) * ACROSS + c }
+        if i >= if pinned { pins.len() } else { b.start.found.len() } { break }
+        let (name, slot) = if pinned { (b.apps[pins[i]].name.clone(), b.apps[pins[i]].slot) } else { let p = b.start.programs[b.start.found[i]].clone(); (p.name.clone(), picture_slot(b, p.id)) }
+        let tx = x + each * c.to_f64()
+        let chosen = !pinned && b.start.moved && i == b.start.chosen
+        if chosen || (here && over == c) { b.s.block(tx + 3.0, y + 2.0, each - 6.0, TILE - 4.0, inner_round(b.goo.round, INSET), fade(if chosen { 0x38ff5a5cu32 } else { 0x20ffffffu32 }, k)) }
+        if k > 0.3 { b.s.icon(slot, tx + each / 2.0 - 18.0, y + 10.0, 36.0, k) }
+        b.s.write(tx + 6.0, y + 52.0, each - 12.0, 24.0, 12.0, 400i32, 1i32, fade(BONE, k), name)
+    }
+}
+priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Look } {
+    let c = tile_column(b)
+    if id < TILE_ALL {
+        let (pins, i) = (start_pins(b), (id - TILE_PINS) * ACROSS + c)
+        if i >= pins.len() { return }
+        let a = b.apps[pins[i]].clone()
+        b.start.ran = true
+        if a.windows.len() > 0 { bring_up(a.windows[0].id) } else if open_file(b.s, a.launch) { b.apps[pins[i]].hop = 6.0 }
+        shut(mut b)
+        return
+    }
+    let i = b.start.first + (id - TILE_ALL) * ACROSS + c
+    if i < b.start.found.len() { let n = b.start.found[i]; start_run(mut b, n) }
+}
 priv fn start_sheet(b: Bar) -> Sheet {
+    if start_grid(b) { return grid_sheet(b) }
     let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.start.query.clone(), note: "Type to search", on: false }]
     for k in 0..START_ROWS {
         let i = b.start.first + k
@@ -147,10 +209,11 @@ priv fn start_sheet(b: Bar) -> Sheet {
     }
     let ask = if b.start.sure > 0 { "Press again to ${POWERS[b.start.sure - 1].1}" } else { "" }
     rows.push(Row { kind: .Power, id: POWER, text: ask, note: "", on: false, slot: b.start.sure })
-    Sheet { which: .Start, rows, wide: 380.0, from: start_x(b) }
+    Sheet { which: .Start, rows, wide: 620.0, from: start_x(b) }
 }
 priv fn start_show(mut b: Bar) { let s = start_sheet(b); b.sheet = move s; b.stale = true }
 priv fn start_find(mut b: Bar) {
+    b.start.moved = false
     let (first, last) = answers_for(b.start.query)
     let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
     for i in find(b.start.programs, b.start.query) { all.push(i) }
@@ -165,6 +228,7 @@ priv fn start_find(mut b: Bar) {
 priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside } {
     b.start.query = ""
     b.start.sure = 0
+    b.start.moved = false
     b.start.found = find(b.start.programs, "")
     b.start.chosen = 0
     b.start.first = 0
@@ -189,14 +253,17 @@ priv fn start_move(mut b: Bar, by: i64) {
     if n == 0i64 { return }
     let to = b.start.chosen.to_i64() + by
     b.start.chosen = (if to < 0i64 { 0i64 } else if to >= n { n - 1i64 } else { to }).to_u64()
-    if b.start.chosen < b.start.first { b.start.first = b.start.chosen }
-    if b.start.chosen >= b.start.first + START_ROWS { b.start.first = b.start.chosen + 1 - START_ROWS }
+    b.start.moved = true
+    let (page, row) = start_page(b)
+    if b.start.chosen < b.start.first { b.start.first = b.start.chosen / row * row }
+    if b.start.chosen >= b.start.first + page { b.start.first = b.start.chosen / row * row + row - page }
     start_show(mut b)
 }
 priv fn start_wheel(mut b: Bar, turned: f64) {
-    let n = b.start.found.len()
-    let most = if n > START_ROWS { n - START_ROWS } else { 0 }
-    let step: u64 = if std.f64.abs(turned) >= 120.0 { 3 } else { 1 }
+    let (page, row) = start_page(b)
+    let n = (b.start.found.len() + row - 1) / row * row
+    let most = if n > page { n - page } else { 0 }
+    let step: u64 = if row > 1 { row } else if std.f64.abs(turned) >= 120.0 { 3 } else { 1 }
     b.start.first = if turned < 0.0 { std.num.min(b.start.first + step, most) } else if b.start.first > step { b.start.first - step } else { 0 }
     start_show(mut b)
 }
@@ -212,7 +279,7 @@ priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look 
     else { return }
     start_find(mut b)
 }
-priv fn start_key(mut b: Bar, key: i32) { if start_open(b) { if key == 38i32 { start_move(mut b, -1i64) } else if key == 40i32 { start_move(mut b, 1i64) } } }
+priv fn start_key(mut b: Bar, key: i32) { if start_open(b) { let row = start_page(b).1.to_i64(); if key == 38i32 { start_move(mut b, -row) } else if key == 40i32 { start_move(mut b, row) } else if row > 1i64 && key == 37i32 { start_move(mut b, -1i64) } else if row > 1i64 && key == 39i32 { start_move(mut b, 1i64) } } }
 
 /// Loads the missing pictures one by one, and gives the keyboard back when the panel has gone.
 priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
@@ -225,7 +292,7 @@ priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, 
     }
     if mine { b.start.typed = true } else if b.start.typed { shut(mut b); return }
     if b.start.sure > 0 && now > b.start.sure_until { b.start.sure = 0; start_show(mut b) }
-    for k in 0..START_ROWS {
+    for k in 0..start_page(b).0 {
         let i = b.start.first + k
         if i >= b.start.found.len() { break }
         if b.start.found[i] >= ANSWER { continue }

@@ -35,6 +35,10 @@ priv const MONTH: u64 = 760
 priv const TIMER: u64 = 761
 priv const MORE_TIME: u64 = 762
 priv const STOP_TIMER: u64 = 763
+priv const LETTER: u64 = 100000
+priv const CLEAR_ALL: u64 = 764
+priv const TURN_ON: u64 = 765
+priv const HOW: u64 = 766
 priv const TIMES: Vec<u64> = [5, 15, 25, 60]
 priv const DAY_TALL: f64 = 28.0
 
@@ -47,13 +51,34 @@ pub fn time_left(seconds: f64) -> str {
 priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe } {
     let (year, month, _) = today(b.s)
     let at = year * 12i64 + month - 1i64 + b.month
-    let rows: Vec<Row> = [Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false }, Row { slot: at.to_u64(), kind: .Month, id: 0, text: "", note: "", on: false }, Row.title("Timer")]
-    if b.timer_ends > 0.0 {
-        rows.push(Row.text("Time left", time_left(std.f64.ceil(b.timer_ends - b.s.now()))))
+    let hour = get(b.s.m + 8) & 0xFFFFu32
+    let hello = if hour < 5u32 { "Good night" } else if hour < 12u32 { "Good morning" } else if hour < 18u32 { "Good afternoon" } else { "Good evening" }
+    let (_, _, day) = today(b.s)
+    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: hello, note: "$day ${MONTHS[(month - 1i64).to_u64()]} $year", on: false }]
+    let runs = b.timer_ends > 0.0
+    if runs {
+        rows.push(Row.text("Timer", time_left(std.f64.ceil(b.timer_ends - b.s.now()))))
         rows.push(Row.button(MORE_TIME, "5 more minutes"))
         rows.push(Row.button(STOP_TIMER, "Stop"))
     } else { rows.push(Row { kind: .Chips, id: TIMER, text: "", note: "", on: false }) }
-    Sheet { which: .Calendar, rows, wide: 276.0, from }
+    let n = b.inbox.list.len()
+    if b.s.side == "" {
+        rows.push(Row.title(if n > 0 { "Notifications  $n" } else { "Notifications" }))
+        if !b.conf.notes { rows.push(Row.button(TURN_ON, "Show notifications here")) }
+        else if b.inbox.denied { rows.push(Row.button(HOW, "Windows does not share them. Open its settings")) }
+        else if n == 0 { rows.push(Row.text("Nothing new", "")) }
+        else {
+            let now = date_now(b.s)
+            for i in 0..std.num.min(n, if runs { 2 } else { 3 }) {
+                let l = b.inbox.list[i].clone()
+                rows.push(Row { kind: .Letter, id: LETTER + l.id, text: if l.title == "" { l.app.clone() } else { l.title.clone() }, note: if l.text == "" { l.app.clone() } else { l.text.clone() }, on: false, level: now - l.at })
+            }
+            rows.push(Row.button(CLEAR_ALL, "Clear all"))
+        }
+    }
+    rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false })
+    rows.push(Row { slot: at.to_u64(), kind: .Month, id: 0, text: "", note: "", on: false })
+    Sheet { which: .Calendar, rows, wide: 400.0, from }
 }
 priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
     if !is_open(b) || !(b.sheet.which is .Calendar) { return }
@@ -63,12 +88,23 @@ priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
     arrange(mut b)
 }
 priv fn month_wheel(mut b: Bar, turned: f64) needs { Os, Com, Look, std.Unsafe } { b.month = std.num.clamp(b.month + if turned < 0.0 { 1i64 } else { -1i64 }, -600i64, 1200i64); calendar_again(mut b) }
-priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Look, std.Unsafe } {
+priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.Unsafe } {
     let p = panel_now(b)
     let (x, w) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0)
     if id == MONTH {
         // The two arrows. The name of the month leads back to today.
         if b.px >= x + w - 28.0 { month_wheel(mut b, -1.0) } else if b.px >= x + w - 60.0 { month_wheel(mut b, 1.0) } else { b.month = 0i64; calendar_again(mut b) }
+        return
+    }
+    if id == TURN_ON { b.conf.notes = true; b.inbox.next = 0.0; b.inbox.asked = false; save(b); calendar_again(mut b); return }
+    if id == HOW { shut(mut b); let _ = open_as(b.s, "", "ms-settings:privacy-notifications", ""); return }
+    if id == CLEAR_ALL { inbox_clear(mut b); calendar_again(mut b); return }
+    if id >= LETTER {
+        if b.px < x + w - 26.0 {
+            // The program that sent it.
+            for l in b.inbox.list { if l.id == id - LETTER && l.from != "" { let _ = open_file(b.s, "shell:AppsFolder\\${l.from}") } }
+            shut(mut b)
+        } else { inbox_drop(mut b, id - LETTER); calendar_again(mut b) }
         return
     }
     if id == TIMER { timer_start(mut b, TIMES[std.f64.clamp((b.px - x) / (w / 4.0), 0.0, 3.0).to_u64()].to_f64()) }

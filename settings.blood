@@ -1,0 +1,142 @@
+/// The settings: a wide panel with its pages down the left side. Every change counts at once.
+namespace bloodbar
+
+priv const NAV: f64 = 186.0
+priv const PAGE_TALL: f64 = 492.0
+priv const NAV_ITEM: f64 = 38.0
+priv const PAGES_OF: Vec<(u32, str)> = [(0xE713u32, "General"), (0xE790u32, "Appearance"), (0xE71Du32, "Bar"), (0xE721u32, "Start and search"), (0xEA8Fu32, "Notifications"), (0xE765u32, "Shortcuts"), (0xE945u32, "AI limits"), (0xEA18u32, "Privacy"), (0xE946u32, "About")]
+priv const PICK_LOOK: u64 = 782
+priv const PICK_CALM: u64 = 783
+priv const NOTES_ON: u64 = 784
+priv const QUIET: u64 = 785
+priv const DATA: u64 = 786
+priv const BANNERS: u64 = 787
+priv const QUIT_HERE: u64 = 788
+/// How wide one choice of a row with several is.
+priv const CHOICE: f64 = 98.0
+
+priv fn card(r: Row) -> Row { Row { card: true, ..r.clone() } }
+priv fn with_note(r: Row, note: str) -> Row { Row { card: true, note: note.clone(), ..r.clone() } }
+/// `choices` stand in one text with | between them.
+priv fn pick(id: u64, text: str, choices: str, at: u64) -> Row { Row { kind: .Pick, id, text: text.clone(), note: choices.clone(), on: false, slot: at, card: true } }
+
+priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
+    let (c, main) = (b.conf.clone(), b.s.side == "")
+    let rows: Vec<Row> = [Row.title(PAGES_OF[b.page].1)]
+    if b.page == 0 {
+        if main {
+            rows.push(with_note(Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), "The bar is there as soon as you sign in"))
+            rows.push(with_note(Row.switch(REPLACE, "Replace the taskbar", b.replaced), "The Windows taskbar hides while this runs"))
+        }
+        rows.push(with_note(Row.switch(SCREENS, "On every screen", c.screens), "Each screen has a bar of its own"))
+        if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
+    } else if b.page == 1 {
+        rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
+        rows.push(card(round_row(c.round)))
+        rows.push(pick(PICK_CALM, "Motion", "Lively|Calm", if c.calm { 1 } else { 0 }))
+        rows.push(Row.text("Calm leaves out the splashes and moves faster", ""))
+    } else if b.page == 2 {
+        rows.push(pick(HIDE_BAR, "Hide by itself", "Never|If in the way|Always", c.hide))
+        rows.push(Row.text("Touch the edge of the screen to bring it back", ""))
+        rows.push(Row.title("Islands"))
+        for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
+    } else if b.page == 3 {
+        rows.push(Row.text("Type in Start to find programs and Windows settings", ""))
+        for (a, what) in [("15% of 80", "works out a sum"), ("timer 10", "starts a timer"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")] { rows.push(card(Row.text(a, what))) }
+        rows.push(Row.text("Web searches open in your browser", ""))
+    } else if b.page == 4 {
+        if main { rows.push(with_note(Row.switch(NOTES_ON, "Show notifications", c.notes), "From other programs, in the panel of the clock")) }
+        rows.push(with_note(Row.switch(QUIET, "Do not disturb", c.quiet), "New ones wait quietly in that panel"))
+        rows.push(with_note(Row.switch(WARN, "Tell me about my AI limits", c.warn), "When one is nearly used up"))
+        rows.push(card(Row { note: "\u{203A}", ..Row.button(BANNERS, "Windows shows its own banners too") }))
+    } else if b.page == 5 {
+        if main {
+            rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", c.keys), "Opens Start here, and Win+1 to 9 the apps"))
+            rows.push(with_note(Row.switch(TABS_SWITCH, "Alt+Tab", c.tabs), "Live windows; type to filter, Delete closes"))
+        }
+        rows.push(Row.title("All shortcuts"))
+        for (a, what) in [("Start and search", "Win"), ("An app on the bar", "Win + 1 to 9"), ("Switch windows", "Alt + Tab"), ("Close a panel", "Esc")] { rows.push(card(Row.text(a, what))) }
+    } else if b.page == 6 {
+        rows.push(card(Row.switch(SHOW + 5, "Show on the bar", c.shown[5])))
+        rows.push(with_note(Row.switch(WARN, "Tell me about my limits", c.warn), "At 80% and at 95%"))
+        rows.push(Row.text("Read from what Claude Code keeps on this PC", ""))
+    } else if b.page == 7 {
+        for t in ["The bar never goes online. It has no updater and no account.", "Notifications are only read if you switch them on, and not kept.", "Keys are only watched if you switch a shortcut on."] { rows.push(Row.text(t, "")) }
+        rows.push(card(Row { note: "\u{203A}", ..Row.button(DATA, "Open the folder with my settings") }))
+    } else {
+        rows.push(card(Row.text("Blood bar", "0.1, early")))
+        rows.push(Row.text("Written in Blood. The idea comes from Smooth by fursonek.", ""))
+        rows.push(Row.text("Free software under the GPL 3.0", ""))
+        rows.push(card(Row.button(QUIT_HERE, "Quit. The Windows taskbar comes back")))
+    }
+    let left = PAGE_TALL
+    for r in rows { left = left - r.tall() }
+    rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: std.f64.max(left, 0.0) })
+    Sheet { which: .Settings, rows, wide: 720.0, from, nav: NAV }
+}
+priv fn settings_again(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    let s = settings_sheet(b, b.sheet.from)
+    b.child = move s
+    b.hover = .None
+    b.stale = true
+    arrange(mut b)
+}
+/// The part of the panel right of the pages.
+priv fn page_part(p: Panel, nav: f64) -> Panel { Panel { x: p.x + nav / 2.0, half: p.half - nav / 2.0, y: p.y, tall: p.tall, from: p.from } }
+/// The page whose name is under the pointer.
+priv fn nav_at(b: Bar) -> Option<u64> {
+    if !has_side(b) || b.child.nav == 0.0 || b.goo.side.x < 0.8 { return .None }
+    let p = side_place(b).panel
+    let (x, y) = (b.px - (p.x - p.half), b.py - (p.y - p.tall + RIM + 40.0))
+    if x < 8.0 || x > NAV - 6.0 || y < 0.0 || y >= NAV_ITEM * PAGES_OF.len().to_f64() { return .None }
+    .Some((y / NAV_ITEM).to_u64())
+}
+priv fn draw_nav(mut b: Bar, red: u32, p: Panel, shown: f64) needs { Com, std.Unsafe } {
+    let (x, top) = (p.x - p.half, p.y - p.tall + RIM)
+    let over = nav_at(b)
+    b.s.write(x + 20.0, top, NAV - 30.0, 36.0, 15.0, 600i32, 0i32, fade(red, shown), "Blood bar")
+    for i in 0..PAGES_OF.len() {
+        let y = top + 40.0 + NAV_ITEM * i.to_f64()
+        let on = i == b.page
+        let under = over is .Some(n) && n == i
+        if on || under { b.s.block(x + 8.0, y + 1.0, NAV - 14.0, NAV_ITEM - 2.0, inner_round(b.goo.round, INSET), fade(if on { 0x38ff5a5cu32 } else { 0x18ffffffu32 }, shown)) }
+        b.s.sign(x + 18.0, y + 9.0, 15.0, fade(if on { red } else { DIM }, shown), PAGES_OF[i].0)
+        b.s.write(x + 46.0, y, NAV - 56.0, NAV_ITEM, 13.0, if on { 600i32 } else { 400i32 }, 0i32, fade(BONE, shown), PAGES_OF[i].1)
+    }
+    b.s.block(x + NAV + 1.0, top + 12.0, 1.0, p.tall * 2.0 - RIM * 2.0 - 24.0, 0.5, fade(0x28ffffffu32, shown))
+}
+priv fn draw_pick(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    let names = r.note.split("|")
+    let from = x + w - CHOICE * names.len().to_f64()
+    b.s.write(x, y, from - x, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+    let round = inner_round(b.goo.round, INSET + 2.0)
+    b.s.block(from, y + 7.0, x + w - from, h - 14.0, round, fade(0x40000000u32, k))
+    for i in 0..names.len() {
+        let cx = from + CHOICE * i.to_f64()
+        if i == r.slot { b.s.block(cx + 2.0, y + 9.0, CHOICE - 4.0, h - 18.0, std.f64.max(round - 2.0, 2.0), fade(red, k)) }
+        b.s.write(cx, y, CHOICE, h, 12.5, 600i32, 1i32, fade(if i == r.slot { 0xff1a0305u32 } else { BONE }, k), names[i])
+    }
+}
+/// True when the row was one of these. `.None` of the answer's second part means the bar goes on.
+priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
+    if id == PICK_LOOK || id == PICK_CALM || id == HIDE_BAR {
+        let p = side_place(b).panel
+        let n: u64 = if id == HIDE_BAR { 3 } else { 2 }
+        let at = (b.px - (p.x + p.half - 18.0 - CHOICE * n.to_f64())) / CHOICE
+        if at < 0.0 || at >= n.to_f64() { return true }
+        let k = at.to_u64()
+        if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
+        else if id == PICK_CALM { b.conf.calm = k == 1 }
+        else { b.conf.hide = k }
+    }
+    else if id == NOTES_ON { b.conf.notes = !b.conf.notes; b.inbox.next = 0.0; b.inbox.asked = false }
+    else if id == QUIET { b.conf.quiet = !b.conf.quiet }
+    else if id == TABS_SWITCH { b.conf.tabs = !b.conf.tabs }
+    else if id == DATA { shut(mut b); let _ = open_as(b.s, "", b.home, ""); return true }
+    else if id == BANNERS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:notifications", ""); return true }
+    else { return false }
+    save(b)
+    b.unwritten = true
+    if has_side(b) { settings_again(mut b) }
+    true
+}

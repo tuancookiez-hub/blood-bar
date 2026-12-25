@@ -1,0 +1,154 @@
+/// The notifications of other programs, as Windows hands them out. Only read when the user has switched it on. They stay in memory:
+/// nothing is written down and nothing leaves this computer.
+namespace bloodbar
+
+priv const ID_LISTENER: (u64, u64) = (0x4aa34386ff6123cfu64, 0x233bb6e504b83db7u64)
+
+pub struct Letter { id: u64, app: str, from: str, title: str, text: str, at: f64 }
+pub struct Inbox {
+    listener: u64
+    // What is waited for: 0 nothing, 1 the permission, 2 the list.
+    op: u64, waits: u64, since: f64, next: f64
+    list: Vec<Letter>, asked: bool, denied: bool, read: bool
+}
+pub fn Inbox.new() -> Inbox { Inbox { listener: 0, op: 0, waits: 0, since: 0.0, next: 0.0, list: [], asked: false, denied: false, read: false } }
+
+/// Item `i` of a list of Windows.
+priv fn item_at(list: u64, i: u64, m: u64) -> u64 needs { Com, std.Unsafe } {
+    put_long(m + 512, 0)
+    if Com.c2(at(list, 6), list, i, m + 512) < 0i32 { 0 } else { get_long(m + 512) }
+}
+/// All lines of one notification.
+priv fn letter_lines(note: u64, m: u64) -> Vec<str> needs { Os, Com, std.Unsafe } {
+    let out: Vec<str> = []
+    let inner = ask_for(note, 6, m)
+    let visual = ask_for(inner, 8, m)
+    let parts = ask_for(visual, 8, m)
+    if parts != 0 {
+        for i in 0..std.num.min(ask_for(parts, 7, m) & 0xFFFFFFFF, 4) {
+            let part = item_at(parts, i, m)
+            let texts = ask_for(part, 11, m)
+            if texts != 0 {
+                for k in 0..std.num.min(ask_for(texts, 7, m) & 0xFFFFFFFF, 6) {
+                    let one = item_at(texts, k, m)
+                    let t = take_text(ask_for(one, 6, m)).replace("\r", " ").replace("\n", " ")
+                    let_go(one)
+                    if t.trim() != "" { out.push(t) }
+                }
+            }
+            let_go(texts)
+            let_go(part)
+        }
+    }
+    let_go(parts)
+    let_go(visual)
+    let_go(inner)
+    out
+}
+priv fn letter_from(note: u64, id: u64, m: u64) -> Letter needs { Os, Com, std.Unsafe } {
+    let lines = letter_lines(note, m)
+    let at = ask_for(note, 9, m).to_f64() / 10000000.0 - 11644473600.0
+    // Windows does not say who sent it when the program was not installed as a package.
+    let info = ask_for(note, 7, m)
+    let from = take_text(ask_for(info, 7, m))
+    let shown = ask_for(info, 8, m)
+    let app = take_text(ask_for(shown, 6, m))
+    let_go(shown)
+    let_go(info)
+    let text = ""
+    for i in 1..std.num.max(lines.len(), 1) { if text != "" { text.push("  ") }; text.push(lines[i]) }
+    Letter { id, app, from, title: if lines.len() > 0 { lines[0].clone() } else { "" }, text, at }
+}
+
+/// One step further. Windows tells of changes only to packaged programs, so the bar has a look now and then.
+priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
+    if b.s.side != "" { return }
+    if !b.conf.notes {
+        if b.inbox.list.len() > 0 { b.inbox.list.clear(); calendar_again(mut b) }
+        b.inbox.read = false
+        return
+    }
+    let m = b.s.m
+    if b.inbox.op != 0 {
+        let state = 3u32
+        if Com.c2(at(b.inbox.op, 0), b.inbox.op, put_id(m, ID_ASYNC), m + 512) >= 0i32 {
+            let info = get_long(m + 512)
+            put(m + 520, 3u32)
+            let _ = Com.c1(at(info, 7), info, m + 520)
+            state = get(m + 520)
+            let_go(info)
+        }
+        if state == 0u32 && now - b.inbox.since < 30.0 { return }
+        let got = if state == 1u32 { ask_for(b.inbox.op, 8, m) } else { 0 }
+        let_go(b.inbox.op)
+        b.inbox.op = 0
+        if b.inbox.waits == 2 && got != 0 { inbox_read(mut b, got); let_go(got) }
+        return
+    }
+    if now < b.inbox.next { return }
+    b.inbox.next = now + 2.0
+    if b.inbox.listener == 0 {
+        let n = put_text(m + 1024, 200, "Windows.UI.Notifications.Management.UserNotificationListener")
+        put_long(m + 512, 0)
+        if Os.letters_new(m + 1024, n.to_u32(), m + 512) < 0i32 { return }
+        let h = get_long(m + 512)
+        put_long(m + 512, 0)
+        let r = Os.factory(h, put_id(m, ID_LISTENER), m + 512)
+        let _ = Os.letters_free(h)
+        if r < 0i32 { b.inbox.denied = true; b.inbox.next = now + 60.0; return }
+        let f = get_long(m + 512)
+        b.inbox.listener = ask_for(f, 6, m)
+        let_go(f)
+        if b.inbox.listener == 0 { b.inbox.denied = true; b.inbox.next = now + 60.0; return }
+    }
+    // 1 is allowed.
+    let allowed = ask_for(b.inbox.listener, 7, m) & 0xFFFFFFFF == 1
+    if b.inbox.denied == allowed && b.inbox.asked { b.inbox.denied = !allowed; calendar_again(mut b) }
+    if !allowed {
+        if !b.inbox.asked { b.inbox.asked = true; b.inbox.op = ask_for(b.inbox.listener, 6, m); b.inbox.waits = 1; b.inbox.since = now }
+        return
+    }
+    b.inbox.denied = false
+    b.inbox.asked = true
+    put_long(m + 512, 0)
+    if Com.c2(at(b.inbox.listener, 10), b.inbox.listener, 1, m + 512) >= 0i32 { b.inbox.op = get_long(m + 512); b.inbox.waits = 2; b.inbox.since = now }
+}
+priv fn inbox_read(mut b: Bar, list: u64) needs { Os, Com, Look, std.Unsafe } {
+    let m = b.s.m
+    let next: Vec<Letter> = []
+    let changed = false
+    for i in 0..std.num.min(ask_for(list, 7, m) & 0xFFFFFFFF, 60) {
+        let note = item_at(list, i, m)
+        if note == 0 { continue }
+        let id = ask_for(note, 8, m) & 0xFFFFFFFF
+        let known = false
+        for l in b.inbox.list { if l.id == id { next.push(l.clone()); known = true } }
+        if !known {
+            let l = letter_from(note, id, m)
+            changed = true
+            // What was there before is not news.
+            if b.inbox.read && !b.conf.quiet && l.title != "" && b.notices.len() < 20 { b.notices.push(Notice { title: l.title.clone(), text: l.text.clone() }) }
+            next.push(l)
+        }
+        let_go(note)
+    }
+    changed = changed || next.len() != b.inbox.list.len()
+    b.inbox.read = true
+    if !changed { return }
+    next.sort_by { (a: Letter, c: Letter) -> Ordering => if a.at > c.at { .Less } else if a.at < c.at { .Greater } else { .Equal } }
+    b.inbox.list = next
+    calendar_again(mut b)
+}
+priv fn inbox_drop(mut b: Bar, id: u64) needs { Com, std.Unsafe } {
+    if b.inbox.listener != 0 { let _ = Com.c1(at(b.inbox.listener, 13), b.inbox.listener, id) }
+    b.inbox.list.retain(|l| l.id != id)
+}
+priv fn inbox_clear(mut b: Bar) needs { Com, std.Unsafe } {
+    if b.inbox.listener != 0 { let _ = Com.c0(at(b.inbox.listener, 12), b.inbox.listener) }
+    b.inbox.list.clear()
+}
+/// How long ago, in short.
+pub fn ago(seconds: f64) -> str {
+    let s = std.f64.max(seconds, 0.0).to_u64()
+    if s < 60 { "now" } else if s < 3600 { "${s / 60} min" } else if s < 86400 { "${s / 3600} h" } else { "${s / 86400} d" }
+}

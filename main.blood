@@ -38,6 +38,8 @@ priv struct Bar {
     switch: Switch, keys_sent: i64
     // How far the bar has sunk, 0 to 1, until when it was needed, and whether a window is in its way.
     sink: Spring, sink_done: bool, up_at: f64, way: bool, way_next: f64, keeps_room: bool
+    // The notifications, and the page of the settings.
+    inbox: Inbox, page: u64
     conf: Config, sheet: Sheet, hover: Option<u64>, menu_key: str, menu_windows: Vec<i64>
     // In the place of the Windows taskbar, and until when the user can say whether to keep that.
     replaced: bool, ask_until: f64, ask_from: f64, child: Sheet
@@ -140,7 +142,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(7, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -346,6 +348,9 @@ priv fn point(mut b: Bar, x: f64, y: f64) {
         if has_side(b) && b.goo.side.x > 0.8 && b.child.row_at(side_place(b).panel, x, y) is .Some(i) { row = .Some(i + CHILD) }
         if y < b.goo.y - HALF && row is .Some(_) { b.goo.alone = 0.0 }
         if row != b.hover { b.hover = row; b.stale = true }
+        // In these it also counts where in the row the pointer is.
+        if has_side(b) && b.child.nav > 0.0 { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Chips) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }
@@ -622,6 +627,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if b.ask_until > 0.0 { b.ask_until = b.s.now() + ASKS }
             
             if e[3] == 0i32 { tray_grab(mut b) }
+            if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && row_of(b, i).kind is .Slider { b.sliding = true; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
             else if y >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; press(mut b, x) }
             else { b.press = -1i64 }
@@ -724,6 +730,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
         ask_on(mut b, now)
         notice_look(mut b, now)
         detail_look(mut b, now)
+        inbox_look(mut b, now)
         switch_look(mut b, now)
         hide_look(mut b, now)
         if moving(b) {

@@ -80,7 +80,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [ ] | Volume shown in the bar when it changes, instead of the Windows bubble | no | 3 |
 | [~] | Running timer | no | 3 |
 | [ ] | Next calendar event | no | 4 |
-| [ ] | New notification | no | 3 |
+| [~] | New notification | no | 3 |
 | [ ] | Microphone or camera in use | no | 3 |
 | [ ] | Login code with one-click copy | no | 4 |
 | [ ] | Screenshot waits there: drag it out, look closer, draw on it | no | 4 |
@@ -92,7 +92,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 |---|---|---|---|
 | [~] | Timer, and focus mode that quiets alerts | no | 3 |
 | [ ] | To-do list | no | 4 |
-| [ ] | Notification list: open, dismiss, clear all | no | 3 |
+| [~] | Notification list: open, dismiss, clear all | no | 3 |
 | [~] | Month calendar | shown | 3 |
 | [ ] | Day agenda: add and delete own events | no | 4 |
 | [ ] | Calendars from .ics files on this PC (no web addresses) | no | 4 |
