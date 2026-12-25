@@ -50,8 +50,23 @@ priv fn switch_end(mut b: Bar, go: bool) needs { Os, Com, Shell, Keys, Inside, s
     if go && b.switch.at < b.switch.seen.len() { raise(b, b.switch.all[b.switch.seen[b.switch.at]].id); b.rescan = b.s.now() + 0.1 }
 }
 /// What the watcher tells: see `alt_step`.
-priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe, Dials } {
     let c = code.to_u32()
+    if c == TELL_CLIPS { clips_begin(mut b); return }
+    if c >= 601u32 && c <= 603u32 { volume_key(mut b, c); return }
+    if c >= 604u32 && c <= 606u32 {
+        let mine = is_open(b) && if c == 604u32 { b.sheet.which is .Quick } else if c == 605u32 { b.sheet.which is .Tray } else { b.sheet.which is .Start }
+        if mine { shut(mut b) }
+        else if c == 604u32 { quick_begin(mut b) }
+        else if c == 606u32 { start_begin(mut b) }
+        else if b.replaced { let s = tray_sheet(b, b.parts[6].0 + PAD + 3.0); show_sheet(mut b, move s) }
+        return
+    }
+    if c >= 620u32 && c < 629u32 {
+        let k: u64 = 0
+        for i in 0..b.apps.len() { if apart(b, i) { continue }; if k == (c - 620u32).to_u64() { use_app(mut b, i, 1i32); return }; k = k + 1 }
+        return
+    }
     if c > 512u32 { app_by_number(mut b, (c - 513u32).to_u64()); return }
     if c == 1u32 || c == 2u32 {
         if !b.switch.on { switch_begin(mut b, c == 2u32) }

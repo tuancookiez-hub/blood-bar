@@ -1,0 +1,156 @@
+/// Finds files by their name. The names under the user's folder are read a little at a time while Start is open, and kept in memory only.
+/// Also here: who uses the microphone or the camera, and the volume shown in the bar.
+namespace bloodbar
+
+pub shareable extern service Peek {
+    priv fn open(root: i64, key: u64, none: u32, rights: u32, out: u64) -> i32 = "RegOpenKeyExW";
+    priv fn each(k: u64, i: u32, name: u64, n: u64, a: u64, b: u64, c: u64, d: u64) -> i32 = "RegEnumKeyExW";
+    priv fn shut(k: u64) -> i32 = "RegCloseKey";
+    priv fn file(name: u64, level: i32, out: u64) -> i32 = "GetFileAttributesExW";
+}
+
+/// `dirs` has each folder once; a file or folder in `list` has its name, its place there, and whether it is a folder.
+pub struct Files { dirs: Vec<str>, list: Vec<(str, u64, bool)>, new_dirs: Vec<str>, new_list: Vec<(str, u64, bool)>, at: u64, reads: bool, next: f64 }
+pub fn Files.new() -> Files { Files { dirs: [], list: [], new_dirs: [], new_list: [], at: 0, reads: false, next: 0.0 } }
+priv const FILES_MOST: u64 = 60000
+priv const FILES_SHOWN: u64 = 6
+priv const FILES_ON: u64 = 857
+
+/// Folders nobody looks for by name, or that lead round in circles.
+pub fn is_left_out(name: str) -> bool {
+    let n = name.lower()
+    n.starts_with(".") || n.starts_with("$") || n == "appdata" || n == "application data" || n == "local settings" || n == "node_modules" || n == "__pycache__"
+}
+/// 0 when a word of `query` is missing in `name`, else more for a better fit.
+pub fn file_score(words: Vec<str>, name: str) -> u64 {
+    let n = name.lower()
+    for w in words { if !n.contains(w) { return 0 } }
+    if words.len() == 0 { 0 } else if n.starts_with(words[0]) { 2 } else { 1 }
+}
+priv fn files_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    if !b.conf.files { if b.files.list.len() > 0 || b.files.reads { b.files = Files.new() }; return }
+    if !start_open(b) { return }
+    if !b.files.reads {
+        if now < b.files.next { return }
+        b.files.new_dirs = [b.home.split("\\AppData\\")[0].clone()]
+        b.files.new_list = []
+        b.files.at = 0
+        b.files.reads = true
+    }
+    let until = now + 0.003
+    while b.s.now() < until {
+        if b.files.at >= b.files.new_dirs.len() || b.files.new_list.len() >= FILES_MOST {
+            b.files.dirs = b.files.new_dirs.clone()
+            b.files.list = b.files.new_list.clone()
+            b.files.new_dirs = []
+            b.files.new_list = []
+            b.files.reads = false
+            b.files.next = now + 900.0
+            if b.start.query.trim() != "" && !b.start.moved { start_find(mut b) }
+            return
+        }
+        let at = b.files.at
+        b.files.at = at + 1
+        let dir = b.files.new_dirs[at].clone()
+        for (name, folder) in inside(dir, b.s.m) {
+            if is_left_out(name) { continue }
+            b.files.new_list.push((name.clone(), at, folder))
+            if folder && dir.len() < 220 { b.files.new_dirs.push("$dir\\$name") }
+        }
+    }
+}
+priv fn files_find(b: Bar, query: str) -> Vec<Answer> {
+    let (good, fair): (Vec<Answer>, Vec<Answer>) = ([], [])
+    let q = query.trim().lower()
+    if q.len() < 2 || !b.conf.files { return good }
+    let words: Vec<str> = []
+    for w in q.split(" ") { if w != "" { words.push(w.clone()) } }
+    for (name, at, folder) in b.files.list {
+        let s = file_score(words, name)
+        if s == 0 || (s == 1 && fair.len() >= FILES_SHOWN) { continue }
+        let dir = b.files.dirs[at].clone()
+        let parts = dir.split("\\")
+        let a = Answer { text: "$name     in ${parts[parts.len() - 1]}", sign: if folder { 0xE8B7u32 } else { 0xE8A5u32 }, act: "open:$dir\\$name" }
+        if s == 2 { good.push(a) } else { fair.push(a) }
+        if good.len() >= FILES_SHOWN { return good }
+    }
+    for a in fair { if good.len() < FILES_SHOWN { good.push(a.clone()) } }
+    good
+}
+
+// ---- microphone and camera ----
+priv const CONSENT: str = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore"
+priv fn keys_in(path: str, m: u64) -> Vec<str> needs { Peek, std.Unsafe } {
+    let out: Vec<str> = []
+    let _ = put_text(m + 1024, 500, path)
+    put_long(m + 512, 0)
+    if Peek.open(-2147483647i64, m + 1024, 0u32, 0x20019u32, m + 512) != 0i32 { return out }
+    let k = get_long(m + 512)
+    for i in 0..400u64 {
+        put(m, 256u32)
+        if Peek.each(k, i.to_u32(), m + 8192, m, 0, 0, 0, 0) != 0i32 { break }
+        out.push(get_text(m + 8192, 256))
+    }
+    let _ = Peek.shut(k)
+    out
+}
+priv fn number_in(path: str, name: str, m: u64) -> Option<u64> needs { Shell, std.Unsafe } {
+    let _ = put_text(m + 1024, 500, path)
+    let _ = put_text(m + 4096, 60, name)
+    put(m, 8u32)
+    put_long(m + 512, 0)
+    if Shell.registry(-2147483647i64, m + 1024, m + 4096, 0x48u32, 0, m + 512, m) != 0i32 { return .None }
+    .Some(get_long(m + 512))
+}
+/// The first program that uses `what` now. Windows writes down when each began, and 0 as its end while it goes on.
+priv fn who_uses(what: str, m: u64) -> str needs { Shell, Peek, std.Unsafe } {
+    for base in ["$CONSENT\\$what\\NonPackaged", "$CONSENT\\$what"] {
+        for k in keys_in(base, m) {
+            if k == "NonPackaged" || k.lower().contains("#windows#system32#") { continue }
+            let path = "$base\\$k"
+            if number_in(path, "LastUsedTimeStop", m) is .Some(end) && end == 0 && number_in(path, "LastUsedTimeStart", m) is .Some(from) && from > 0 {
+                return if k.contains("#") { name_of(k.replace("#", "\\")) } else { k.split("_")[0].clone() }
+            }
+        }
+    }
+    ""
+}
+priv fn use_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Peek, std.Unsafe } {
+    if now < b.use_next { return }
+    b.use_next = now + 3.0
+    let (ear, eye) = (who_uses("microphone", b.s.m), who_uses("webcam", b.s.m))
+    if ear == b.ear && eye == b.eye { return }
+    b.ear = ear
+    b.eye = eye
+    b.stale = true
+    quick_again(mut b)
+}
+
+// ---- the volume in the bar ----
+priv const VOLUME_KEYS: u64 = 855
+priv fn volume_shows(b: Bar) -> bool { is_open(b) && b.sheet.rows.len() == 1 && b.sheet.rows[0].kind is .Level }
+/// The volume keys: 601 is louder, 602 quieter, 603 mute.
+priv fn volume_key(mut b: Bar, what: u32) needs { Os, Com, Shell, std.Unsafe } {
+    if what == 603u32 { b.sound.mute(!b.sound.muted) } else { b.sound.set(std.f64.floor(b.sound.level * 50.0 + 0.5) / 50.0 + if what == 601u32 { 0.02 } else { -0.02 }) }
+    sound_show(mut b)
+    let row = Row { kind: .Level, id: 0, text: "", note: "", on: b.sound.muted, level: b.sound.level }
+    let now = b.s.now()
+    if volume_shows(b) { b.sheet.rows[0] = row; b.notice_until = now + 1.6; b.stale = true; return }
+    // Another panel is not pushed away for it.
+    if is_open(b) { return }
+    let at = if b.conf.inside { split_place(b.parts, b.s.wide(), 260.0) } else { 0 }
+    if at > 0 { b.split = at; b.split_wide = 260.0 }
+    show_sheet(mut b, Sheet { which: .Notice, rows: [row], wide: 260.0, from: b.s.wide() / 2.0, flat: at > 0 })
+    // Nobody waits for the volume.
+    b.goo.open.w = 17.0
+    b.showing = ""
+    b.notice_until = now + 1.8
+}
+priv fn draw_level(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    let sy = y + h / 2.0
+    b.s.sign(x, sy - 10.0, 16.0, fade(if r.on { DIM } else { red }, k), if r.on { 0xE74Fu32 } else { 0xE767u32 })
+    let (from, long) = (x + 32.0, w - 84.0)
+    b.s.block(from, sy - 3.0, long, 6.0, 3.0, fade(0x50efe6dcu32, k))
+    if r.level > 0.01 && !r.on { b.s.block(from, sy - 3.0, std.f64.max(long * r.level, 6.0), 6.0, 3.0, fade(red, k)) }
+    b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), if r.on { "Muted" } else { percent(r.level) })
+}

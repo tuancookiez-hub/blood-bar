@@ -1,0 +1,13 @@
+namespace bloodbar
+
+test "what was copied" {
+    let l: Vec<Copied> = []
+    for t in ["one", "two", "one"] { clip_add(mut l, t) }
+    assert l.len() == 2 && l[0].text == "one"
+    l[1].kept = true
+    for i in 0..80u64 { clip_add(mut l, "text $i") }
+    assert l.len() == 60 && l[0].text == "text 79" && l.any({ c => c.text == "two" && c.kept })
+    let f = clip_find(l, "")
+    assert l[f[0]].text == "two" && clip_find(l, "TEXT 79").len() == 1 && clip_find(l, "nothing").len() == 0
+    assert one_line("  a\r\n\tb  c ") == "a b c"
+}

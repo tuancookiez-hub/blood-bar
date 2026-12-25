@@ -201,15 +201,28 @@ priv fn sound_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
     b.unwritten = true
     b.stale = true
     if sound_open(b) { let s = sound_sheet(b, b.sheet.from); b.sheet = move s }
+    if quick_open(b) { let s = quick_sheet(b, b.sheet.from); b.sheet = move s }
     arrange(mut b)
 }
-priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe } { b.sliding = false; if b.slides == ROUND { save(b) } }
+priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe, Care } {
+    b.sliding = false
+    if b.slides == ROUND { save(b) }
+    // The screen is told once, when the slider is let go.
+    if b.slides == BRIGHT { let side = if b.s.side == "" { "main" } else { b.s.side.clone() }; let _ = spawn(b.s, "--bright ${std.text.fmt_f64_fixed(b.quick.bright, 3)} $side") }
+}
 /// The knob of the slider follows the pointer until the button is let go.
-priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     if !b.sliding { return }
     if b.slides == ROUND {
         // Written down when it is let go, not at every step.
         if !is_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { slide_end(mut b) } else { round_along(mut b) }
+        return
+    }
+    if quick_open(b) {
+        if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { slide_end(mut b); return }
+        let v = slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL)
+        if b.slides == BRIGHT { if std.f64.abs(v - b.quick.bright) >= 0.004 { b.quick.bright = v; quick_again(mut b) } }
+        else if std.f64.abs(v - b.sound.level) >= 0.004 { b.sound.set(v); sound_show(mut b) }
         return
     }
     if !sound_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }

@@ -101,8 +101,8 @@ priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
     let q = query.trim().clone()
     if q == "" { return (first, last) }
     if q.lower().starts_with("timer ") {
-        let n = std.num.parse_f64(q.lower().replace("timer ", "").replace("min", "").trim()) ?? 0.0
-        if n >= 1.0 && n <= 1440.0 { first.push(Answer { text: "Start a timer for ${n.to_u64()} minutes", sign: 0xE916u32, act: "timer:${n.to_u64()}" }) }
+        let n = span_of(q.lower().replace("timer ", ""))
+        if n > 0.0 { first.push(Answer { text: "Start a timer: ${span_words(n)}", sign: 0xE916u32, act: "timer:${n.to_u64()}" }) }
     }
     if sum_of(q) is .Some(v) { first.push(Answer { text: "= $v     Enter copies it", sign: 0xE8EFu32, act: "copy:$v" }) }
     if is_address(q) { first.push(Answer { text: "Open $q", sign: 0xE774u32, act: if q.contains("://") { "open:$q" } else { "open:https://$q" } }) }
@@ -124,6 +124,6 @@ priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsa
     else if a.act.starts_with("copy:") {
         let t = a.act.replace("copy:", "")
         if copy_text(b.s, t) { b.notices.push(Notice { title: t.clone(), text: "Copied" }) }
-    } else if a.act.starts_with("timer:") { timer_start(mut b, std.num.parse_f64(a.act.replace("timer:", "")) ?? 5.0) }
+    } else if a.act.starts_with("timer:") { timer_run(mut b, std.num.parse_f64(a.act.replace("timer:", "")) ?? 300.0) }
     shut(mut b)
 }

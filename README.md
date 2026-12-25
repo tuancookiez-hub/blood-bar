@@ -9,11 +9,15 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 
 - Islands for disks, memory, processor, apps, music, Claude limits and the clock. A click opens the details.
 - Live window previews, pinning, and dragging apps into another order.
-- Start with a grid of programs, search, sums (`15% of 80`), timers (`timer 10`) and web searches, which open in your browser.
-- The clock opens a timer, your notifications and a calendar.
+- Start with a grid of programs, search, your own files by name, sums (`15% of 80`), timers (`timer 10`, `timer 1h 30`) and web searches, which open in your browser.
+- Messages: the islands part, tendrils of blood reach out of them and fill the gap. A click goes to the program that sent it.
+- The clock opens a timer, your notifications, a to-do list with reminders and a calendar.
+- Quick settings: volume, brightness, Bluetooth, dark mode, do not disturb and power plan.
+- Clipboard history for texts, in memory only. What password managers mark as private is skipped.
 - Volume for every app, the icons of the notification area, a bar on every screen, hiding by itself, and Alt+Tab with live windows.
 
-Reading notifications, the Windows key, Alt+Tab and hiding are off until you switch them on.
+Reading notifications, clipboard history, the Windows key, Win+V, the volume keys, Alt+Tab and hiding are off until you switch them on.
+File names are read from your user folder while Start is open and kept in memory; that can be switched off.
 
 ## Your taskbar comes back
 
@@ -26,14 +30,15 @@ The bar never goes online: it has no updater and no account, and links no networ
 
 ## Size and use
 
-Measured on 26 December 2026 with two bars (3440x1440 and 1920x1080) on a 12-thread PC in normal use, five rounds of 20 seconds:
+Measured on 26 December 2026 with two bars (3440x1440 and 1920x1080) on a 12-thread PC, with reading notifications on:
 
 | | Main bar | Second screen | Guard |
 |---|---|---|---|
-| Processor, share of one core | 0.55 to 0.86% | 0.39 to 0.78% | 0% |
-| Memory of its own | 75.7 MB | 74.0 MB | 6.2 MB |
+| Processor, share of one core | 0.26 to 1.04% | 0.31% | 0% |
+| Memory of its own | 77.5 MB | 71.3 MB | 6.2 MB |
 
-The program is one file of 1.06 MB. While the blood moves it uses more: these numbers are for a bar nobody touches.
+Main bar: five rounds of 12 seconds. The other two: one round of 20 seconds. The program is one file of 1.4 MB. While the blood moves it
+uses more: these numbers are for a bar nobody touches.
 
 ## Build
 

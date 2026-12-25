@@ -1,0 +1,136 @@
+/// The timer: a few lengths that are ready, and one that is set to the second.
+namespace bloodbar
+
+priv const DIAL: u64 = 768
+priv const CELL_WIDE: f64 = 80.0
+priv const DIAL_TALL: f64 = 74.0
+priv const LONGEST: f64 = 86399.0
+
+/// `1 h 30 min 20 s`
+pub fn span_words(seconds: f64) -> str {
+    let s = std.f64.max(seconds + 0.5, 0.0).to_u64()
+    let out = ""
+    for (n, unit) in [(s / 3600, "h"), (s / 60 % 60, "min"), (s % 60, "s")] { if n > 0 { if out != "" { out.push(" ") }; out.push("$n $unit") } }
+    if out == "" { "0 s" } else { out }
+}
+/// `10`, `90s`, `1h 30`, `2 min 15` or `1:30` as seconds; 0 when it is none of these.
+pub fn span_of(text: str) -> f64 {
+    let t = text.trim().lower()
+    if t.contains(":") {
+        let all = 0.0f64
+        let f = t.split(":")
+        if f.len() > 3 { return 0.0 }
+        for p in f { let n = std.text.parse_u64(p) catch { _ => { return 0.0 } }; all = all * 60.0 + n.to_f64() }
+        return if all <= LONGEST { all } else { 0.0 }
+    }
+    let (all, n, digits, unit, word) = (0.0f64, 0.0f64, false, 60.0f64, false)
+    for c in signs(t) {
+        if c >= 48u32 && c <= 57u32 { n = n * 10.0 + (c - 48u32).to_f64(); digits = true; word = false; continue }
+        if c == 32u32 { continue }
+        // The rest of a word such as "min".
+        if word { if c < 97u32 || c > 122u32 { return 0.0 }; continue }
+        if !digits { return 0.0 }
+        let of: f64 = if c == 104u32 { 3600.0 } else if c == 109u32 { 60.0 } else if c == 115u32 { 1.0 } else { 0.0 }
+        if of == 0.0 { return 0.0 }
+        all = all + n * of
+        // A bare number after it counts in the next smaller one.
+        unit = if of == 3600.0 { 60.0 } else { 1.0 }
+        n = 0.0
+        digits = false
+        word = true
+    }
+    if digits { all = all + n * unit }
+    if all >= 1.0 && all <= LONGEST { all } else { 0.0 }
+}
+
+priv fn timer_rest(b: Bar) -> f64 needs { Os, std.Unsafe } { if b.timer_held > 0.0 { b.timer_held } else { b.timer_ends - b.s.now() } }
+priv fn timer_run(mut b: Bar, seconds: f64) needs { Os, Com, std.Unsafe } {
+    b.timer_for = seconds
+    b.timer_ends = b.s.now() + seconds
+    b.timer_held = 0.0
+    b.timer_shown = 0
+    b.dial_open = false
+    day_show(mut b)
+}
+priv fn timer_stop(mut b: Bar) needs { Os, Com, std.Unsafe } { b.timer_ends = 0.0; b.timer_held = 0.0; day_show(mut b) }
+/// Longer or shorter while it runs. It never ends by that.
+priv fn timer_add(mut b: Bar, seconds: f64) needs { Os, Com, std.Unsafe } {
+    let to = std.f64.clamp(timer_rest(b) + seconds, 1.0, LONGEST)
+    b.timer_for = std.f64.max(b.timer_for + to - timer_rest(b), 1.0)
+    if b.timer_held > 0.0 { b.timer_held = to } else { b.timer_ends = b.s.now() + to }
+    b.timer_shown = 0
+    day_show(mut b)
+}
+priv fn timer_pause(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let now = b.s.now()
+    if b.timer_held > 0.0 { b.timer_ends = now + b.timer_held; b.timer_held = 0.0 } else { b.timer_held = std.f64.max(b.timer_ends - now, 0.1) }
+    b.timer_shown = 0
+    day_show(mut b)
+}
+priv fn chips(id: u64, names: str) -> Row { Row { kind: .Chips, id, text: "", note: names.clone(), on: false } }
+priv fn timer_rows(b: Bar) -> Vec<Row> needs { Os, Look, std.Unsafe } {
+    if b.timer_ends > 0.0 {
+        let rest = timer_rest(b)
+        let ends = (minute_now(b.s) + (rest / 60.0 + 0.5).to_i64()) % 1440i64
+        let title = if b.timer_held > 0.0 { "Timer, paused" } else { "Timer, until about ${ends / 60i64}:${two((ends % 60i64).to_u64())}" }
+        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop")]
+    }
+    let rows: Vec<Row> = [chips(TIMER, "5 min|15 min|25 min|60 min|Custom")]
+    if b.dial_open { rows.push(Row { kind: .Dial, id: DIAL, text: "", note: "", on: false }) }
+    rows
+}
+priv fn choose_timer(mut b: Bar, x: f64, w: f64) needs { Os, Com, Look, std.Unsafe } {
+    let k = std.f64.clamp((b.px - x) / (w / 5.0), 0.0, 4.0).to_u64()
+    if b.timer_ends > 0.0 {
+        if k == 0 { timer_add(mut b, -60.0) } else if k == 1 { timer_add(mut b, 60.0) } else if k == 2 { timer_add(mut b, 300.0) } else if k == 3 { timer_pause(mut b) } else { timer_stop(mut b) }
+    }
+    else if k == 4 { b.dial_open = !b.dial_open }
+    else { timer_run(mut b, TIMES[k].to_f64() * 60.0) }
+}
+
+// ---- setting it to the second ----
+/// Hours, minutes, seconds or the button (3) under the pointer, and whether it is in the upper half.
+priv fn dial_at(b: Bar) -> Option<(u64, bool)> {
+    if !is_open(b) || !(b.sheet.which is .Calendar) { return .None }
+    let p = panel_now(b)
+    let (x, y) = (b.px - (p.x - p.half + 18.0), p.y - p.tall + RIM)
+    for r in b.sheet.rows {
+        if r.kind is .Dial {
+            if b.py < y || b.py >= y + DIAL_TALL || x < 0.0 || x > p.half * 2.0 - 36.0 { return .None }
+            return .Some((std.f64.min(x / CELL_WIDE, 3.0).to_u64(), b.py < y + DIAL_TALL / 2.0))
+        }
+        y = y + r.tall()
+    }
+    .None
+}
+priv fn dial_turn(mut b: Bar, cell: u64, up: bool) needs { Os, Com, Look, std.Unsafe } {
+    let by: f64 = if cell == 0 { 3600.0 } else if cell == 1 { 60.0 } else { 1.0 }
+    b.dial = std.f64.clamp(b.dial + if up { by } else { -by }, 0.0, LONGEST)
+    calendar_again(mut b)
+}
+priv fn choose_dial(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
+    if dial_at(b) is .Some(at) {
+        if at.0 < 3 { dial_turn(mut b, at.0, at.1) }
+        else if b.dial >= 1.0 { let n = b.dial; timer_run(mut b, n); calendar_again(mut b) }
+    }
+}
+priv fn draw_dial(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    let s = b.dial.to_u64()
+    let over: u64 = 9
+    let upper = false
+    if dial_at(b) is .Some(at) { over = at.0; upper = at.1 }
+    let round = inner_round(b.goo.round, INSET)
+    let names: Vec<(u64, str)> = [(s / 3600, "h"), (s / 60 % 60, "min"), (s % 60, "s")]
+    for i in 0..3u64 {
+        let cx = x + CELL_WIDE * i.to_f64()
+        b.s.block(cx, y + 2.0, CELL_WIDE - 6.0, DIAL_TALL - 6.0, round, fade(if over == i { 0x2affffffu32 } else { 0x18ffffffu32 }, k))
+        b.s.sign(cx + CELL_WIDE / 2.0 - 10.0, y + 4.0, 10.0, fade(if over == i && upper { red } else { DIM }, k), 0xE70Eu32)
+        b.s.write(cx + 4.0, y + 18.0, 38.0, 34.0, 21.0, 600i32, 2i32, fade(BONE, k), two(names[i].0))
+        b.s.write(cx + 45.0, y + 21.0, 28.0, 32.0, 11.5, 400i32, 0i32, fade(DIM, k), names[i].1)
+        b.s.sign(cx + CELL_WIDE / 2.0 - 10.0, y + DIAL_TALL - 19.0, 10.0, fade(if over == i && !upper { red } else { DIM }, k), 0xE70Du32)
+    }
+    let bx = x + CELL_WIDE * 3.0
+    let ready = b.dial >= 1.0
+    b.s.block(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, round, fade(if !ready { 0x18ffffffu32 } else if over == 3 { 0xffff7a7cu32 } else { red }, k))
+    b.s.write(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, 13.5, 600i32, 1i32, fade(if ready { 0xff1a0305u32 } else { DIM }, k), "Start")
+}

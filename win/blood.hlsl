@@ -11,7 +11,7 @@ cbuffer Bar : register(b0) {
     float4 U;                        // how far it is drawn out, then where and how deep the bar sinks
     float4 M;                        // the second panel, which grows out of the first: centre, half size
     float4 H;                        // its root x and y, how far it has grown, and to which side
-    float4 J;                        // 1 when the first panel grows like flesh too, and how round every corner is
+    float4 J;                        // 1 when the first panel grows like flesh too, 2 when it is a pool above the bar, 3 when it lies between the islands, and how round every corner is
 };
 Texture2D<float> free_blood : register(t0);
 SamplerState smooth_ : register(s0);
@@ -64,6 +64,50 @@ float grown(float2 p, float4 m, float4 h) {
     }
     return d;
 }
+// A pool above the bar, `m` when it is full. Streams climb out of the bar's edge at `top`, run together and fill it, and are drawn up into it
+// in the end, so that it floats. Backwards it drains the same way.
+float pooled(float2 p, float4 m, float top, float k) {
+    float wide = smoothstep(0.30, 0.84, k), high = smoothstep(0.36, 0.94, k), raw = 1 - smoothstep(0.7, 1, k), leaves = smoothstep(0.60, 0.92, k);
+    float2 q = p + raw * float2(5 * sin(p.y / 17 + k * 11), 3 * sin(p.x / 26 - k * 9));
+    float2 half_ = max(m.zw * float2(wide, high), 0.5);
+    float low = m.y + m.w * 0.55, d = 1e5;
+    if (k > 0.3) d = box(q, float4(m.x, lerp(low, m.y, high), half_), lerp(60, J.y, smoothstep(0.75, 1, k)));
+    [unroll] for (int i = 0; i < 5; i++) {
+        float side = (i - 2) * 0.5, late = 0.05 * ((i * 3) % 5);
+        float2 foot = float2(m.x + side * (m.z * 0.9 + 110), top + 7), aim = float2(m.x + side * m.z * 0.5 * wide, low);
+        float climbs = smoothstep(late, late + 0.36, k);
+        float s = strand(q, lerp(foot, aim, leaves), lerp(foot, aim, climbs), lerp(9, 3, leaves), 4, 0.35 * climbs);
+        d = join(d, s + 16 * leaves * leaves + 14 * (1 - saturate(k * 12)), 18);
+    }
+    return d;
+}
+// A thin tendril from `a` to `b`, mostly along x. It hangs by `sag`, winds, and has a bead at its tip.
+float tendril(float2 p, float2 a, float2 b, float ra, float rb, float sag, float winds, float phase) {
+    float run = b.x - a.x, h = saturate((p.x - a.x) * run / max(run * run, 1));
+    float axis = lerp(a.y, b.y, h) + sag * 4 * h * (1 - h) + winds * sin(h * 8 + phase) * h;
+    return (length(p - float2(a.x + run * h, axis)) - lerp(ra, rb, saturate(h * 1.6)) - 2.2 * smoothstep(0.82, 1, h)) * 0.8;
+}
+// Blood that gathers in the gap between two islands, `m`: tendrils creep out of both, find each other in the middle, and feed a pool that
+// rises until the gap is full. Then they are drawn into it and it lets go. Backwards it drains the same way.
+float filled(float2 p, float4 m, float k) {
+    float wide = smoothstep(0.54, 0.86, k), high = smoothstep(0.62, 0.965, k), leaves = smoothstep(0.84, 0.97, k), raw = 1 - smoothstep(0.90, 1, k);
+    float ground = m.y + m.w, d = 1e5;
+    // Its surface is not at rest while it fills.
+    float2 q = p + float2(0, raw * (2.4 * sin(p.x / 19 + k * 17) + 1.5 * sin(p.x / 8.3 - k * 24)) * saturate((ground - 4 - p.y) / 10));
+    float2 half_ = float2(max(m.z * wide, 0.5), lerp(5, m.w, high));
+    if (k > 0.54) d = box(q, float4(m.x, ground - half_.y, half_), lerp(24, J.y, smoothstep(0.90, 1, k)));
+    [unroll] for (int i = 0; i < 8; i++) {
+        float way = i < 4 ? -1 : 1, n = i % 4, late = 0.035 * ((i * 5) % 8);
+        float reach = smoothstep(0.01 + late * 0.5, 0.26 + late, k);
+        // They leave the islands at four heights and end past the middle, so that those of both sides cross.
+        float2 from = float2(m.x + way * (m.z + 18), m.y + m.w * (n * 0.52 - 0.76));
+        float2 aim = float2(m.x - way * (n * 24 - 20), lerp(m.y + m.w * (0.72 - 0.46 * ((i * 3) % 4)), ground - 7, smoothstep(0.56, 0.84, k)));
+        from.x = lerp(from.x, m.x + way * m.z * 0.7, leaves);
+        float s = tendril(p, from, lerp(from, aim, reach), 4.4 - n * 0.4, 1.3 + n * 0.2, 4 * reach * (1 - high), 4.2 * reach * raw, i * 1.7 + k * 7);
+        d = join(d, s + 14 * leaves * leaves + 9 * (1 - saturate(k * 20)), 4.5);
+    }
+    return d;
+}
 float3 veins(float2 p, float4 m, float4 h) {
     float2 w = p / 30 + 1.6 * float2(noise(p / 41), noise(p / 37 + 9));
     float vein = pow(saturate(1 - abs(2 * noise(w) - 1)), 9) + 0.5 * pow(saturate(1 - abs(2 * noise(w * 2.1 + 5) - 1)), 11);
@@ -107,7 +151,9 @@ float field(float2 p, out float thin) {
         }
     }
     if (O > 0.02) {
-        if (J.x > 0.5) d = join(d, grown(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)), 14);
+        if (J.x > 2.5) d = join(d, filled(p, B[7], saturate(O)), lerp(14, 2, smoothstep(0.80, 0.98, O)));
+        else if (J.x > 1.5) d = join(d, pooled(p, B[7], T.y, saturate(O)), 12);
+        else if (J.x > 0.5) d = join(d, grown(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)), 14);
         else {
             d = join(d, box(p, B[7], J.y), 14);
             d = join(d, strand(p, N.xy, N.zw, 13 * min(O, 1), 17 * min(O, 1), 0.25), 20);
@@ -138,7 +184,7 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     // Veins run ahead through what is growing. A trace of them stays.
     if (p.y < T.y - 6) {
         if (H.z > 0.005 && (p.x - H.x) * H.w > 0) c += veins(p, M, H) * smoothstep(1, 7, t);
-        else if (J.x > 0.5 && O > 0.005) c += veins(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)) * smoothstep(1, 7, t);
+        else if (J.x > 0.5 && J.x < 1.5 && O > 0.005) c += veins(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)) * smoothstep(1, 7, t);
     }
     c = lerp(c, float3(0.105, 0.012, 0.011) - float3(0.045, 0.005, 0.004) * u, dry * 0.85);
     // One lamp above. A wet surface mirrors it sharply, a clotted one hardly at all.

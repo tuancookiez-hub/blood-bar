@@ -1,7 +1,8 @@
 /// Short messages that rise from the bar and go by themselves: a limit that runs out, or what another program on this PC wants to say.
 namespace bloodbar
 
-pub struct Notice { title: str, text: str }
+/// `from` is who sent it: the name Windows has for that program, or a part of the bar, such as `clock:`.
+pub struct Notice { title: str, text: str, from: str = "" }
 /// Seconds a message stays.
 priv const STAYS: f64 = 8.0
 priv const SAID: str = "say.txt"
@@ -28,7 +29,7 @@ priv fn warn_limits(mut b: Bar, now: f64) {
     for (name, limit) in [("5 hour", b.claude.limits.short), ("weekly", b.claude.limits.week)] {
         if limit is .Some(l) {
             if l.ends > 0.0 && now >= l.ends { continue }
-            if tell_limit(mut b.told, name, l) { b.notices.push(Notice { title: "Claude: ${(l.used + 0.5).to_u64()}% of the $name limit used", text: "It starts over ${until(l.ends - now)}" }) }
+            if tell_limit(mut b.told, name, l) { b.notices.push(Notice { title: "Claude: ${(l.used + 0.5).to_u64()}% of the $name limit used", text: "It starts over ${until(l.ends - now)}", from: "claude:" }) }
         }
     }
 }
@@ -48,15 +49,72 @@ priv fn hear(mut b: Bar) needs { Os, Care, std.Unsafe } {
     let _ = Care.forget(b.s.m + 1024)
     for l in lines { let f = l.split("\t"); if b.notices.len() < 20 { b.notices.push(Notice { title: f[0].clone(), text: if f.len() > 1 { f[1].clone() } else { "" } }) } }
 }
+priv const NOTE_HERE: u64 = 791
+/// Is the pointer on the message?
+priv fn on_notice(b: Bar) -> bool {
+    if !is_open(b) || !(b.sheet.which is .Notice) { return false }
+    let p = panel_now(b)
+    std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall
+}
+/// Goes to where the message came from: the program's window, the program itself, or the part of the bar it belongs to.
+priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.Unsafe } {
+    let from = b.showing.clone()
+    b.showing = ""
+    shut(mut b)
+    if from == "" { return }
+    if from == "claude:" {
+        let (x, w) = b.parts[5]
+        let s = claude_sheet(b, if w > 0.0 { x + w / 2.0 } else { b.s.wide() / 2.0 })
+        show_sheet(mut b, move s)
+        return
+    }
+    if !from.ends_with(":") {
+        for a in b.apps { if a.windows.len() > 0 && a.id.lower() == from.lower() { raise(b, a.windows[0].id); b.rescan = b.s.now() + 0.1; return } }
+        // It has no window now, or hides among the tray icons. Starting it brings it up.
+        if open_file(b.s, "shell:AppsFolder\\$from") { return }
+    }
+    b.todo.tab = if from == "todo:" { 1 } else { 0 }
+    open_detail(mut b, 6)
+}
 /// Shows the next one when nothing else is open.
 priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     if is_open(b) { if b.sheet.which is .Notice && now > b.notice_until { shut(mut b) }; return }
     if b.notices.len() == 0 || b.goo.open.x > 0.05 { return }
     let n = b.notices.remove(0) catch { _ => { return } }
+    b.showing = n.from.clone()
     let wide = std.f64.clamp(std.f64.max(b.s.width(14.0, 600i32, n.title), b.s.width(13.0, 400i32, n.text)) + 44.0, 200.0, 520.0)
-    let rows: Vec<Row> = [Row.title(n.title)]
-    if n.text != "" { rows.push(Row.text(n.text, "")) }
-    let (x, w) = b.parts[5]
-    show_sheet(mut b, Sheet { which: .Notice, rows, wide, from: if w > 0.0 { x + w / 2.0 } else { b.s.wide() / 2.0 } })
+    let rows: Vec<Row> = [Row { id: NOTE_HERE, ..Row.title(n.title) }]
+    if n.text != "" { rows.push(Row { id: NOTE_HERE, ..Row.text(n.text, "") }) }
+    let x = b.s.wide() / 2.0
+    if b.conf.inside {
+        let slim = std.f64.min(wide, 440.0)
+        let at = split_place(b.parts, b.s.wide(), slim)
+        // Without room for it the message comes above as usual.
+        if at > 0 {
+            b.split = at
+            b.split_wide = slim
+            show_sheet(mut b, Sheet { which: .Notice, rows: [Row { kind: .Note, id: NOTE_HERE, text: n.title.clone(), note: n.text.clone(), on: false }], wide: slim, from: x, flat: true })
+            b.goo.pulse(x, 0.6)
+            b.notice_until = now + STAYS
+            return
+        }
+    }
+    show_sheet(mut b, Sheet { which: .Notice, rows, wide, from: x })
+    // The blood for it is taken from the bar, which gives way there.
+    b.goo.pulse(x, 0.6)
+    if !b.conf.calm { b.goo.hit(x, 150.0) }
     b.notice_until = now + STAYS
+}
+/// Before which island the bar parts so that both sides are about as long, or 0 when there is no room for `wide` between them.
+pub fn split_place(parts: Vec<(f64, f64)>, screen: f64, wide: f64) -> u64 {
+    let (from, to) = (screen, 0.0f64)
+    for (x, w) in parts { if w > 0.0 { from = std.f64.min(from, x); to = std.f64.max(to, x + w) } }
+    let (best, least) = (0u64, screen)
+    for i in 1..parts.len() {
+        let (x, w) = parts[i]
+        if w <= 0.0 || x <= from { continue }
+        let longer = std.f64.max(x - GAP - from, to - x)
+        if longer < least { least = longer; best = i }
+    }
+    if best == 0 || least + wide / 2.0 + GAP + 8.0 > screen / 2.0 { 0 } else { best }
 }

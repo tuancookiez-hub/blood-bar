@@ -1,0 +1,175 @@
+/// Things to do, some with a day and a time: then the bar reminds of them. Kept in one plain file on this computer.
+namespace bloodbar
+
+/// `day` counts from 1970 and `at` is the minute of the day; -1 when there is none.
+pub struct Task { text: str, day: i64, at: i64, done: bool, told: bool }
+pub struct Todo { list: Vec<Task>, draft: str, typing: bool, had: bool, before: u64, tab: u64, next: f64, loaded: bool }
+pub fn Todo.new() -> Todo { Todo { list: [], draft: "", typing: false, had: false, before: 0, tab: 0, next: 0.0, loaded: false } }
+
+priv const TASK_TABS: u64 = 867
+priv const TASK_FIELD: u64 = 868
+priv const TASK: u64 = 870
+priv const TASKS_MOST: u64 = 40
+priv const TASKS_SHOWN: u64 = 4
+priv const TASK_FILE: str = "todo.txt"
+priv const DAYS: Vec<str> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+/// `15:00`, `3pm` or `3:30pm` as a minute of the day, or -1.
+pub fn clock_of(word: str) -> i64 {
+    let (w, late, half) = (word.lower(), false, false)
+    if w.ends_with("pm") || w.ends_with("am") { late = w.ends_with("pm"); half = true; w = shorter(shorter(w)) }
+    let f = w.split(":")
+    if f.len() > 2 || (f.len() == 1 && !half) { return -1i64 }
+    let h = std.text.parse_i64(f[0]) ?? -1i64
+    let m = if f.len() == 2 { if f[1].len() == 2 { std.text.parse_i64(f[1]) ?? -1i64 } else { -1i64 } } else { 0i64 }
+    if h < 0i64 || m < 0i64 || m > 59i64 || h > 23i64 || (half && (h < 1i64 || h > 12i64)) { return -1i64 }
+    if half { h = h % 12i64 + if late { 12i64 } else { 0i64 } }
+    h * 60i64 + m
+}
+priv fn month_of(word: str) -> i64 {
+    let w = word.lower()
+    for i in 0..12u64 { let full = MONTHS[i].lower(); if w == full || (w.len() == 3 && full.starts_with(w)) { return i.to_i64() + 1i64 } }
+    0i64
+}
+/// What stands at word `i`: how many words it takes, and the day or the minute it means.
+priv fn when_at(words: Vec<str>, i: u64, year: i64, today: i64) -> (u64, i64, i64) {
+    let w = words[i].lower()
+    if w == "today" { return (1, today, -1i64) }
+    if w == "tomorrow" { return (1, today + 1i64, -1i64) }
+    for d in 0..7u64 { if w == DAYS[d] { return (1, today + 1i64 + ((d + 6 - weekday(today)) % 7).to_i64(), -1i64) } }
+    let c = clock_of(w)
+    if c >= 0i64 { return (1, -1i64, c) }
+    if i + 1 < words.len() {
+        let (a, b) = (std.text.parse_i64(w) ?? 0i64, std.text.parse_i64(words[i + 1]) ?? 0i64)
+        let (day, month) = if a > 0i64 { (a, month_of(words[i + 1])) } else { (b, month_of(w)) }
+        if month > 0i64 && day > 0i64 && day <= month_length(year, month) {
+            let n = day_number(year, month, day)
+            return (2, if n < today { day_number(year + 1i64, month, day) } else { n }, -1i64)
+        }
+    }
+    (0, -1i64, -1i64)
+}
+/// `dentist tomorrow at 3pm` is the task "dentist" with its day and time.
+pub fn read_task(t: str, year: i64, today: i64, now: i64) -> Task {
+    let words: Vec<str> = []
+    for w in t.split(" ") { if w != "" { words.push(w.clone()) } }
+    let (text, day, at, i) = ("", -1i64, -1i64, 0u64)
+    while i < words.len() {
+        let w = words[i].lower()
+        // "at" and "on" belong to what follows them.
+        let skip: u64 = if (w == "at" || w == "on") && i + 1 < words.len() && when_at(words, i + 1, year, today).0 > 0 { 1 } else { 0 }
+        let (used, d, m) = when_at(words, i + skip, year, today)
+        if used > 0 && (d < 0i64 || day < 0i64) && (m < 0i64 || at < 0i64) {
+            if d >= 0i64 { day = d }
+            if m >= 0i64 { at = m }
+            i = i + skip + used
+            continue
+        }
+        if text != "" { text.push(" ") }
+        text.push(words[i])
+        i = i + 1
+    }
+    // A time alone is the next one that comes.
+    if at >= 0i64 && day < 0i64 { day = if at > now { today } else { today + 1i64 } }
+    Task { text: if text == "" { t.trim().clone() } else { text }, day, at, done: false, told: false }
+}
+/// What is open comes first, and of that what is due first; without a day last.
+priv fn task_rank(t: Task) -> i64 { (if t.done { 1000000000000i64 } else { 0i64 }) + if t.day < 0i64 { 100000000000i64 } else { t.day * 1441i64 + if t.at < 0i64 { 1440i64 } else { t.at } } }
+priv fn task_when(t: Task, today: i64) -> str {
+    if t.day < 0i64 { return "" }
+    let clock = if t.at < 0i64 { "" } else { " ${t.at / 60i64}:${two((t.at % 60i64).to_u64())}" }
+    let day = if t.day == today { "Today" } else if t.day == today + 1i64 { "Tomorrow" } else if t.day == today - 1i64 { "Yesterday" } else if t.day > today && t.day < today + 7i64 { WEEKDAYS[weekday(t.day)].clone() } else {
+        let n = t.day - today
+        if n > 0i64 { "In $n days" } else { "${-n} days ago" }
+    }
+    "$day$clock"
+}
+/// The minute of the day.
+priv fn minute_now(s: Screen) -> i64 needs { Look, std.Unsafe } { Look.local_time(s.m); let a = get(s.m + 8); (a & 0xFFFFu32).to_i64() * 60i64 + (a >> 16u32).to_i64() }
+priv fn day_today(s: Screen) -> i64 needs { Look, std.Unsafe } { let (y, m, d) = today(s); day_number(y, m, d) }
+
+priv fn tasks_save(mut b: Bar) needs { Os, std.Unsafe } {
+    b.todo.list.sort_by { (a: Task, c: Task) -> Ordering => { let (x, y) = (task_rank(a), task_rank(c)); if x < y { .Less } else if x > y { .Greater } else { .Equal } } }
+    let _ = lines_write(b.s, b.home, TASK_FILE, ["${if t.done { "1" } else { "0" }}\t${if t.told { "1" } else { "0" }}\t${t.day}\t${t.at}\t${t.text}" for t in b.todo.list])
+}
+/// Reads the list once, reminds of what is due, and gives the keyboard back.
+priv fn tasks_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, Look, std.Unsafe } {
+    if b.s.side != "" { return }
+    if !b.todo.loaded {
+        b.todo.loaded = true
+        for l in lines_read(b.s, b.home, TASK_FILE) {
+            let f = l.split("\t")
+            if f.len() == 5 && b.todo.list.len() < TASKS_MOST { b.todo.list.push(Task { done: f[0] == "1", told: f[1] == "1", day: std.text.parse_i64(f[2]) ?? -1i64, at: std.text.parse_i64(f[3]) ?? -1i64, text: f[4].clone() }) }
+        }
+    }
+    if b.todo.typing {
+        let mine = Shell.front() == b.s.input
+        let there = is_open(b) && b.sheet.which is .Calendar
+        if mine { b.todo.had = true }
+        if !there || (b.todo.had && !mine) {
+            b.todo.typing = false
+            if mine && b.todo.before != 0 { give_keyboard(b.s, b.todo.before) }
+        }
+    }
+    if now < b.todo.next { return }
+    b.todo.next = now + 5.0
+    let (day, minute, new) = (day_today(b.s), minute_now(b.s), false)
+    for i in 0..b.todo.list.len() {
+        let t = b.todo.list[i].clone()
+        if t.done || t.told || t.at < 0i64 || t.day < 0i64 || t.day > day || (t.day == day && t.at > minute) { continue }
+        b.todo.list[i].told = true
+        new = true
+        b.notices.push(Notice { title: t.text.clone(), text: task_when(t, day), from: "todo:" })
+    }
+    if new { tasks_save(mut b) }
+}
+priv fn task_field(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, Look, std.Unsafe } {
+    let front = Shell.front()
+    if front != b.s.input { b.todo.before = front }
+    b.todo.typing = true
+    b.todo.had = false
+    give_keyboard(b.s, b.s.input)
+    calendar_again(mut b)
+}
+priv fn task_type(mut b: Bar, c: u32) needs { Os, Com, Look, std.Unsafe } {
+    if c == 27u32 { shut(mut b); return }
+    if c == 13u32 {
+        if b.todo.draft.trim() == "" || b.todo.list.len() >= TASKS_MOST { return }
+        let (year, _, _) = today(b.s)
+        let (day, minute) = (day_today(b.s), minute_now(b.s))
+        let t = read_task(b.todo.draft, year, day, minute)
+        b.todo.list.push(t)
+        b.todo.draft = ""
+        tasks_save(mut b)
+    }
+    else if c == 8u32 { b.todo.draft = shorter(b.todo.draft) }
+    else if c == 127u32 { b.todo.draft = "" }
+    else if c >= 32u32 && (c < 0xD800u32 || c > 0xDFFFu32) && b.todo.draft.len() < 120 { b.todo.draft.push_scalar(c) }
+    else { return }
+    calendar_again(mut b)
+}
+/// A click on a task: done or not, and at its end it is taken away.
+priv fn choose_task(mut b: Bar, i: u64, away: bool) needs { Os, Com, Look, std.Unsafe } {
+    if i >= b.todo.list.len() { return }
+    if away { let _ = b.todo.list.remove(i) catch { _ => { return } } } else { b.todo.list[i].done = !b.todo.list[i].done }
+    tasks_save(mut b)
+    calendar_again(mut b)
+}
+priv fn task_rows(b: Bar) -> Vec<Row> needs { Look, std.Unsafe } {
+    let day = day_today(b.s)
+    let rows: Vec<Row> = [Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: if b.todo.typing { "dentist tomorrow 15:00, then Enter" } else { "Click here to add something" }, on: false }]
+    let n = b.todo.list.len()
+    // The timer needs some of the room.
+    let most: u64 = if b.timer_ends > 0.0 { 3 } else if b.dial_open { 2 } else { TASKS_SHOWN }
+    if n == 0 { rows.push(Row.text("Nothing to do", "")) }
+    for i in 0..std.num.min(n, most) { let t = b.todo.list[i].clone(); rows.push(Row { kind: .Task, id: TASK + i, text: t.text.clone(), note: task_when(t, day), on: t.done }) }
+    if n > most { rows.push(Row.text("and ${n - most} more", "")) }
+    rows
+}
+priv fn draw_task(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    b.s.block(x, y + h / 2.0 - 8.0, 16.0, 16.0, 5.0, fade(if r.on { red } else { 0x50efe6dcu32 }, k))
+    if r.on { b.s.sign(x + 1.0, y + h / 2.0 - 7.0, 10.0, fade(0xff1a0305u32, k), 0xE73Eu32) }
+    b.s.write(x + 27.0, y, w - 175.0, h, 13.0, 400i32, 0i32, fade(if r.on { DIM } else { BONE }, k), r.text)
+    b.s.write(x + w - 146.0, y, 118.0, h, 12.0, 400i32, 2i32, fade(DIM, k), r.note)
+    b.s.sign(x + w - 16.0, y + h / 2.0 - 7.0, 10.0, fade(DIM, k), 0xE8BBu32)
+}

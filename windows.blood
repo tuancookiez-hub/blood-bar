@@ -184,6 +184,8 @@ pub struct Screen {
     composer: u64 = 0, composed: u64 = 0, visual: u64 = 0
     writer: u64 = 0, styles: Vec<Style>, icons: Vec<u64>
     side: str = ""
+    // How large the user wants it, beside what Windows says of the screen.
+    size: f64 = 1.0
     // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
     // For tests: where the pointer is said to be.
     pretend: Option<(f64, f64)> = .None
@@ -291,7 +293,7 @@ fn Screen.find_place(mut s: Screen) needs { Os, std.Unsafe } {
     let screen = s.monitor()
     put(s.m + 64, Os.dpi())
     let _ = Os.monitor_dpi(screen, 0i32, s.m + 64, s.m + 68)
-    s.scale = get(s.m + 64).to_f64() / 96.0
+    s.scale = get(s.m + 64).to_f64() / 96.0 * s.size
     let _ = Os.monitor_info(screen, s.m)
     let (left, top, right, bottom) = if s.whole { (get_i(s.m + 4), get_i(s.m + 8), get_i(s.m + 12), get_i(s.m + 16)) } else { (get_i(s.m + 20), get_i(s.m + 24), get_i(s.m + 28), get_i(s.m + 32)) }
     let h = std.f64.min(TALL * s.scale, (bottom - top).to_f64()).to_i32()

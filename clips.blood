@@ -1,0 +1,231 @@
+/// What was copied: a list of texts to paste again. Off until the user wants it. It lives in memory only and is gone when the bar ends.
+/// What a password manager marks as private is never read.
+namespace bloodbar
+
+pub shareable extern service Clip {
+    priv fn turn() -> u32 = "GetClipboardSequenceNumber";
+    priv fn has(kind: u32) -> i32 = "IsClipboardFormatAvailable";
+    priv fn kind(name: u64) -> u32 = "RegisterClipboardFormatW";
+    priv fn data(kind: u32) -> u64 = "GetClipboardData";
+    priv fn size(h: u64) -> u64 = "GlobalSize";
+    priv fn send(n: u32, what: u64, size: i32) -> u32 = "SendInput";
+}
+
+pub struct Copied { text: str, line: str, kept: bool }
+pub struct Clips {
+    list: Vec<Copied>, turn: u32, next: f64
+    query: str, found: Vec<u64>, chosen: u64, first: u64
+    // Whether the panel is open, had the keyboard, and who had that before.
+    on: bool, typed: bool, before: u64
+    // Until when to try to paste.
+    paste: f64
+}
+pub fn Clips.new() -> Clips { Clips { list: [], turn: 0u32, next: 0.0, query: "", found: [], chosen: 0, first: 0, on: false, typed: false, before: 0, paste: 0.0 } }
+
+priv const CLIP: u64 = 200000
+priv const CLIPS_ROWS: u64 = 9
+priv const CLIPS_MOST: u64 = 60
+/// Longer texts are left out: bytes as Windows keeps them.
+priv const CLIP_LONGEST: u64 = 400000
+priv const CLIPS_ON: u64 = 850
+priv const CLIPS_KEY: u64 = 851
+priv const CLIPS_CLEAR: u64 = 852
+priv const CLIPS_OPEN: u64 = 853
+
+/// The beginning of a text in one line.
+pub fn one_line(t: str) -> str {
+    let (out, n, gap) = ("", 0u64, false)
+    for c in signs(if t.len() > 1200 { t.trim_start() } else { t.trim() }) {
+        if c <= 32u32 { gap = n > 0; continue }
+        if n >= 110 { out.push("\u{2026}"); break }
+        if gap { out.push(" "); n = n + 1; gap = false }
+        out.push_scalar(c)
+        n = n + 1
+    }
+    out
+}
+/// Puts a text on top. One that is there already moves up and stays kept. The oldest that is not kept goes when there are too many.
+pub fn clip_add(mut list: Vec<Copied>, text: str) {
+    let kept = false
+    for c in list { if c.text == text && c.kept { kept = true } }
+    let out: Vec<Copied> = [Copied { text: text.clone(), line: one_line(text), kept }]
+    for c in list { if c.text != text { out.push(c.clone()) } }
+    if out.len() > CLIPS_MOST {
+        let last = out.len()
+        for i in 1..out.len() { if !out[i].kept { last = i } }
+        if last < out.len() { let _ = out.remove(last) catch { _ => { return } } }
+    }
+    list = out
+}
+/// The places of those that fit: the kept ones first, then the newest.
+pub fn clip_find(list: Vec<Copied>, query: str) -> Vec<u64> {
+    let (out, q): (Vec<u64>, str) = ([], query.trim().lower())
+    for kept in [true, false] { for i in 0..list.len() { if list[i].kept == kept && (q == "" || list[i].text.lower().contains(q)) { out.push(i) } } }
+    out
+}
+
+/// `units` signs as Windows keeps them, with their line breaks.
+priv fn whole_text(at: u64, units: u64) -> str needs { std.Unsafe } {
+    let (s, i) = ("", 0u64)
+    while i < units {
+        let c = std.ffi.Ptr.from_raw<u16>(at + i * 2).read().to_u32()
+        i = i + 1
+        if c == 0u32 { break }
+        if c >= 0xD800u32 && c < 0xDC00u32 && i < units {
+            let low = std.ffi.Ptr.from_raw<u16>(at + i * 2).read().to_u32()
+            if low >= 0xDC00u32 && low < 0xE000u32 { i = i + 1; c = 0x10000u32 + ((c - 0xD800u32) << 10u32) + (low - 0xDC00u32) } else { c = 0xFFFDu32 }
+        } else if c >= 0xD800u32 && c < 0xE000u32 { c = 0xFFFDu32 }
+        s.push_scalar(c)
+    }
+    s
+}
+priv fn clip_kind(m: u64, name: str) -> u32 needs { Clip, std.Unsafe } { let _ = put_text(m + 1024, 100, name); Clip.kind(m + 1024) }
+/// The text that lies there, or nothing when it is private, too long or no text. The clipboard is open.
+priv fn clip_read(m: u64) -> str needs { Clip, Look, std.Unsafe } {
+    for name in ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"] { if Clip.has(clip_kind(m, name)) != 0i32 { return "" } }
+    let history = clip_kind(m, "CanIncludeInClipboardHistory")
+    if Clip.has(history) != 0i32 {
+        let h = Clip.data(history)
+        let p = if h == 0 { 0u64 } else { Look.global_lock(h) }
+        // When it cannot be told, it counts as private.
+        if p == 0 { return "" }
+        let no = Clip.size(h) < 4 || get(p) == 0u32
+        let _ = Look.global_unlock(h)
+        if no { return "" }
+    }
+    if Clip.has(13u32) == 0i32 { return "" }
+    let h = Clip.data(13u32)
+    if h == 0 { return "" }
+    let n = Clip.size(h)
+    if n < 2 || n > CLIP_LONGEST { return "" }
+    let p = Look.global_lock(h)
+    if p == 0 { return "" }
+    let t = whole_text(p, n / 2)
+    let _ = Look.global_unlock(h)
+    t
+}
+/// Has something been copied? While this is switched off the clipboard is not opened at all.
+priv fn clip_look(mut b: Bar, now: f64) needs { Clip, Look, Os, Com, std.Unsafe } {
+    if b.s.side != "" { return }
+    if !b.conf.clips { if b.clips.list.len() > 0 { b.clips = Clips.new() }; b.clips.turn = 0u32; return }
+    let turn = Clip.turn()
+    // What was there before is left alone.
+    if b.clips.turn == 0u32 { b.clips.turn = turn; return }
+    if turn == b.clips.turn || now < b.clips.next { return }
+    // Another program may hold it for a moment.
+    if Look.clip_open(b.s.input) == 0i32 { b.clips.next = now + 0.1; return }
+    let t = clip_read(b.s.m)
+    let _ = Look.clip_close()
+    b.clips.turn = Clip.turn()
+    if t.trim() == "" { return }
+    clip_add(mut b.clips.list, t)
+    if clips_open(b) { clips_find(mut b) }
+}
+
+// ---- the panel ----
+priv fn clips_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Clips }
+priv fn clip_sign(c: Copied) -> u32 {
+    if c.kept { return 0xE718u32 }
+    let t = c.line
+    if (t.starts_with("https://") || t.starts_with("http://")) && !t.contains(" ") { return 0xE71Bu32 }
+    if t.len() == 7 && t.starts_with("#") { return 0xE790u32 }
+    0xE8C8u32
+}
+priv fn clips_sheet(b: Bar) -> Sheet {
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.clips.query.clone(), note: "Search what you copied", on: false }]
+    if !b.conf.clips { rows.push(Row.text("What you copy is not remembered", "")); rows.push(Row.button(CLIPS_ON, "Remember it from now on")) }
+    else {
+        for k in 0..CLIPS_ROWS {
+            let i = b.clips.first + k
+            if i >= b.clips.found.len() { rows.push(Row { kind: .Picture, id: 0, text: if k > 0 { "" } else if b.clips.query == "" { "Copy some text and it waits here" } else { "Nothing found" }, note: "", on: false }); continue }
+            let c = b.clips.list[b.clips.found[i]].clone()
+            rows.push(Row { on: i == b.clips.chosen, sign: clip_sign(c), ..Row.picture(CLIP + i, c.line, 0) })
+        }
+        rows.push(Row.text("Enter pastes, Ctrl+Enter copies, Ctrl+P keeps, Del deletes", ""))
+        rows.push(Row.button(CLIPS_CLEAR, "Clear all but the kept ones"))
+    }
+    Sheet { which: .Clips, rows, wide: 620.0, from: b.s.wide() / 2.0 }
+}
+priv fn clips_show(mut b: Bar) needs { Os, Com, std.Unsafe } { let s = clips_sheet(b); b.sheet = move s; b.stale = true; arrange(mut b) }
+priv fn clips_find(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    b.clips.found = clip_find(b.clips.list, b.clips.query)
+    if b.clips.chosen >= b.clips.found.len() { b.clips.chosen = if b.clips.found.len() == 0 { 0 } else { b.clips.found.len() - 1 } }
+    clips_move(mut b, 0i64)
+}
+priv fn clips_move(mut b: Bar, by: i64) needs { Os, Com, std.Unsafe } {
+    let n = b.clips.found.len().to_i64()
+    if n > 0i64 { b.clips.chosen = std.num.clamp(b.clips.chosen.to_i64() + by, 0i64, n - 1i64).to_u64() }
+    if b.clips.chosen < b.clips.first { b.clips.first = b.clips.chosen }
+    if b.clips.chosen >= b.clips.first + CLIPS_ROWS { b.clips.first = b.clips.chosen + 1 - CLIPS_ROWS }
+    clips_show(mut b)
+}
+priv fn clips_begin(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    if clips_open(b) { shut(mut b); return }
+    b.clips.query = ""
+    b.clips.chosen = 0
+    b.clips.first = 0
+    b.clips.found = clip_find(b.clips.list, "")
+    b.clips.on = true
+    b.clips.typed = false
+    b.clips.paste = 0.0
+    let front = Shell.front()
+    if front != b.s.input { b.clips.before = front }
+    let s = clips_sheet(b)
+    show_sheet(mut b, move s)
+    give_keyboard(b.s, b.s.input)
+}
+/// Puts it on the clipboard, and into the program where the user was typing.
+priv fn clip_use(mut b: Bar, i: u64, paste: bool) needs { Os, Com, Look, std.Unsafe } {
+    if i >= b.clips.found.len() { return }
+    let t = b.clips.list[b.clips.found[i]].text.clone()
+    let good = copy_text(b.s, t)
+    if good && paste { b.clips.paste = b.s.now() + 2.0 }
+    shut(mut b)
+}
+priv fn choose_clip(mut b: Bar, id: u64) needs { Os, Com, Look, std.Unsafe } {
+    if id == CLIPS_ON { b.conf.clips = true; save(b); clips_find(mut b) }
+    else if id == CLIPS_CLEAR { b.clips.list.retain(|c| c.kept); clips_find(mut b) }
+    else if id >= CLIP { clip_use(mut b, id - CLIP, true) }
+}
+priv fn clips_type(mut b: Bar, c: u32) needs { Os, Com, Look, std.Unsafe } {
+    let i = b.clips.chosen
+    if c == 27u32 { shut(mut b); return }
+    if c == 13u32 || c == 10u32 { clip_use(mut b, i, c == 13u32); return }
+    if c == 16u32 { if i < b.clips.found.len() { let k = b.clips.found[i]; b.clips.list[k].kept = !b.clips.list[k].kept; clips_find(mut b) }; return }
+    if c == 8u32 { b.clips.query = shorter(b.clips.query) }
+    else if c == 127u32 { b.clips.query = "" }
+    else if c >= 32u32 && (c < 0xD800u32 || c > 0xDFFFu32) && b.clips.query.len() < 100 { b.clips.query.push_scalar(c) }
+    else { return }
+    b.clips.chosen = 0
+    b.clips.first = 0
+    clips_find(mut b)
+}
+priv fn clips_press(mut b: Bar, key: i32) needs { Os, Com, std.Unsafe } {
+    if key == 38i32 { clips_move(mut b, -1i64) } else if key == 40i32 { clips_move(mut b, 1i64) }
+    else if key == 46i32 && b.clips.chosen < b.clips.found.len() { let _ = b.clips.list.remove(b.clips.found[b.clips.chosen]) catch { _ => { return } }; clips_find(mut b) }
+}
+/// Gives the keyboard back when the panel has gone, and then pastes.
+priv fn clips_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, Clip, std.Unsafe } {
+    if b.clips.on {
+        let mine = Shell.front() == b.s.input
+        if clips_open(b) { if mine { b.clips.typed = true } else if b.clips.typed { shut(mut b) }; return }
+        b.clips.on = false
+        if mine && b.clips.before != 0 { give_keyboard(b.s, b.clips.before) }
+    }
+    if b.clips.paste == 0.0 { return }
+    if now > b.clips.paste { b.clips.paste = 0.0; return }
+    if b.clips.before == 0 || Shell.front() != b.clips.before { return }
+    // A key that is still held would make something else of it.
+    for k in [0x5Bi32, 0x5Ci32, 0x10i32, 0x11i32, 0x12i32, 0x0Di32, 0x56i32, 1i32] { if Shell.key(k) < 0i16 { return } }
+    b.clips.paste = 0.0
+    let m = b.s.m
+    wipe(m, 160)
+    for i in 0..4u64 {
+        let at = m + i * 40
+        put(at, 1u32)
+        put(at + 8, if i == 0 || i == 3 { 0x11u32 } else { 0x56u32 })
+        put(at + 12, if i < 2 { 0u32 } else { 2u32 })
+        put_long(at + 24, OURS)
+    }
+    let _ = Clip.send(4u32, m, 40i32)
+}

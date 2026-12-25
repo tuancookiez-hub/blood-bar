@@ -217,6 +217,7 @@ priv fn start_find(mut b: Bar) {
     let (first, last) = answers_for(b.start.query)
     let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
     for i in find(b.start.programs, b.start.query) { all.push(i) }
+    for a in files_find(b, b.start.query) { all.push(ANSWER + first.len()); first.push(a.clone()) }
     for a in last { all.push(ANSWER + first.len()); first.push(a.clone()) }
     b.start.answers = first
     b.start.found = all
@@ -272,6 +273,16 @@ priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look 
     if !start_open(b) { return }
     if c == 27u32 { shut(mut b); return }
     if c == 13u32 { if b.start.chosen < b.start.found.len() { let i = b.start.found[b.start.chosen]; start_run(mut b, i) }; return }
+    // Control and Enter: as administrator.
+    if c == 10u32 {
+        if b.start.chosen < b.start.found.len() && b.start.found[b.start.chosen] < b.start.programs.len() {
+            let p = b.start.programs[b.start.found[b.start.chosen]].clone()
+            b.start.ran = true
+            shut(mut b)
+            let _ = open_as(b.s, "runas", program_file(p), "")
+        }
+        return
+    }
     if c == 8u32 { b.start.query = shorter(b.start.query) }
     // Control and backspace together.
     else if c == 127u32 { b.start.query = "" }

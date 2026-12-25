@@ -1,0 +1,6 @@
+namespace bloodbar
+
+test "how long a timer runs" {
+    for (t, s) in [("10", 600.0f64), ("90s", 90.0), ("1h 30", 5400.0), ("1h30m20s", 5420.0), ("2 min 15", 135.0), ("1:30", 90.0), ("1:00:05", 3605.0), ("", 0.0), ("abc", 0.0), ("5x", 0.0), ("99h", 0.0)] { assert span_of(t) == s }
+    assert span_words(5420.0) == "1 h 30 min 20 s" && span_words(60.0) == "1 min"
+}

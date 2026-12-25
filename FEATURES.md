@@ -35,7 +35,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Never hide / hide when a window is in the way / always hide; edge touch brings it back | no | 2 |
 | [x] | Keep space so maximised windows stop above the bar | no | 2 |
 | [~] | Drag blobs to reorder them, switch each one on or off | no | 4 |
-| [ ] | Four sizes | no | 4 |
+| [~] | Four sizes | no | 4 |
 | [x] | Icons grow under the pointer, name shown on hover (each can be switched off) | partly | 1 |
 | [~] | Right-click the bar: settings, what is on the bar, Task Manager, restart Explorer, quit | no | 2 |
 | [~] | Steps aside for full-screen games and videos, own list of games | no | 2 |
@@ -77,21 +77,21 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Song, artist, cover, moving sound wave | shown | 3 |
 | [~] | Play, pause, next, previous, position, several players | partly | 3 |
 | [ ] | Bar colour from the album cover, scrolling long titles | no | 4 |
-| [ ] | Volume shown in the bar when it changes, instead of the Windows bubble | no | 3 |
+| [~] | Volume shown in the bar when it changes, instead of the Windows bubble | no | 3 |
 | [~] | Running timer | no | 3 |
 | [ ] | Next calendar event | no | 4 |
 | [~] | New notification | no | 3 |
-| [ ] | Microphone or camera in use | no | 3 |
+| [~] | Microphone or camera in use | no | 3 |
 | [ ] | Login code with one-click copy | no | 4 |
-| [ ] | Screenshot waits there: drag it out, look closer, draw on it | no | 4 |
-| [ ] | Greeting, and passing messages such as Copied | no | 4 |
+| - | Screenshot waits there: drag it out, look closer, draw on it | no | left out |
+| [~] | Greeting, and passing messages such as Copied | no | 4 |
 
 ## Home panel
 
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
 | [~] | Timer, and focus mode that quiets alerts | no | 3 |
-| [ ] | To-do list | no | 4 |
+| [~] | To-do list | no | 4 |
 | [~] | Notification list: open, dismiss, clear all | no | 3 |
 | [~] | Month calendar | shown | 3 |
 | [ ] | Day agenda: add and delete own events | no | 4 |
@@ -105,7 +105,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [~] | Windows key opens it | no | 3 |
 | [~] | Pinned apps and all apps | partly | 3 |
 | [x] | Fuzzy app search | partly | 3 |
-| [ ] | Search files, recent files | no | 3 |
+| [~] | Search files, recent files | no | 3 |
 | [~] | Search Windows settings | no | 3 |
 | [~] | Sums; typed web addresses and web searches open in the browser | no | 3 |
 | [~] | Words: timer 10, yt, gh, wiki, maps, so, crates | no | 3 |
@@ -118,14 +118,14 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
 | [ ] | Wi-Fi: on/off, list, join with password, disconnect | partly | 3 |
-| [ ] | Bluetooth: on/off, paired devices | no | 3 |
+| [~] | Bluetooth: on/off, paired devices | no | 3 |
 | [~] | Sound: volume, output device, mute | partly | 3 |
 | [~] | Volume for each app | no | 3 |
-| [ ] | Microphone state | partly | 3 |
-| [ ] | Brightness, external monitors too | no | 3 |
-| [ ] | Power mode, power plan; battery in the clock blob, hidden on a PC without one | partly | 3 |
-| [ ] | Colour picker, screenshot, night light, cast, accessibility tiles | no | 4 |
-| [ ] | Dark/light and do-not-disturb switches | no | 3 |
+| [~] | Microphone state | partly | 3 |
+| [~] | Brightness, external monitors too | no | 3 |
+| [~] | Power mode, power plan; battery in the clock blob, hidden on a PC without one | partly | 3 |
+| [~] | Colour picker, screenshot, night light, cast, accessibility tiles | no | 4 |
+| [~] | Dark/light and do-not-disturb switches | no | 3 |
 | [~] | Tray icons of other programs: click, double click, right-click, end task | no | 2 |
 
 ## Alt+Tab
@@ -139,10 +139,10 @@ Total: 101 feature lines, 97 planned and 4 left out.
 
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
-| [ ] | Texts, links, colours, files, pictures; search and filter | no | 4 |
-| [ ] | Paste where you were typing, copy only, keep, delete, clear | no | 4 |
+| [~] | Texts, links, colours, files, pictures; search and filter | no | 4 |
+| [~] | Paste where you were typing, copy only, keep, delete, clear | no | 4 |
 | [ ] | Drag items into any program | no | 4 |
-| [ ] | Skips what password managers mark private | no | 4 |
+| [~] | Skips what password managers mark private | no | 4 |
 
 ## AI limits
 
@@ -166,7 +166,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | [ ] | Accent colour, typeface | no | 4 |
 | [~] | Springy or calm, three speeds; follows Windows' no-animation setting | partly | 2 |
 | [~] | Settings window: general, bar, look, AI limits, privacy | partly | 1 |
-| [ ] | First-run welcome | no | 4 |
+| [~] | First-run welcome | no | 4 |
 | - | Polish language | no | left out |
 | [~] | Start with Windows | partly | 2 |
 
@@ -175,7 +175,7 @@ Total: 101 feature lines, 97 planned and 4 left out.
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
 | [~] | Win+1 to 9, with Shift for a new window | no | 3 |
-| [ ] | Win+A, Win+B, Win+S | no | 3 |
+| [~] | Win+A, Win+B, Win+S | no | 3 |
 | [ ] | Each key can be handed back to Windows | no | 3 |
 | [ ] | Full keyboard control | partly | 2 |
 | [ ] | Names and values for screen readers | no | 2 |

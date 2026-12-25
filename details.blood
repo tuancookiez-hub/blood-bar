@@ -141,7 +141,7 @@ priv fn detail_look(mut b: Bar, now: f64) needs { Os, Shell, Look, std.Unsafe } 
     b.stale = true
 }
 /// True when the row belonged to one of these panels.
-priv fn choose_detail(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, Look, std.Unsafe } {
+priv fn choose_detail(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, Look, std.Unsafe, Keys, Inside } {
     if b.sheet.which is .Calendar { choose_calendar(mut b, id); return true }
     if !(b.sheet.which is .Disk || b.sheet.which is .Memory || b.sheet.which is .Processor) { return false }
     if id == 0 { return true }
@@ -156,9 +156,9 @@ priv fn choose_detail(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, Look,
 priv fn copy_text(s: Screen, text: str) -> bool needs { Look, std.Unsafe } {
     if Look.clip_open(s.input) == 0i32 { return false }
     let _ = Look.clip_empty()
-    let h = Look.global(2u32, text.len() * 2 + 4)
+    let h = Look.global(2u32, text.len() * 2 + 16)
     let p = Look.global_lock(h)
-    if p != 0 { let _ = put_text(p, text.len() + 1, text) }
+    if p != 0 { let _ = put_text(p, text.len() + 4, text) }
     let _ = Look.global_unlock(h)
     let good = p != 0 && Look.clip_set(13u32, h) != 0
     let _ = Look.clip_close()

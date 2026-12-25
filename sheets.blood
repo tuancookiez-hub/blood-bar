@@ -39,9 +39,13 @@ priv fn show_sheet(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe
     b.goo.side.to = 0.0
     // What a right click opens grows out of the bar, and anew when it was open elsewhere.
     b.goo.flesh = b.sheet.which is .AppMenu || b.sheet.which is .BarMenu
-    b.goo.open.w = if b.goo.flesh && !b.conf.calm { 17.0 } else if b.goo.flesh { 26.0 } else { 13.0 }
-    b.goo.open.z = if b.goo.flesh { 1.0 } else { 0.85 }
-    if b.goo.flesh { b.goo.open.put(0.0) }
+    let was = b.goo.pool || b.goo.flat
+    b.goo.flat = b.sheet.flat
+    b.goo.pool = b.sheet.which is .Notice && !b.sheet.flat
+    b.parting.to = if b.sheet.flat { 1.0 } else { 0.0 }
+    b.goo.open.w = if b.goo.flat { if b.conf.calm { 13.0 } else { 4.0 } } else if b.goo.pool { if b.conf.calm { 13.0 } else { 5.6 } } else if b.goo.flesh && !b.conf.calm { 17.0 } else if b.goo.flesh { 26.0 } else { 13.0 }
+    b.goo.open.z = if b.goo.flesh || b.goo.pool || b.goo.flat { 1.0 } else { 0.85 }
+    if b.goo.flesh || b.goo.pool || b.goo.flat || was { b.goo.open.put(0.0) }
     b.goo.open.to = 1.0
     b.hover = .None
     // Forget what was pressed before, or it would close at once.
@@ -198,7 +202,7 @@ priv fn ask_on(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, std.U
 priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, "settings.txt", b.conf.lines()) }
 
 /// A row was pressed. False when the bar should end.
-priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside } {
+priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
     if i >= CHILD && choose_setting(mut b, id) { return true }
@@ -217,6 +221,8 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
         return true
     }
     if b.sheet.which is .Sound { let _ = choose_sound(mut b, id); return true }
+    if b.sheet.which is .Clips { choose_clip(mut b, id); return true }
+    if b.sheet.which is .Quick { choose_quick(mut b, id); return true }
     // The main bar takes the others with it.
     if id == QUIT_BAR { if b.s.side != "" { quit_other() }; return false }
     if id == SETTINGS {
@@ -274,7 +280,7 @@ priv fn in_side(b: Bar) -> bool { if !has_side(b) { return false }; let p = side
 /// Closes the panel after a press elsewhere, or Escape.
 priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
     // In a test the real mouse belongs to somebody else.
-    if !is_open(b) || b.sliding || b.tray_drag != 0 || b.sheet.which is .Ask || b.s.pretend is .Some(_) { return }
+    if !is_open(b) || b.sliding || b.tray_drag != 0 || b.sheet.which is .Ask || b.sheet.which is .Notice || b.s.pretend is .Some(_) { return }
     let (left, right, escape) = (Shell.key(1i32) != 0i16, Shell.key(2i32) != 0i16, Shell.key(27i32) != 0i16)
     let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
     let inside = std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall || in_side(b)
@@ -288,7 +294,7 @@ priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
 
 priv fn fade(c: u32, k: f64) -> u32 { (c & 0xffffffu32) | (((c >> 24u32).to_f64() * std.f64.clamp(k, 0.0, 1.0)).to_u32() << 24u32) }
 priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look } {
-    let shown = if b.goo.flesh { std.f64.min(b.goo.open.x * 4.0, 1.0) } else { (b.goo.open.x - 0.7) / 0.3 }
+    let shown = if b.goo.flesh { std.f64.min(b.goo.open.x * 4.0, 1.0) } else if b.goo.pool { (b.goo.open.x - 0.88) / 0.1 } else if b.goo.flat { (b.goo.open.x - 0.95) / 0.04 } else { (b.goo.open.x - 0.7) / 0.3 }
     if shown <= 0.0 || b.sheet.rows.len() == 0 { return }
     let p = panel_now(b)
     if b.sheet.which is .Preview { shown = std.f64.min(shown, std.f64.clamp(b.glide.seen.x, 0.0, 1.0)) }
@@ -324,7 +330,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Shots) && !(r.kind is .Chips) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -332,6 +338,16 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), r.note)
             }
             .Icons => {}
+            .Dial => draw_dial(mut b, red, x, y, w, k)
+            .Level => draw_level(mut b, red, r, x, y, w, h, k)
+            .Task => draw_task(mut b, red, r, x, y, w, h, k)
+            .Note => {
+                if r.note == "" { b.s.write(x, y, w, h, 14.0, 600i32, 1i32, fade(red, k), r.text) }
+                else {
+                    b.s.write(x, y - 2.0, w, 20.0, 13.0, 600i32, 1i32, fade(red, k), r.text)
+                    b.s.write(x, y + 16.0, w, 19.0, 12.0, 400i32, 1i32, fade(BONE, k), r.note)
+                }
+            }
             .Space => {}
             .Pick => draw_pick(mut b, red, r, x, y, w, h, k)
             .Hello => {
@@ -360,11 +376,13 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             }
             .Month => draw_month(mut b, red, x, y, w, k, r.slot.to_i64())
             .Chips => {
-                for j in 0..4u64 {
-                    let (cx, cw) = (x + w / 4.0 * j.to_f64(), w / 4.0)
+                let names = r.note.split("|")
+                let cw = w / names.len().to_f64()
+                for j in 0..names.len() {
+                    let cx = x + cw * j.to_f64()
                     let on = b.hover is .Some(n) && n == i + base && b.px >= cx && b.px < cx + cw
                     b.s.block(cx + 2.0, y + 4.0, cw - 4.0, h - 8.0, inner_round(b.goo.round, INSET), fade(if on { 0x38ffffffu32 } else { 0x1cffffffu32 }, k))
-                    b.s.write(cx, y + 4.0, cw, h - 8.0, 12.5, 600i32, 1i32, fade(BONE, k), "${TIMES[j]} min")
+                    b.s.write(cx, y + 4.0, cw, h - 8.0, 12.5, 600i32, 1i32, fade(BONE, k), names[j])
                 }
             }
             .Picture => {

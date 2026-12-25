@@ -33,6 +33,11 @@ priv const SWITCHED: u32 = 0x8010u32
 /// What the user wants, kept beside the state.
 priv const WANTS_WIN: i64 = 16i64
 priv const WANTS_TABS: i64 = 32i64
+priv const WANTS_CLIPS: i64 = 64i64
+priv const WANTS_VOLUME: i64 = 128i64
+priv const WANTS_ALL: i64 = 240i64
+/// Told to the bar for Win+V.
+priv const TELL_CLIPS: u32 = 600u32
 /// Marks the key without meaning as our own.
 priv const OURS: u64 = 0x424C4F44
 
@@ -72,7 +77,8 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
             let of_alt = key == 0x12u32 || key == 0xA4u32 || key == 0xA5u32
             let (win, alt) = (Press.state(0x5Bi32) < 0i16 || Press.state(0x5Ci32) < 0i16, Press.state(0x12i32) < 0i16)
             // Plain typing goes past here at once.
-            if extra != OURS && (lone || of_alt || win || alt) {
+            let loud = key >= 0xADu32 && key <= 0xAFu32
+            if extra != OURS && (lone || of_alt || win || alt || loud) {
                 let p = Press.memory(256)
                 let _ = put_text(p, 60, KEYS_WINDOW)
                 let me = Press.find(p, 0)
@@ -86,7 +92,17 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
                 let number = all & 8i64
                 if key >= 0x31u32 && key <= 0x39u32 && all & WANTS_WIN != 0i64 {
                     if !down { number = 0i64 }
-                    else if win && !alt && !ctrl && !shift { hold = true; if number == 0i64 { tell = 513u32 + key - 0x31u32 }; number = 8i64 }
+                    else if win && !alt && !ctrl { hold = true; if number == 0i64 { tell = (if shift { 620u32 } else { 513u32 }) + key - 0x31u32 }; number = 8i64 }
+                }
+                // Win+A, B and S. With Shift they stay with Windows: Win+Shift+S is a screenshot.
+                if (key == 0x41u32 || key == 0x42u32 || key == 0x53u32) && all & WANTS_WIN != 0i64 {
+                    if !down { number = 0i64 }
+                    else if win && !alt && !ctrl && !shift { hold = true; if number == 0i64 { tell = if key == 0x41u32 { 604u32 } else if key == 0x42u32 { 605u32 } else { 606u32 } }; number = 8i64 }
+                }
+                if loud && down && !win && !alt && all & WANTS_VOLUME != 0i64 { hold = true; tell = if key == 0xAFu32 { 601u32 } else if key == 0xAEu32 { 602u32 } else { 603u32 } }
+                if key == 0x56u32 && all & WANTS_CLIPS != 0i64 {
+                    if !down { number = 0i64 }
+                    else if win && !alt && !ctrl && !shift { hold = true; if number == 0i64 { tell = TELL_CLIPS }; number = 8i64 }
                 }
                 if tapped || hold || tell != 0u32 {
                     let _ = put_text(p, 60, input_name(""))
@@ -94,7 +110,7 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
                     // Behind a game or a film it is not there, and when it hangs it is of no use: then Windows does what it always did.
                     if bar != 0 && Press.visible(bar) != 0i32 && Press.hung(bar) == 0i32 {
                         // Or letting go of Win or Alt would count as a tap.
-                        if tapped || (hold && tell != 0u32) {
+                        if tapped || (hold && tell != 0u32 && !loud) {
                             no_key(p, 0u32)
                             no_key(p + 40, 2u32)
                             let _ = Press.send(2u32, p, 40i32)
@@ -105,7 +121,7 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
                         eaten = hold
                     } else { list = false }
                 }
-                let _ = Press.number_put(me, -21i32, (all & (WANTS_WIN | WANTS_TABS)) | state | number | if list { 4i64 } else { 0i64 })
+                let _ = Press.number_put(me, -21i32, (all & WANTS_ALL) | state | number | if list { 4i64 } else { 0i64 })
                 Press.memory_free(p)
             }
         }
@@ -130,7 +146,7 @@ pub fn keys_watch(pid: u64, wants: i64) needs { Os, Shell, Care, TrayOs, Keys, s
     let _ = Os.class(m)
     let h = Os.window(0x08000080u32, name, 0, 0x80000000u32, 0i32, 0i32, 0i32, 0i32, 0, 0, module, 0)
     if h == 0 { return }
-    let _ = TrayOs.number_put(h, -21i32, wants & (WANTS_WIN | WANTS_TABS))
+    let _ = TrayOs.number_put(h, -21i32, wants & WANTS_ALL)
     let hook = Keys.hook(13i32, Keys.procedure().raw(), module, 0u32)
     if hook == 0 { return }
     put_long(m + 512, bar)
@@ -143,7 +159,7 @@ pub fn keys_watch(pid: u64, wants: i64) needs { Os, Shell, Care, TrayOs, Keys, s
 /// Starts or ends the watcher, as the user has it.
 priv fn keys_look(mut b: Bar, now: f64) needs { Os, Care, std.Unsafe } {
     let h = keys_window(b.s)
-    let wants = (if b.conf.keys { WANTS_WIN } else { 0i64 }) | if b.conf.tabs { WANTS_TABS } else { 0i64 }
+    let wants = (if b.conf.keys { WANTS_WIN } else { 0i64 }) | (if b.conf.tabs { WANTS_TABS } else { 0i64 }) | (if b.conf.clips && b.conf.clips_key { WANTS_CLIPS } else { 0i64 }) | (if b.conf.volume { WANTS_VOLUME } else { 0i64 })
     // One that was started for something else ends, and the next one follows.
     if h != 0 { if wants != b.keys_sent || wants == 0i64 { let _ = Os.post(h, 0x10u32, 0, 0i64); b.keys_wait = 0.0 }; return }
     if wants != 0i64 && now > b.keys_wait { b.keys_wait = now + 4.0; b.keys_sent = wants; let _ = spawn(b.s, "--keys ${Care.own_number()} $wants") }

@@ -1,0 +1,20 @@
+namespace bloodbar
+
+test "a task with its time" {
+    // 26 December 2026 is a Saturday.
+    let day = day_number(2026i64, 12i64, 26i64)
+    let read = [read_task(t, 2026i64, day, 600i64) for t in ["dentist tomorrow at 3pm", "milk", "call home 9:30", "party 31 dec 20:00", "gym on monday", "look at 3 trees", "tax jan 15"]]
+    assert read[0].text == "dentist" && read[0].day == day + 1i64 && read[0].at == 900i64
+    assert read[1].text == "milk" && read[1].day == -1i64 && read[1].at == -1i64
+    assert read[2].text == "call home" && read[2].day == day + 1i64 && read[2].at == 570i64
+    assert read[3].text == "party" && read[3].day == day + 5i64 && read[3].at == 1200i64
+    assert read[4].text == "gym" && read[4].day == day + 2i64
+    assert read[5].text == "look at 3 trees" && read[5].day == -1i64
+    assert read[6].day == day_number(2027i64, 1i64, 15i64)
+    assert clock_of("12am") == 0i64 && clock_of("12:05pm") == 725i64 && clock_of("25:00") == -1i64 && clock_of("7") == -1i64
+}
+test "where the bar parts" {
+    let parts: Vec<(f64, f64)> = [(100.0, 100.0), (210.0, 100.0), (320.0, 100.0), (430.0, 300.0), (740.0, 100.0)]
+    assert split_place(parts, 2000.0, 300.0) == 3 || split_place(parts, 2000.0, 300.0) == 4
+    assert split_place(parts, 800.0, 300.0) == 0
+}

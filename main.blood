@@ -39,7 +39,11 @@ priv struct Bar {
     // How far the bar has sunk, 0 to 1, until when it was needed, and whether a window is in its way.
     sink: Spring, sink_done: bool, up_at: f64, way: bool, way_next: f64, keeps_room: bool
     // The notifications, and the page of the settings.
-    inbox: Inbox, page: u64
+    inbox: Inbox, page: u64, quick: Quick, clips: Clips, todo: Todo, files: Files
+    // Who uses the microphone and the camera.
+    ear: str, eye: str, use_next: f64
+    // How far the islands have parted for a message, before which one, and how wide it is.
+    parting: Spring, split: u64, split_wide: f64
     conf: Config, sheet: Sheet, hover: Option<u64>, menu_key: str, menu_windows: Vec<i64>
     // In the place of the Windows taskbar, and until when the user can say whether to keep that.
     replaced: bool, ask_until: f64, ask_from: f64, child: Sheet
@@ -54,10 +58,12 @@ priv struct Bar {
     detail: Detail
     // How many months away from now the calendar is, the first day of a week, and the timer.
     month: i64, week_from: u64, plain_day: str, timer_ends: f64, timer_for: f64, timer_shown: u64
+    // What is left while it is paused, the length that is being set, and whether that shows.
+    timer_held: f64, dial: f64, dial_open: bool
     sound: Sound, sliding: bool, slides: u64, start: Start
     // The programs whose tray icons stay on the bar, and how many of these are there now.
     // When to look at the other screens, when to try one again, and whether their bars replace the taskbar too.
-    told: Vec<Told>, notices: Vec<Notice>, notice_until: f64, keys_wait: f64
+    told: Vec<Told>, notices: Vec<Notice>, showing: str, notice_until: f64, keys_wait: f64
     // How many apps fit beside each other, whether there are more, and which these are while their list is open.
     room: u64, more: bool, hidden: Vec<str>, narrow: f64
     sides_next: f64, sides_wait: f64, sides_whole: bool, shared: str
@@ -84,12 +90,14 @@ priv const HELP: str = "bloodbar [option]
   --list            what is pinned and open, as Windows tells it"
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look } {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek } {
         let args = std.os.args()
         if args.contains("--quit") { quit_other(); return 0u8 }
         let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
         if args.len() == 2 && args[0] == "--guard" { guard_detach(std.text.parse_u64(args[1]) ?? 0); return 0u8 }
         if args.len() == 2 && args[0] == "--watch" { guard_watch(std.text.parse_u64(args[1]) ?? 0, home); return 0u8 }
+        if args.len() == 2 && args[0] == "--dark" { dark_help(args[1] == "on"); return 0u8 }
+        if args.len() == 3 && args[0] == "--bright" { bright_help(std.num.parse_f64(args[1]) ?? -1.0, args[2]); return 0u8 }
         if args.len() == 3 && args[0] == "--keys" { keys_watch(std.text.parse_u64(args[1]) ?? 0, std.text.parse_i64(args[2]) ?? 0i64); return 0u8 }
         if (args.len() == 2 || args.len() == 3) && args[0] == "--say" { return if say(Screen.paper(), home, args[1], if args.len() == 3 { args[2] } else { "" }) { 0u8 } else { 1u8 } }
         if args.contains("--restore") { return if restore_taskbar(Screen.paper(), home) { 0u8 } else { 1u8 } }
@@ -142,11 +150,12 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(7, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
     if b.conf.glass { b.goo.glass.put(1.0); b.goo.glass.to = 1.0 }
+    size_look(mut b)
     resize(mut b)
     look_at_windows(mut b)
     look_at_numbers(mut b)
@@ -157,8 +166,9 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
 }
 priv fn resize(mut b: Bar) {
     let y = b.s.tall() - GAP - HALF
-    let (glass, feel, open, side, flesh, round) = (b.goo.glass, b.goo.feel, b.goo.open, b.goo.side, b.goo.flesh, b.goo.round)
-    b.goo = Goo { glass, feel, open, side, flesh, round, ..Goo.new(y) }
+    let (glass, feel, open, side, flesh, pool, round) = (b.goo.glass, b.goo.feel, b.goo.open, b.goo.side, b.goo.flesh, b.goo.pool, b.goo.round)
+    let flat = b.goo.flat
+    b.goo = Goo { glass, feel, open, side, flesh, pool, flat, round, ..Goo.new(y) }
     b.fluid = Fluid.new(b.s.wide() / 2.0, y - HALF)
     sink_to(mut b, y + b.sink.x * SUNK)
 }
@@ -281,16 +291,21 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let all = -GAP
     for w in sizes { if w > 0.0 { all = all + w + GAP } }
     let x = std.f64.floor((b.s.wide() - all) / 2.0)
+    // Where the bar parts.
+    let (cut, apart_by) = (x, std.f64.clamp(b.parting.x, 0.0, 1.0))
+    for i in 0..b.split { if sizes[i] > 0.0 { cut = cut + sizes[i] + GAP } }
+    let (to_left, to_right) = (b.s.wide() / 2.0 - b.split_wide / 2.0 - cut, b.s.wide() / 2.0 + b.split_wide / 2.0 + GAP - cut)
     let was = b.parts.clone()
     let where: Vec<(f64, f64, f64, f64)> = []
     b.goo.blobs.clear()
     for i in 0..7u64 {
         let w = sizes[i]
         // What is not shown lies far outside, where nothing meets it.
-        b.parts[i] = if w > 0.0 { (x, w) } else { (-5000.0, 0.0) }
+        let px = if apart_by > 0.0 { x + (if i < b.split { to_left } else { to_right }) * apart_by } else { x }
+        b.parts[i] = if w > 0.0 { (px, w) } else { (-5000.0, 0.0) }
         if w <= 0.0 { continue }
-        b.goo.blobs.push(Blob { x: x + w / 2.0, half: w / 2.0 })
-        where.push((x, b.goo.y - HALF, w, HALF * 2.0))
+        b.goo.blobs.push(Blob { x: px + w / 2.0, half: w / 2.0 })
+        where.push((px, b.goo.y - HALF, w, HALF * 2.0))
         x = x + w + GAP
     }
     for i in 0..7u64 { if was[i].0 != b.parts[i].0 || was[i].1 != b.parts[i].1 { b.unwritten = true; b.stale = true } }
@@ -350,13 +365,13 @@ priv fn point(mut b: Bar, x: f64, y: f64) {
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
-        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Chips) { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }
     b.goo.aim(x, y, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
 }
-priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look } {
+priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials } {
     let thing = thing_at(b)
     if button != 1i32 && pin_at(b) is .Some(i) {
         if is_open(b) { shut(mut b) }
@@ -388,11 +403,8 @@ priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsaf
         return
     }
     if thing == ON_SOUND && button == 0i32 {
-        if b.sheet.which is .Sound && b.goo.open.x > 0.5 { return }
-        b.sound.find_outputs(b.s)
-        b.sound.find_voices(b.s)
-        let s = sound_sheet(b, sound_x(b))
-        show_sheet(mut b, move s)
+        if (b.sheet.which is .Sound || b.sheet.which is .Quick) && b.goo.open.x > 0.5 { return }
+        quick_begin(mut b)
         return
     }
     if button == 0i32 && part_at(b) is .Some(k) && (k < 3 || k == 6) { open_detail(mut b, k); return }
@@ -485,9 +497,13 @@ priv fn press(mut b: Bar, x: f64) {
     if b.goo.glass.to < 0.5 && !b.conf.calm { b.fluid.splash(x, b.goo.y - HALF, 26) }
 }
 
-priv fn moving(b: Bar) -> bool { b.tray_moves || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) }
+priv fn moving(b: Bar) -> bool { b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) }
 priv fn step(mut b: Bar, dt: f64, vx: f64) {
     sink_step(mut b, dt)
+    // It drains first, then the islands close.
+    if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = if b.goo.open.x > 0.4 { 1.0 } else { 0.0 } }
+    for _ in 0..4u64 { b.parting.step(dt / 4.0, if b.conf.calm { 1.6 } else { 1.0 }) }
+    if b.parting.rests() { let to = b.parting.to; b.parting.put(to) }
     b.goo.step(dt)
     b.glide.step(dt, if b.conf.calm { 1.8 } else { 1.0 })
     if b.goo.glass.to < 0.5 && !b.conf.calm {
@@ -609,6 +625,8 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     if b.more { b.s.sign(more_x(b) - 10.0, y - 10.0, 16.0, if b.apps.any({ a => a.calls }) { 0xffffb84du32 } else { BONE }, 0xE712u32) }
     let pins = tray_pins(b)
     for k in 0..pins.len() { if k < b.pins { b.s.icon(b.tray[pins[k]].slot, pin_x(b, k) - 9.0, y - 9.0, 18.0, 1.0) } }
+    // A program listens or watches.
+    if b.sound.any() && (b.ear != "" || b.eye != "") { b.s.block(sound_x(b) + 6.0, y - 12.0, 6.0, 6.0, 3.0, red) }
     draw_sheet(mut b, red)
     draw_tray(mut b, red)
     b.s.end(top)
@@ -616,7 +634,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
 }
 
 /// What Windows told since the last time. False when it is time to go.
-priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look } {
+priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials } {
     let e = Vec.filled<i32>(4, 0i32)
     while b.s.next(mut e) {
         let (kind, x, y) = (e[0], e[1].to_f64(), e[2].to_f64())
@@ -632,17 +650,19 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             else if y >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; press(mut b, x) }
             else { b.press = -1i64 }
         }
-        else if kind == TYPED { start_type(mut b, e[3].to_u32()) }
-        else if kind == KEY { start_key(mut b, e[3]) }
+        else if kind == TYPED { if b.todo.typing { task_type(mut b, e[3].to_u32()) } else if clips_open(b) { clips_type(mut b, e[3].to_u32()) } else { start_type(mut b, e[3].to_u32()) } }
+        else if kind == KEY { if clips_open(b) { clips_press(mut b, e[3]) } else { start_key(mut b, e[3]) } }
         else if kind == TAP { if start_open(b) { shut(mut b) } else { start_begin(mut b) } }
         else if kind == SWITCH { switch_told(mut b, e[3]) }
-        else if kind == WHEEL { if is_open(b) && b.sheet.which is .Calendar { month_wheel(mut b, e[3].to_f64()) } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else { sound_wheel(mut b, e[3].to_f64()) } }
+        else if kind == WHEEL { if clips_open(b) { clips_move(mut b, if e[3] < 0i32 { 1i64 } else { -1i64 }) } else if is_open(b) && b.sheet.which is .Calendar { if dial_at(b) is .Some(at) && at.0 < 3 { dial_turn(mut b, at.0, e[3] > 0i32) } else { month_wheel(mut b, e[3].to_f64()) } } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else { sound_wheel(mut b, e[3].to_f64()) } }
         else if kind == UP { 
             point(mut b, x, y)
             if b.sliding { slide_along(mut b); slide_end(mut b); continue }
             let held = b.tray_drag
             if e[3] == 0i32 && held != 0 { let moved = b.tray_moves; tray_drop(mut b); if moved { continue } }
             if e[3] == 0i32 && b.drag != "" { let moved = b.dragging; drop_app(mut b); if moved { continue } }
+            // A message leads to where it came from. The other buttons only send it away.
+            if on_notice(b) { b.press = -1i64; if e[3] == 0i32 { notice_open(mut b) } else { shut(mut b) }; continue }
             if y < b.goo.y - HALF {
                 if flyout_open(b) {
                     let id = tray_under(b)
@@ -660,6 +680,8 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
         else if kind == RESET {
             thumbs_hide(mut b)
             if !b.s.rebuild() { return false }
+            // The room it keeps free goes by its size.
+            b.keeps_room = b.conf.hide != 0
             resize(mut b)
             for a in b.apps { let _ = b.s.icon_load(a.slot, a.icon) }
             for i in b.tray { if i.slot != 0 && i.picture != 0 { let _ = b.s.icon_from(i.slot, i.picture) } }
@@ -685,11 +707,12 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
     true
 }
 
-priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look } {
+priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let last = b.s.now()
     // The list of programs is read when the bar has settled.
     b.start.next = last + 3.0
+    if b.s.side == "" && lines_read(b.s, b.home, "settings.txt").len() == 0 { save(b); b.notices.push(Notice { title: "Welcome to Blood bar", text: "Right-click the bar for its settings" }) }
     let (numbers, going, dried, was) = (last + 1.0, false, last, 0.0f64)
     while listen(mut b, true) {
         let now = b.s.now()
@@ -731,6 +754,12 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
         notice_look(mut b, now)
         detail_look(mut b, now)
         inbox_look(mut b, now)
+        quick_look(mut b, now)
+        clip_look(mut b, now)
+        tasks_look(mut b, now)
+        files_look(mut b, now)
+        use_look(mut b, now)
+        clips_watch(mut b, now)
         switch_look(mut b, now)
         hide_look(mut b, now)
         if moving(b) {
@@ -738,7 +767,9 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
             b.s.frame_wait()
             let t = b.s.now()
             let dt = if going { std.f64.min(t - last, 0.05) } else { 0.006 }
+            let gap = b.parting.x
             step(mut b, dt, if going && dt > 0.0 { (b.px - was) / dt } else { 0.0 })
+            if gap != b.parting.x { arrange(mut b) }
             was = b.px
             last = t
             dried = t
@@ -755,7 +786,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
 }
 
 /// Moves the pointer along the bar by itself, without touching the real one, and tells how it went.
-priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look } {
+priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let gaps: Vec<f64> = []
     let (work, clicks, most) = (0.0f64, 0u64, 0u64)

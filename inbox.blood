@@ -9,9 +9,11 @@ pub struct Inbox {
     listener: u64
     // What is waited for: 0 nothing, 1 the permission, 2 the list.
     op: u64, waits: u64, since: f64, next: f64
+    // When Windows last wrote to its own list, and until when to read it in any case.
+    stamp: u64, full: f64
     list: Vec<Letter>, asked: bool, denied: bool, read: bool
 }
-pub fn Inbox.new() -> Inbox { Inbox { listener: 0, op: 0, waits: 0, since: 0.0, next: 0.0, list: [], asked: false, denied: false, read: false } }
+pub fn Inbox.new() -> Inbox { Inbox { listener: 0, op: 0, waits: 0, since: 0.0, next: 0.0, stamp: 0, full: 0.0, list: [], asked: false, denied: false, read: false } }
 
 /// Item `i` of a list of Windows.
 priv fn item_at(list: u64, i: u64, m: u64) -> u64 needs { Com, std.Unsafe } {
@@ -60,12 +62,20 @@ priv fn letter_from(note: u64, id: u64, m: u64) -> Letter needs { Os, Com, std.U
     Letter { id, app, from, title: if lines.len() > 0 { lines[0].clone() } else { "" }, text, at }
 }
 
+/// When Windows last wrote to its list of notifications: only the time of that file, never what is in it. 0 when it cannot be told.
+priv fn inbox_stamp(b: Bar) -> u64 needs { Peek, std.Unsafe } {
+    let m = b.s.m
+    let _ = put_text(m + 1024, 500, "${b.home.split("\\AppData\\")[0]}\\AppData\\Local\\Microsoft\\Windows\\Notifications\\wpndatabase.db-wal")
+    if Peek.file(m + 1024, 0i32, m) == 0i32 { return 0 }
+    get(m + 20).to_u64() | (get(m + 24).to_u64() << 32)
+}
 /// One step further. Windows tells of changes only to packaged programs, so the bar has a look now and then.
-priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
+priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, Peek, std.Unsafe } {
     if b.s.side != "" { return }
     if !b.conf.notes {
         if b.inbox.list.len() > 0 { b.inbox.list.clear(); calendar_again(mut b) }
         b.inbox.read = false
+        b.inbox.full = 0.0
         return
     }
     let m = b.s.m
@@ -80,13 +90,22 @@ priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
         }
         if state == 0u32 && now - b.inbox.since < 30.0 { return }
         let got = if state == 1u32 { ask_for(b.inbox.op, 8, m) } else { 0 }
+        // Finished: Windows may throw away what it kept for it.
+        put_long(m + 512, 0)
+        if state != 0u32 && Com.c2(at(b.inbox.op, 0), b.inbox.op, put_id(m, ID_ASYNC), m + 512) >= 0i32 { let info = get_long(m + 512); let _ = Com.c0(at(info, 10), info); let_go(info) }
         let_go(b.inbox.op)
         b.inbox.op = 0
         if b.inbox.waits == 2 && got != 0 { inbox_read(mut b, got); let_go(got) }
         return
     }
     if now < b.inbox.next { return }
-    b.inbox.next = now + 2.0
+    b.inbox.next = now + 1.0
+    // Reading them all is work, so only when something was written, and once a minute to be sure.
+    let stamp = inbox_stamp(b)
+    if stamp != 0 && stamp == b.inbox.stamp && now < b.inbox.full { return }
+    // Read once more soon after a change, in case the list was not ready yet.
+    b.inbox.full = if stamp != b.inbox.stamp { now + 3.0 } else { now + 60.0 }
+    b.inbox.stamp = stamp
     if b.inbox.listener == 0 {
         let n = put_text(m + 1024, 200, "Windows.UI.Notifications.Management.UserNotificationListener")
         put_long(m + 512, 0)
@@ -127,7 +146,7 @@ priv fn inbox_read(mut b: Bar, list: u64) needs { Os, Com, Look, std.Unsafe } {
             let l = letter_from(note, id, m)
             changed = true
             // What was there before is not news.
-            if b.inbox.read && !b.conf.quiet && l.title != "" && b.notices.len() < 20 { b.notices.push(Notice { title: l.title.clone(), text: l.text.clone() }) }
+            if b.inbox.read && !b.conf.quiet && l.title != "" && b.notices.len() < 20 { b.notices.push(Notice { title: l.title.clone(), text: l.text.clone(), from: if l.from == "" { "inbox:" } else { l.from.clone() } }) }
             next.push(l)
         }
         let_go(note)
