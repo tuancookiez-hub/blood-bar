@@ -23,6 +23,7 @@ Package {
             "SetForegroundWindow", "SetLayeredWindowAttributes", "SetProcessDpiAwarenessContext", "SetWindowPos", "SetWindowRgn", "ShellExecuteW",
             "ShowWindow", "ShowWindowAsync", "TrackMouseEvent", "TranslateMessage", "WaitForSingleObjectEx", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer",
             // bar.blood
+            "TerminateProcess", "GetShellWindow", "GetSystemWindowsDirectoryW",
             // days.blood
             // music.blood
             // copies.blood

@@ -53,6 +53,7 @@ priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
 }
 priv fn part_stop(b: Bar, mut out: Vec<Stop>, k: u64, name: str) { let (x, w) = b.parts[k]; if w > 0.0 { out.push(Stop { name: name.clone(), x: x + w / 2.0, y: b.goo.y + lift(b, b.goo.y) }) } }
 priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
+    let first = out.len()
     let y = b.goo.y + lift(b, b.goo.y)
     part_stop(b, mut out, 0, "Disk, ${b.disk} free")
     part_stop(b, mut out, 1, "Memory, ${b.memory}")
@@ -79,6 +80,7 @@ priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
         if b.sound.any() { out.push(Stop { name: if b.sound.muted { "Quick settings, muted" } else { "Quick settings, volume ${percent(b.sound.level)}" }, x: sound_x(b), y }) }
         out.push(Stop { name: "Clock, ${b.day}, ${b.time}", x: b.parts[6].0 + b.parts[6].1 - 40.0, y })
     }
+    ba_sort(mut out, first)
 }
 /// What the keyboard goes through: the panel that is open, or else the bar.
 priv fn stops(b: Bar) -> Vec<Stop> {

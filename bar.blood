@@ -1,20 +1,253 @@
 /// The islands and the apps on them: their order, the menus, icons of your own, and games the bar steps aside for.
+/// Here is what can be dragged. The menus are in bar_menu.blood, the lists of games and icons in bar_lists.blood.
 namespace bloodbar
 
 /// What only this part needs of Windows.
 pub shareable extern service BaOs {
-    priv fn ticks() -> u32 = "GetTickCount";
+    priv fn end(p: u64, code: u32) -> i32 = "TerminateProcess";
+    priv fn shell_window() -> u64 = "GetShellWindow";
+    priv fn windows_dir(to: u64, room: u32) -> u32 = "GetSystemWindowsDirectoryW";
 }
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const BA: u64 = 5001000
-pub struct BaState { next: f64 }
-pub fn BaState.new() -> BaState { BaState { next: 0.0 } }
+priv const BA_EXPLORER: u64 = BA + 1
+priv const BA_END: u64 = BA + 2
+priv const BA_HIDE: u64 = BA + 3
+priv const BA_ICON: u64 = BA + 4
+priv const BA_USUAL: u64 = BA + 5
+priv const BA_CLEAR: u64 = BA + 6
+priv const BA_OWN: u64 = BA + 7
+priv const BA_FOLDER: u64 = BA + 8
+priv const BA_NEXT: u64 = BA + 9
+priv const BA_TRAY_PIN: u64 = BA + 10
+priv const BA_TRAY_END: u64 = BA + 11
+/// Beside the place of a picture in the folder.
+priv const BA_PICTURE: u64 = BA + 100
+/// So far the pointer goes before it counts as dragging.
+priv const BA_PULL: f64 = 14.0
+
+pub struct BaState {
+    next: f64
+    // The islands from left to right by their numbers, where each belongs, and how far it still is from there.
+    order: Vec<u64>, home: Vec<(f64, f64)>, slide: Vec<Spring>
+    // The one that is held or -1, where it was taken, and whether it moves.
+    held: i64, from: f64, off: f64, moves: bool
+    // A row waits for its second press until then. What it said before.
+    sure_until: f64, sure: u64, said: str
+    // When to see whether Explorer is back, and how often it is still started.
+    shell_at: f64, shell_tries: u64
+    // Programs the bar steps aside for, whether it does now, and whose window was in front.
+    games: Vec<str>, aside: bool, front: u64, front_file: str
+    // Lines of program and picture. Then what is in the folder, for which app, and the first that shows.
+    icons: Vec<str>, files: Vec<str>, key: str, first: u64
+    // The tray icon whose menu is open.
+    tray: u64
+}
+pub fn BaState.new() -> BaState {
+    BaState {
+        next: 0.0, order: ba_usual(), home: Vec.filled<(f64, f64)>(7, (0.0, 0.0)), slide: Vec.filled<Spring>(7, Spring.at(0.0, 18.0, 0.8)), held: -1i64, from: 0.0, off: 0.0, moves: false
+        sure_until: 0.0, sure: 0, said: "", shell_at: 0.0, shell_tries: 0, games: [], aside: false, front: 0, front_file: "", icons: [], files: [], key: "", first: 0, tray: 0
+    }
+}
 
 /// Once, when the bar starts.
-priv fn ba_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.ba.next = 0.0 }
+priv fn ba_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    b.ba.order = ba_order(b.conf.get("islands", ""))
+    ba_lists(mut b)
+    arrange(mut b)
+}
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn ba_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { if now < b.ba.next { return }; b.ba.next = now + 1.0 }
+priv fn ba_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if b.ba.sure != 0 && now > b.ba.sure_until { ba_unsure(mut b) }
+    if ba_choosing(b) { ba_pictures(mut b, now) }
+    if now < b.ba.next || b.ba.held >= 0i64 { return }
+    b.ba.next = now + 2.0
+    // The bar on another screen may have changed them.
+    ba_lists(mut b)
+    let order = ba_order(b.conf.get("islands", ""))
+    if order != b.ba.order { ba_reorder(mut b, order) }
+}
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
-priv fn ba_rows(_b: Bar, _page: u64) -> Vec<Row> needs { Shell, std.Unsafe } { [] }
+priv fn ba_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    let rows: Vec<Row> = []
+    if page != PAGE_BAR { return rows }
+    if b.ba.order != ba_usual() { rows.push(card(Row.button(BA_USUAL, "Usual order of the islands"))) }
+    let n = b.ba.games.len()
+    if n > 0 { rows.push(card(Row { note: "Clear", ..Row.button(BA_CLEAR, if n == 1 { "Hides for 1 program" } else { "Hides for $n programs" }) })) }
+    rows
+}
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn ba_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { let _ = (id, k); b.stale = true }
+priv fn ba_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if id == BA_USUAL { b.conf.put("islands", ba_order_text(ba_usual())); ba_reorder(mut b, ba_usual()) }
+    else if id == BA_CLEAR { b.ba.games.clear(); let _ = lines_write(b.s, b.home, BA_GAMES, b.ba.games) }
+    else if id == BA_HIDE { ba_hide_flip(mut b) }
+    else if id == BA_EXPLORER { if ba_sure(mut b, id, "Press again to restart Explorer") { ba_explorer(mut b) } }
+    else if id == BA_END || id == BA_TRAY_END { ba_end_press(mut b, id) }
+    else if id == BA_TRAY_PIN { ba_tray_pin(mut b) }
+    else if id == BA_ICON { b.ba.key = b.menu_key.clone(); b.ba.first = 0; ba_icons_open(mut b) }
+    else if id == BA_NEXT { b.ba.first = if b.ba.first + BA_SHOWN >= b.ba.files.len() { 0 } else { b.ba.first + BA_SHOWN }; ba_icons_open(mut b) }
+    else if id == BA_FOLDER { shut(mut b); let _ = open_as(b.s, "", ba_folder(b.home), "") }
+    else if id == BA_OWN { ba_icon_put(mut b, "") }
+    else if id >= BA_PICTURE && id - BA_PICTURE < b.ba.files.len() { let f = b.ba.files[id - BA_PICTURE].clone(); ba_icon_put(mut b, f) }
+}
+
+// ---- the order of the islands ----
+priv fn ba_usual() -> Vec<u64> { [i for i in 0u64..7u64] }
+pub fn ba_order_text(order: Vec<u64>) -> str { let t = ""; for i in 0..order.len() { if i > 0 { t.push("-") }; t.push("${order[i]}") }; t }
+/// The order in a text such as `0-1-2-3-4-5-6`. The usual one when an island is missing or there twice.
+pub fn ba_order(t: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for w in t.split("-") {
+        let n = std.text.parse_u64(w.trim()) ?? 99
+        if n > 6 || out.contains(n) { return ba_usual() }
+        out.push(n)
+    }
+    if out.len() == 7 { out } else { ba_usual() }
+}
+/// Takes `held` out and puts it beside `other`.
+priv fn ba_beside(order: Vec<u64>, held: u64, other: u64, after: bool) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in order {
+        if i == held { continue }
+        if i == other && !after { out.push(held) }
+        out.push(i)
+        if i == other && after { out.push(held) }
+    }
+    out
+}
+/// The order once the held island, now from `x` on and `w` wide, has reached the middle of a neighbour. The same order when it has not.
+pub fn ba_passed(order: Vec<u64>, home: Vec<(f64, f64)>, held: u64, x: f64, w: f64) -> Vec<u64> {
+    let (seen, left) = (false, 99u64)
+    for i in order {
+        if i == held { seen = true; continue }
+        if home[i].1 <= 0.0 { continue }
+        if !seen { left = i; continue }
+        if x + w > home[i].0 + home[i].1 / 2.0 { return ba_beside(order, held, i, true) }
+        break
+    }
+    if left != 99 && x < home[left].0 + home[left].1 / 2.0 { return ba_beside(order, held, left, false) }
+    order.clone()
+}
+/// The islands as they lie from left to right.
+priv fn ba_row(b: Bar) -> Vec<(f64, f64)> { [b.parts[i] for i in b.ba.order] }
+/// They glide to their new places.
+priv fn ba_reorder(mut b: Bar, order: Vec<u64>) needs { Os, Com, std.Unsafe } {
+    let was = b.ba.home.clone()
+    b.ba.order = order.clone()
+    arrange(mut b)
+    for i in 0..7u64 { if i.to_i64() != b.ba.held && was[i].1 > 0.0 && b.ba.home[i].1 > 0.0 { b.ba.slide[i].x = b.ba.slide[i].x + was[i].0 - b.ba.home[i].0 } }
+    b.stale = true
+}
+/// Where island `i` is seen that belongs at `x`.
+priv fn ba_seen(b: Bar, i: u64, x: f64, w: f64) -> f64 {
+    if b.ba.moves && i.to_i64() == b.ba.held { return std.f64.clamp(b.px - b.ba.off, 6.0, std.f64.max(b.s.wide() - w - 6.0, 6.0)) }
+    x + b.ba.slide[i].x
+}
+priv fn ba_moving(b: Bar) -> bool { b.ba.moves || b.ba.slide.any({ s => !s.rests() }) }
+priv fn ba_step(mut b: Bar, dt: f64) {
+    for i in 0..7u64 {
+        if b.ba.slide[i].x == 0.0 && b.ba.slide[i].v == 0.0 { continue }
+        for _ in 0..4u64 { b.ba.slide[i].step(dt / 4.0, if b.conf.calm { 1.6 } else { 1.0 }) }
+        if b.ba.slide[i].rests() { b.ba.slide[i].put(0.0) }
+    }
+}
+/// The left button went down on the bar. Only where there is no button: on numbers and words, the cover, or the sign of Start.
+priv fn ba_grab(mut b: Bar, button: i32) {
+    b.ba.held = -1i64
+    b.ba.moves = false
+    if button != 0i32 || !(b.press == -1i64 || b.press == ON_SONG || b.press == ON_START) || b.parting.to > 0.0 || !b.parting.rests() { return }
+    if part_at(b) is .Some(i) { b.ba.held = i.to_i64(); b.ba.from = b.px; b.ba.off = b.px - b.parts[i].0 }
+}
+/// Follows an island that is dragged. The others make room.
+priv fn ba_along(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    if b.ba.held < 0i64 { return }
+    // The button may be let go where nobody tells.
+    if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { let _ = ba_drop(mut b); return }
+    if !b.ba.moves {
+        if std.f64.abs(b.px - b.ba.from) <= BA_PULL { return }
+        b.ba.moves = true
+        if is_open(b) { shut(mut b) }
+    }
+    // Neither a preview nor hiding comes in between.
+    b.linger_at = now
+    b.up_at = now
+    b.stale = true
+    let i = b.ba.held.to_u64()
+    let (w, order) = (b.ba.home[i].1, b.ba.order.clone())
+    let x = ba_seen(b, i, 0.0, w)
+    // A quick hand passes several at once.
+    for _ in 0..6u64 {
+        let to = ba_passed(b.ba.order, b.ba.home, i, x, w)
+        if to == b.ba.order { break }
+        ba_reorder(mut b, to)
+    }
+    if order != b.ba.order { let at = b.px; b.goo.pulse(at, 0.3) }
+}
+/// Lets the island go. False when it was only a click.
+priv fn ba_drop(mut b: Bar) -> bool needs { Os, Com, std.Unsafe } {
+    let (held, moved) = (b.ba.held, b.ba.moves)
+    b.ba.held = -1i64
+    b.ba.moves = false
+    if held < 0i64 || !moved { return false }
+    let i = held.to_u64()
+    let rest = b.parts[i].0 - b.ba.home[i].0
+    b.ba.slide[i].put(rest)
+    b.conf.put("islands", ba_order_text(b.ba.order))
+    save(b)
+    // No place on the bar has this number, so letting go is not a click as well.
+    b.press = -9i64
+    b.stale = true
+    arrange(mut b)
+    true
+}
+
+// ---- drawing ----
+/// The texts are written where the islands belong, side by side, and copied to where they are now.
+priv fn ba_write(mut b: Bar) needs { Com, std.Unsafe } {
+    let now = b.parts.clone()
+    b.parts = b.ba.home.clone()
+    write_sheet(mut b)
+    b.parts = now
+}
+priv fn ba_copy(b: Bar, i: u64) needs { Com, std.Unsafe } {
+    let (x, w) = b.parts[i]
+    if w <= 0.0 { return }
+    let (from, to, top, shift) = (x, x + w, b.goo.y - HALF, b.ba.home[i].0 - x)
+    if !b.ba.moves || i.to_i64() == b.ba.held { ba_strip(b.s, from, to, shift, top); return }
+    // What lies under the held one is not seen through it.
+    let (hx, hw) = b.parts[b.ba.held.to_u64()]
+    ba_strip(b.s, from, std.f64.min(to, hx), shift, top)
+    ba_strip(b.s, std.f64.max(from, hx + hw), to, shift, top)
+}
+priv fn ba_strip(s: Screen, from: f64, to: f64, shift: f64, top: f64) needs { Com, std.Unsafe } {
+    if to - from < 0.5 { return }
+    if shift == 0.0 { s.sheet(from, to - from, top, HALF * 2.0); return }
+    if s.pen == 0 || s.still == 0 { return }
+    put_box(s.m, from + shift, 0.0, to - from, HALF * 2.0)
+    put_box(s.m + 16, from, top, to - from, HALF * 2.0)
+    // 1: smooth between the points, for it seldom lies exactly on them.
+    let _ = Com.picture(at(s.pen, 85), s.pen, s.still, s.m + 16, 1.0f32, 1, s.m, 0)
+}
+/// Is something of island `i` at `x` under the one that is dragged?
+priv fn ba_under(b: Bar, i: u64, x: f64) -> bool {
+    if !b.ba.moves || i.to_i64() == b.ba.held { return false }
+    let (hx, hw) = b.parts[b.ba.held.to_u64()]
+    x > hx - 8.0 && x < hx + hw + 8.0
+}
+/// The shader looks for the music in the fifth place, wherever that island is now.
+priv fn ba_album(b: Bar, mut v: Vec<f32>) {
+    let at: u64 = 9
+    let (x, w) = b.parts[4]
+    for n in 0..b.goo.blobs.len() { if w > 0.0 && std.f64.abs(b.goo.blobs[n].x - x - w / 2.0) < 0.01 { at = n } }
+    if at == 4 { return }
+    // Without that island nothing takes its colour.
+    if at > 6 { v[81] = -1.0f32; return }
+    for k in 0..4u64 { let c = v[24 + k]; v[24 + k] = v[8 + at * 4 + k]; v[8 + at * 4 + k] = c }
+}
+/// The keyboard and screen readers go from left to right. Those before `from` are not of the bar.
+pub fn ba_sort(mut out: Vec<Stop>, from: u64) {
+    for i in from..out.len() {
+        let k = i
+        while k > from && out[k - 1].x > out[k].x { let s = out[k].clone(); out[k] = out[k - 1].clone(); out[k - 1] = s; k = k - 1 }
+    }
+}

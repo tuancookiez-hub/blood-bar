@@ -1,0 +1,129 @@
+/// Two lists of the user's own: programs the bar steps aside for (games.txt), and pictures for apps (icons.txt and the folder `icons`).
+namespace bloodbar
+
+priv const BA_GAMES: str = "games.txt"
+priv const BA_ICONS: str = "icons.txt"
+/// How many pictures of the folder show at once.
+priv const BA_SHOWN: u64 = 11
+
+priv fn ba_folder(home: str) -> str { "$home\\icons" }
+/// Is the program in the list? Also when an update has put it in a folder of its own.
+pub fn ba_listed(list: Vec<str>, key: str) -> bool { list.any({ k => k == key || same_program(k, key) }) }
+/// Reads both lists, and shows icons that have changed.
+priv fn ba_lists(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    b.ba.games = lines_read(b.s, b.home, BA_GAMES)
+    let icons = lines_read(b.s, b.home, BA_ICONS)
+    if icons == b.ba.icons { return }
+    let was = b.ba.icons.clone()
+    b.ba.icons = icons
+    for i in 0..b.apps.len() { if ba_custom(was, b.apps[i].key) != ba_custom(b.ba.icons, b.apps[i].key) { ba_icon_load(mut b, i) } }
+    b.stale = true
+}
+
+// ---- stepping aside ----
+priv fn ba_hide_flip(mut b: Bar) needs { Os, std.Unsafe } {
+    let key = b.menu_key.clone()
+    let on = !ba_listed(b.ba.games, key)
+    if on { b.ba.games.push(key) } else { b.ba.games.retain(|k| k != key && !same_program(k, key)) }
+    let _ = lines_write(b.s, b.home, BA_GAMES, b.ba.games)
+    if ba_row_of(b, BA_HIDE) is .Some(i) { b.sheet.rows[i].note = if on { "\u{2713}" } else { "" } }
+}
+/// Does the window in front belong to one of these programs?
+priv fn ba_in_front(mut b: Bar) -> bool needs { Os, Shell, std.Unsafe } {
+    if b.ba.games.len() == 0 { return false }
+    let h = Shell.front()
+    // For a moment there may be none.
+    if h == 0 { return b.ba.aside }
+    if h == b.s.input { return false }
+    if b.apps.any({ a => a.windows.any({ w => w.id == h.to_i64() }) && ba_listed(b.ba.games, a.key) }) { return true }
+    // A question of the game, or a window without a title, is not in the list of windows. The desktop belongs to Explorer and does not count.
+    if h != b.ba.front { b.ba.front = h; b.ba.front_file = program_of(b.s, h) }
+    b.ba.front_file != "" && !b.ba.front_file.ends_with("\\explorer.exe") && ba_listed(b.ba.games, b.ba.front_file)
+}
+/// In every round, also while the bar is away.
+priv fn ba_always(mut b: Bar, now: f64) needs { Os, Shell, Care, BaOs, std.Unsafe } {
+    ba_shell_look(mut b, now)
+    // Not from under the hand: an open panel is closed first.
+    let game = ba_in_front(mut b) && !is_open(b) && !b.dragging && !b.ba.moves && !b.tray_moves
+    if game == b.ba.aside { return }
+    b.ba.aside = game
+    let hidden = game || covered(b.s)
+    if hidden != b.covered { b.covered = hidden; b.s.show(!hidden); b.stale = true }
+}
+
+// ---- icons ----
+/// The picture the user chose for this app, or nothing. A line has the program, a tab and the name of the file.
+pub fn ba_custom(lines: Vec<str>, key: str) -> str {
+    for l in lines { let f = l.split("\t"); if f.len() == 2 && f[1] != "" && ba_listed([f[0].clone()], key) { return f[1].clone() } }
+    ""
+}
+/// The list with `file` for this app, or without the app when `file` is empty.
+pub fn ba_custom_put(lines: Vec<str>, key: str, file: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in lines { if !ba_listed([l.split("\t")[0].clone()], key) { out.push(l.clone()) } }
+    if file != "" { out.push("$key\t$file") }
+    out
+}
+priv fn ba_is_picture(file: str) -> bool { let f = file.lower(); f.ends_with(".ico") || f.ends_with(".png") || f.ends_with(".exe") }
+priv fn ba_picture(mut s: Screen, home: str, slot: u64, file: str) -> bool needs { Os, Com, std.Unsafe } { s.shell_picture(slot, "${ba_folder(home)}\\$file", 64, if file.lower().ends_with(".png") { 0x108 } else { 0x104 }) }
+/// Loads what app `i` shows: the user's picture, or its own when there is none or its file is gone.
+priv fn ba_icon_load(mut b: Bar, i: u64) needs { Os, Com, std.Unsafe } {
+    let (slot, own, file, home) = (b.apps[i].slot, b.apps[i].icon.clone(), ba_custom(b.ba.icons, b.apps[i].key), b.home.clone())
+    if slot == 0 || (file != "" && ba_picture(mut b.s, home, slot, file)) { return }
+    let _ = b.s.icon_load(slot, own)
+}
+priv fn ba_app(b: Bar, key: str) -> Option<u64> { for i in 0..b.apps.len() { if b.apps[i].key == key { return .Some(i) } }; .None }
+/// Is the panel with the pictures open?
+priv fn ba_choosing(b: Bar) -> bool { is_open(b) && ba_row_of(b, BA_FOLDER) is .Some(_) }
+priv fn ba_icons_open(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    let dir = ba_folder(b.home)
+    // For whoever has none of the bar's own files yet, both folders.
+    for d in [b.home.clone(), dir.clone()] { let _ = put_text(b.s.m + 1024, 1000, d); let _ = Os.folder(b.s.m + 1024, 0) }
+    let files: Vec<str> = []
+    for (f, folder) in inside(dir, b.s.m) { if !folder && ba_is_picture(f) { files.push(f.clone()) } }
+    files.sort_by { (a: str, c: str) -> Ordering => { let (x, y) = (a.lower(), c.lower()); if x < y { .Less } else if x > y { .Greater } else { .Equal } } }
+    // Files may have changed since the last time.
+    for k in 0..PICTURES { if b.start.pictures[k].0.starts_with("ba:") { b.start.pictures[k] = ("", 0.0) } }
+    b.ba.files = files
+    if b.ba.first >= b.ba.files.len() { b.ba.first = 0 }
+    let .Some(i) = ba_app(b, b.ba.key) else { shut(mut b); return }
+    let (now, from) = (ba_custom(b.ba.icons, b.ba.key), app_x(b, i))
+    let rows: Vec<Row> = [Row.title("Icon of ${short_text(b.apps[i].name, 22)}"), Row { on: now == "", ..Row.picture(BA_OWN, "Its own icon", 0) }]
+    for k in b.ba.first..b.ba.files.len() {
+        if k == b.ba.first + BA_SHOWN { break }
+        rows.push(Row { on: now == b.ba.files[k], ..Row.picture(BA_PICTURE + k, short_text(b.ba.files[k], 30), 0) })
+    }
+    if b.ba.files.len() > BA_SHOWN { rows.push(Row { note: "\u{203A}", ..Row.button(BA_NEXT, "More pictures") }) }
+    if b.ba.files.len() == 0 { rows.push(Row.text("Put .ico, .png or .exe files here:", "")) }
+    rows.push(Row { note: "\u{203A}", ..Row.button(BA_FOLDER, "Open the folder of icons") })
+    show_sheet(mut b, Sheet { which: .AppMenu, rows, wide: 270.0, from })
+}
+/// Loads one missing picture at a time, into the places of Start.
+priv fn ba_pictures(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    for r in 0..b.sheet.rows.len() {
+        let id = b.sheet.rows[r].id
+        let file = if id >= BA_PICTURE && id - BA_PICTURE < b.ba.files.len() { b.ba.files[id - BA_PICTURE].clone() } else { "" }
+        if file == "" && id != BA_OWN { continue }
+        let name = "ba:$file"
+        let slot = picture_slot(b, name)
+        if slot != 0 { b.start.pictures[slot - ICONS_START].1 = now; if b.sheet.rows[r].slot != slot { b.sheet.rows[r].slot = slot; b.stale = true }; continue }
+        // In the place that was not wanted for the longest time.
+        let old: u64 = 0
+        for j in 0..PICTURES { if b.start.pictures[j].1 < b.start.pictures[old].1 { old = j } }
+        b.start.pictures[old] = (name, now)
+        let (good, home) = (false, b.home.clone())
+        if file != "" { good = ba_picture(mut b.s, home, ICONS_START + old, file) }
+        else if ba_app(b, b.ba.key) is .Some(i) { let own = b.apps[i].icon.clone(); good = b.s.icon_load(ICONS_START + old, own) }
+        if !good { b.s.icon_clear(ICONS_START + old) }
+        b.sheet.rows[r].slot = ICONS_START + old
+        b.stale = true
+        return
+    }
+}
+/// Takes a picture for the app, or gives it its own back.
+priv fn ba_icon_put(mut b: Bar, file: str) needs { Os, Com, std.Unsafe } {
+    b.ba.icons = ba_custom_put(b.ba.icons, b.ba.key, file)
+    let _ = lines_write(b.s, b.home, BA_ICONS, b.ba.icons)
+    if ba_app(b, b.ba.key) is .Some(i) { ba_icon_load(mut b, i) }
+    shut(mut b)
+}

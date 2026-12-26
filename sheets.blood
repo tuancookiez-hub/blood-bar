@@ -91,9 +91,10 @@ priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
     if a.key.contains(":\\") { rows.push(Row.button(ADMIN, "Run as administrator")); rows.push(Row.button(FOLDER, "Show its file")) }
     if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else { rows.push(Row.button(PIN, "Pin to this bar")) }
     if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
-    Sheet { which: .AppMenu, rows, wide: 230.0, from: app_x(b, i) }
+    for r in ba_app_rows(b, i) { rows.push(r.clone()) }
+    Sheet { which: .AppMenu, rows, wide: 256.0, from: app_x(b, i) }
 }
-priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(TASKS, "Task Manager"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 200.0, from } }
+priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(TASKS, "Task Manager"), Row.button(BA_EXPLORER, "Restart Explorer"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 224.0, from } }
 priv fn round_row(r: f64) -> Row { Row { text: "Roundness", note: "${r.to_u64()}", ..Row.slider(ROUND, r / HALF) } }
 /// The corners follow the slider while it is held.
 priv fn round_along(mut b: Bar) {
@@ -162,6 +163,7 @@ priv fn menu_shown(s: Screen) -> bool needs { Shell, Care, std.Unsafe } {
 }
 /// A tray icon was clicked. The second click soon after the first is a double one, and the panel is still there for it.
 priv fn choose_tray(mut b: Bar, id: u64, right: bool) needs { Os, Com, Shell, TrayOs, Keys, Inside, std.Unsafe } {
+    if right && ba_tray_menu(mut b, id - TRAY_ROW) { return }
     // Only who is in front may let another come to the front, and without that many programs close their menu at once.
     let front = Shell.front()
     if front != b.s.input { b.tray_before = front }

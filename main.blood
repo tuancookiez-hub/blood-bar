@@ -213,7 +213,7 @@ priv fn look_at_windows(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
         if b.apps[i].slot == 0 {
             let slot = free_slot(b.apps)
             b.apps[i].slot = slot
-            let _ = b.s.icon_load(slot, b.apps[i].icon)
+            ba_icon_load(mut b, i)
         }
         // It hops until its window is there.
         if i < before.len() && b.apps[i].windows.len() > before[i] { b.apps[i].hop = 0.0 }
@@ -324,22 +324,25 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let x = std.f64.floor((b.s.wide() - all) / 2.0)
     // Where the bar parts.
     let (cut, apart_by) = (x, std.f64.clamp(b.parting.x, 0.0, 1.0))
-    for i in 0..b.split { if sizes[i] > 0.0 { cut = cut + sizes[i] + GAP } }
+    for k in 0..b.split { let w = sizes[b.ba.order[k]]; if w > 0.0 { cut = cut + w + GAP } }
     let (to_left, to_right) = (b.s.wide() / 2.0 - b.split_wide / 2.0 - cut, b.s.wide() / 2.0 + b.split_wide / 2.0 + GAP - cut)
-    let was = b.parts.clone()
+    let (was, home) = (b.parts.clone(), b.ba.home.clone())
     let where: Vec<(f64, f64, f64, f64)> = []
     b.goo.blobs.clear()
-    for i in 0..7u64 {
+    for k in 0..7u64 {
+        let i = b.ba.order[k]
         let w = sizes[i]
         // What is not shown lies far outside, where nothing meets it.
-        let px = if apart_by > 0.0 { x + (if i < b.split { to_left } else { to_right }) * apart_by } else { x }
+        let px = if apart_by > 0.0 { x + (if k < b.split { to_left } else { to_right }) * apart_by } else { x }
+        b.ba.home[i] = if w > 0.0 { (px, w) } else { (-5000.0, 0.0) }
+        px = ba_seen(b, i, px, w)
         b.parts[i] = if w > 0.0 { (px, w) } else { (-5000.0, 0.0) }
         if w <= 0.0 { continue }
         b.goo.blobs.push(Blob { x: px + w / 2.0, half: w / 2.0 })
         where.push((px, b.goo.y - HALF, w, HALF * 2.0))
         x = x + w + GAP
     }
-    for i in 0..7u64 { if was[i].0 != b.parts[i].0 || was[i].1 != b.parts[i].1 { b.unwritten = true; b.stale = true } }
+    for i in 0..7u64 { if home[i].0 != b.ba.home[i].0 || home[i].1 != b.ba.home[i].1 { b.unwritten = true }; if was[i].0 != b.parts[i].0 || was[i].1 != b.parts[i].1 { b.stale = true } }
     if is_open(b) { let p = b.sheet.place(b.goo.y - HALF, b.s.wide()); where.push((p.x - p.half, p.y - p.tall, p.half * 2.0, p.tall * 2.0)) }
     if is_open(b) && has_side(b) { let p = side_place(b).panel; where.push((p.x - p.half, p.y - p.tall, p.half * 2.0, p.tall * 2.0)) }
     b.s.catch_clicks(where)
@@ -554,9 +557,10 @@ priv fn press(mut b: Bar, x: f64) {
     if b.goo.glass.to < 0.5 && !b.conf.calm { b.fluid.splash(x, b.goo.y - HALF, 26) }
 }
 
-priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) }
+priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) }
 priv fn step(mut b: Bar, dt: f64, vx: f64) {
     sink_step(mut b, dt)
+    ba_step(mut b, dt)
     // It drains first, then the islands close.
     if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = if b.goo.open.x > 0.4 { 1.0 } else { 0.0 } }
     for _ in 0..4u64 { b.parting.step(dt / 4.0, if b.conf.calm { 1.6 } else { 1.0 }) }
@@ -642,7 +646,7 @@ priv fn write_sheet(mut b: Bar) needs { Com, std.Unsafe } {
 }
 
 priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
-    if b.unwritten { write_sheet(mut b) }
+    if b.unwritten { ba_write(mut b) }
     let (y, red) = (b.goo.y, accent(b, b.goo.glass.x > 0.5))
     let free = b.fluid.drops.len() > 0
     let top = std.f64.max(std.f64.min(b.goo.top(), b.fluid.high() - 24.0), 0.0)
@@ -658,6 +662,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     v[81] = if b.conf.album && b.media.any() && b.media.cover { cr.to_f32() } else { -1.0f32 }
     v[82] = cg.to_f32()
     v[83] = cb.to_f32()
+    ba_album(b, mut v)
     v[84] = if b.s.flip { 1.0f32 } else { 0.0f32 }
     if b.goo.side.x > 0.005 && b.child.rows.len() > 0 && b.sheet.rows.len() > 0 {
         let s = side_place(b)
@@ -671,12 +676,12 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     if free { b.fluid.spread() }
     b.s.begin(mut v, top, b.fluid.grid, free)
     b.s.lean(lift(b, y))
-    for i in [0u64, 1, 2, 3, 4, 5, 6] { let (x, w) = b.parts[i]; if w > 0.0 { b.s.sheet(x, w, y - HALF, HALF * 2.0) } }
-    if b.media.any() && b.media.cover { let (x, w) = b.parts[4]; b.s.picture_round(COVER, SIDE.to_f64(), x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, y - 17.0, 34.0, inner_round(b.goo.round, 7.0)) }
+    for i in [0u64, 1, 2, 3, 4, 5, 6] { ba_copy(b, i) }
+    if b.media.any() && b.media.cover && !ba_under(b, 4, knob_x(b, 0) - SONG - 30.0) { let (x, w) = b.parts[4]; b.s.picture_round(COVER, SIDE.to_f64(), x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, y - 17.0, 34.0, inner_round(b.goo.round, 7.0)) }
     for i in 0..b.apps.len() {
         let held = b.dragging && b.apps[i].key == b.drag
         let (cx, grow, hop, calls) = (if held { b.px } else { app_x(b, i) + b.apps[i].slide.x }, b.apps[i].grow.x, b.apps[i].hop, b.apps[i].calls)
-        if cx < -4000.0 { continue }
+        if cx < -4000.0 || ba_under(b, if apart(b, i) { 4 } else { 3 }, cx) { continue }
         let size = ICON * grow
         let up = 3.0 * (grow - 1.0) / 0.17 + if hop > 0.0 { 8.0 * std.f64.abs(std.f64.sin(hop * 5.5)) } else { 0.0 }
         b.s.icon(b.apps[i].slot, cx - size / 2.0, y - size / 2.0 - up, size, 1.0)
@@ -687,9 +692,9 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
             b.s.block(cx - w / 2.0, y + 16.5, w, 3.0, 1.5, if calls { 0xffffb84du32 } else if front { red } else { 0xc0b9a7a0u32 })
         }
     }
-    if b.more { b.s.sign(more_x(b) - 10.0, y - 10.0, 16.0, if b.apps.any({ a => a.calls }) { 0xffffb84du32 } else { BONE }, 0xE712u32) }
+    if b.more && !ba_under(b, 3, more_x(b)) { b.s.sign(more_x(b) - 10.0, y - 10.0, 16.0, if b.apps.any({ a => a.calls }) { 0xffffb84du32 } else { BONE }, 0xE712u32) }
     let pins = tray_pins(b)
-    for k in 0..pins.len() { if k < b.pins { b.s.icon(b.tray[pins[k]].slot, pin_x(b, k) - 9.0, y - 9.0, 18.0, 1.0) } }
+    for k in 0..pins.len() { if k < b.pins && !ba_under(b, 6, pin_x(b, k)) { b.s.icon(b.tray[pins[k]].slot, pin_x(b, k) - 9.0, y - 9.0, 18.0, 1.0) } }
     // A program listens or watches.
     if b.sound.any() && (b.ear != "" || b.eye != "") { b.s.block(sound_x(b) + 6.0, y - 12.0, 6.0, 6.0, 3.0, red) }
     draw_sheet(mut b, red)
@@ -714,7 +719,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b) }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && row_of(b, i).kind is .Slider { b.sliding = true; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
-            else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; press(mut b, x) }
+            else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; ba_grab(mut b, e[3]); press(mut b, x) }
             else { b.press = -1i64 }
         }
         else if kind == SPOKEN { names_pressed(b, e[3]) }
@@ -731,6 +736,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             let held = b.tray_drag
             if e[3] == 0i32 && held != 0 { let moved = b.tray_moves; tray_drop(mut b); if moved { continue } }
             if e[3] == 0i32 && b.drag != "" { let moved = b.dragging; drop_app(mut b); if moved { continue } }
+            if e[3] == 0i32 && ba_drop(mut b) { continue }
             // A message leads to where it came from. The other buttons only send it away.
             if on_notice(b) { b.press = -1i64; if e[3] == 0i32 { notice_open(mut b) } else { shut(mut b) }; continue }
             if b.py < b.goo.y - HALF {
@@ -754,7 +760,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             // The room it keeps free goes by its size.
             b.keeps_room = b.conf.hide != 0
             resize(mut b)
-            for a in b.apps { let _ = b.s.icon_load(a.slot, a.icon) }
+            for i in 0..b.apps.len() { ba_icon_load(mut b, i) }
             for i in b.tray { if i.slot != 0 && i.picture != 0 { let _ = b.s.icon_from(i.slot, i.picture) } }
             b.start.pictures = Vec.filled<(str, f64)>(PICTURES, ("", 0.0))
             b.media.cover = false
@@ -801,13 +807,14 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
             if b.pins != tray_pins(b).len() { tray_settle(mut b) }
             // Some programs change their windows without a word.
             b.rescan = now
-            let hidden = covered(b.s)
+            let hidden = covered(b.s) || b.ba.aside
             if hidden != b.covered { b.covered = hidden; b.s.show(!hidden); b.stale = true }
         }
         timer_look(mut b, now)
         tray_front(mut b, now)
         if !b.covered && b.media.tick(mut b.s, now) { new_song(mut b) }
         if b.rescan > 0.0 && now >= b.rescan { b.rescan = 0.0; look_at_windows(mut b); arrange(mut b) }
+        ba_always(mut b, now)
         if b.covered { going = false; b.s.sleep(500u32); continue }
 
         // Outside the bar nobody tells where the pointer is, so have a look: often when it is near, seldom when not.
@@ -819,6 +826,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
         if !rests && (x != b.px || y != b.raw) { point(mut b, x, y) }
         watch_outside(mut b)
         drag_along(mut b)
+        ba_along(mut b, now)
         slide_along(mut b)
         start_load(mut b, now)
         start_watch(mut b, now)
@@ -854,9 +862,9 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
             b.s.frame_wait()
             let t = b.s.now()
             let dt = if going { std.f64.min(t - last, 0.05) } else { 0.006 }
-            let gap = b.parting.x
+            let (gap, slid) = (b.parting.x, ba_moving(b))
             step(mut b, dt, if going && dt > 0.0 { (b.px - was) / dt } else { 0.0 })
-            if gap != b.parting.x { arrange(mut b) }
+            if gap != b.parting.x || slid { arrange(mut b) }
             was = b.px
             last = t
             dried = t

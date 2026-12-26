@@ -85,7 +85,7 @@ priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.
 /// Shows the next one when nothing else is open.
 priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     if is_open(b) { if b.sheet.which is .Notice && now > b.notice_until { shut(mut b) }; return }
-    if b.notices.len() == 0 || b.goo.open.x > 0.05 { return }
+    if b.ba.moves || b.notices.len() == 0 || b.goo.open.x > 0.05 { return }
     let n = b.notices.remove(0) catch { _ => { return } }
     b.showing = n.from.clone()
     let wide = std.f64.clamp(std.f64.max(b.s.width(14.0, 600i32, n.title), b.s.width(13.0, 400i32, n.text)) + 44.0, 200.0, 520.0)
@@ -94,7 +94,7 @@ priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     let x = b.s.wide() / 2.0
     if b.conf.inside {
         let slim = std.f64.min(wide, 440.0)
-        let at = split_place(b.parts, b.s.wide(), slim)
+        let at = split_place(ba_row(b), b.s.wide(), slim)
         // Without room for it the message comes above as usual.
         if at > 0 {
             b.split = at
@@ -111,7 +111,7 @@ priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     if !b.conf.calm { b.goo.hit(x, 150.0) }
     b.notice_until = now + STAYS
 }
-/// Before which island the bar parts so that both sides are about as long, or 0 when there is no room for `wide` between them.
+/// `parts` lie as they are seen, from left to right. Before which of them the bar parts so that both sides are about as long, or 0 when there is no room for `wide` between them.
 pub fn split_place(parts: Vec<(f64, f64)>, screen: f64, wide: f64) -> u64 {
     let (from, to) = (screen, 0.0f64)
     for (x, w) in parts { if w > 0.0 { from = std.f64.min(from, x); to = std.f64.max(to, x + w) } }

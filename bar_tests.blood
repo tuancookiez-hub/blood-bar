@@ -1,0 +1,35 @@
+namespace bloodbar
+
+test "the order of the islands is read and written" {
+    assert ba_order("2-0-1-3-6-5-4") == [2, 0, 1, 3, 6, 5, 4]
+    assert ba_order_text(ba_order("2-0-1-3-6-5-4")) == "2-0-1-3-6-5-4"
+    for bad in ["", "0-1-2", "0-1-2-3-4-5-5", "0-1-2-3-4-5-7", "0-1-2-3-4-5-6-0", "a-b"] { assert ba_order_text(ba_order(bad)) == "0-1-2-3-4-5-6" }
+}
+test "an island passes its neighbour in the middle, and one that is hidden at once" {
+    let home: Vec<(f64, f64)> = [(0.0, 100.0), (108.0, 100.0), (-5000.0, 0.0), (216.0, 300.0), (524.0, 50.0), (582.0, 50.0), (640.0, 50.0)]
+    let usual = ba_order("")
+    assert ba_passed(usual, home, 0, 50.0, 100.0) == usual
+    assert ba_passed(usual, home, 0, 60.0, 100.0) == [1, 0, 2, 3, 4, 5, 6]
+    assert ba_passed(usual, home, 3, 150.0, 300.0) == [0, 3, 1, 2, 4, 5, 6]
+    assert ba_passed(usual, home, 1, 270.0, 100.0) == [0, 2, 3, 1, 4, 5, 6]
+    assert ba_passed(usual, home, 6, 900.0, 50.0) == usual
+}
+test "what the bar never ends" {
+    assert !ba_may_end("C:\\Windows\\explorer.exe") && !ba_may_end("e:\\x\\bloodbar.exe") && !ba_may_end("bloodbar-new.exe") && !ba_may_end("")
+    assert ba_may_end("c:\\games\\my explorer.exe") && ba_may_end("maker.app_1!app")
+}
+test "icons of your own" {
+    let l = ba_custom_put([], "c:\\u\\talk\\talk.exe", "a.png")
+    l = ba_custom_put(l, "c:\\b.exe", "b.ico")
+    assert ba_custom(l, "c:\\u\\talk\\talk.exe") == "a.png" && ba_custom(l, "c:\\u\\talk\\app-2\\talk.exe") == "a.png" && ba_custom(l, "c:\\c.exe") == ""
+    l = ba_custom_put(l, "c:\\b.exe", "c.ico")
+    assert l.len() == 2 && ba_custom(l, "c:\\b.exe") == "c.ico"
+    l = ba_custom_put(l, "c:\\b.exe", "")
+    assert l.len() == 1 && ba_custom(l, "c:\\b.exe") == ""
+    assert ba_listed(["c:\\games\\x\\*"], "c:\\games\\x\\bin\\x.exe") && !ba_listed([], "c:\\x.exe")
+}
+test "stops are sorted from left to right, behind those of the panel" {
+    let l: Vec<Stop> = [Stop { name: "row", x: 900.0, y: 0.0 }, Stop { name: "c", x: 30.0, y: 0.0 }, Stop { name: "a", x: 10.0, y: 0.0 }, Stop { name: "b", x: 20.0, y: 0.0 }]
+    ba_sort(mut l, 1)
+    assert l[0].name == "row" && l[1].name == "a" && l[2].name == "b" && l[3].name == "c"
+}

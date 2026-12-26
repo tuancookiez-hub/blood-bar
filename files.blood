@@ -139,7 +139,7 @@ priv fn volume_key(mut b: Bar, what: u32) needs { Os, Com, Shell, std.Unsafe } {
     if volume_shows(b) { b.sheet.rows[0] = row; b.notice_until = now + 1.6; b.stale = true; return }
     // Another panel is not pushed away for it.
     if is_open(b) { return }
-    let at = if b.conf.inside { split_place(b.parts, b.s.wide(), 260.0) } else { 0 }
+    let at = if b.conf.inside { split_place(ba_row(b), b.s.wide(), 260.0) } else { 0 }
     if at > 0 { b.split = at; b.split_wide = 260.0 }
     show_sheet(mut b, Sheet { which: .Notice, rows: [row], wide: 260.0, from: b.s.wide() / 2.0, flat: at > 0 })
     // Nobody waits for the volume.

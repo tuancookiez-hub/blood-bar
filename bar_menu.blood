@@ -1,0 +1,147 @@
+/// More rows in the menus of the bar: restarting Explorer, and ending programs. What closes things has to be pressed twice.
+namespace bloodbar
+
+/// The row with this number in the menu that is open.
+priv fn ba_row_of(b: Bar, id: u64) -> Option<u64> { for i in 0..b.sheet.rows.len() { if b.sheet.rows[i].id == id { return .Some(i) } }; .None }
+priv fn ba_say(mut b: Bar, id: u64, text: str) { if ba_row_of(b, id) is .Some(i) { b.sheet.rows[i].text = text.clone(); b.stale = true } }
+/// True at the second press. At the first the row says `ask` for some seconds. A menu opened anew does not say it, and so begins anew.
+priv fn ba_sure(mut b: Bar, id: u64, ask: str) -> bool needs { Os, std.Unsafe } {
+    let .Some(i) = ba_row_of(b, id) else { return false }
+    let now = b.s.now()
+    if b.ba.sure == id && now <= b.ba.sure_until && b.sheet.rows[i].text == ask { b.ba.sure = 0; return true }
+    ba_unsure(mut b)
+    b.ba.said = b.sheet.rows[i].text.clone()
+    b.ba.sure = id
+    b.ba.sure_until = now + 5.0
+    ba_say(mut b, id, ask)
+    false
+}
+/// Too late, or something else was pressed: the row says again what it does.
+priv fn ba_unsure(mut b: Bar) { let (id, t) = (b.ba.sure, b.ba.said.clone()); b.ba.sure = 0; if id != 0 { ba_say(mut b, id, t) } }
+
+/// Not what Windows itself, or the bar, is made of. `file` is a path or only a name.
+pub fn ba_may_end(file: str) -> bool {
+    let parts = file.lower().split("\\")
+    let name = parts[parts.len() - 1].clone()
+    let never: Vec<str> = ["", "explorer.exe", "applicationframehost.exe", "csrss.exe", "winlogon.exe", "wininit.exe", "dwm.exe", "smss.exe", "lsass.exe", "services.exe", "svchost.exe", "sihost.exe", "fontdrvhost.exe", "taskhostw.exe", "ctfmon.exe", "runtimebroker.exe", "shellhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe", "searchhost.exe", "textinputhost.exe", "lockapp.exe"]
+    !never.contains(name) && !name.starts_with("bloodbar")
+}
+/// The process a window belongs to, or 0. Apps from the Store lie in a frame that belongs to Windows, and only what is inside is theirs.
+priv fn ba_owner(s: Screen, h: u64) -> u32 needs { Shell, Care, std.Unsafe } {
+    let (m, w) = (s.m, h)
+    if h == 0 { return 0u32 }
+    put(m + 1024, 0u32)
+    let _ = Shell.class_of(h, m + 1024, 64i32)
+    if get_text(m + 1024, 64) == "ApplicationFrameWindow" {
+        let _ = put_text(m + 1024, 60, "Windows.UI.Core.CoreWindow")
+        w = Care.next_window(h, 0, m + 1024, 0)
+        if w == 0 { return 0u32 }
+    }
+    put(m, 0u32)
+    let _ = Shell.owner(w, m)
+    get(m)
+}
+/// The file of an open process, in small letters.
+priv fn ba_file(s: Screen, p: u64) -> str needs { Shell, std.Unsafe } { put(s.m, 1000u32); if Shell.path(p, 0u32, s.m + 4096, s.m) != 0i32 { get_text(s.m + 4096, 1000).lower() } else { "" } }
+/// Opens a process with the right to end it, or 0. Never the bar, the desktop or a part of Windows. Whose file it is, is asked of the
+/// opened process itself, for its number could have gone to another one meanwhile.
+priv fn ba_hold(s: Screen, pid: u32) -> u64 needs { Os, Shell, Care, BaOs, std.Unsafe } {
+    if pid == 0u32 || pid == Care.own_number() || pid == ba_owner(s, BaOs.shell_window()) { return 0 }
+    let p = Shell.process(0x1001u32, 0i32, pid)
+    if p != 0 && !ba_may_end(ba_file(s, p)) { let _ = Os.close_handle(p); return 0 }
+    p
+}
+/// Ends the programs these windows belong to, or only looks whether that can be done. True when it can for one of them at least.
+priv fn ba_end(s: Screen, windows: Vec<u64>, really: bool) -> bool needs { Os, Shell, Care, BaOs, std.Unsafe } {
+    let (pids, good): (Vec<u32>, bool) = ([], false)
+    for h in windows { let pid = ba_owner(s, h); if pid != 0u32 && !pids.contains(pid) { pids.push(pid) } }
+    for pid in pids {
+        let p = ba_hold(s, pid)
+        if p == 0 { continue }
+        if !really || BaOs.end(p, 1u32) != 0i32 { good = true }
+        let _ = Os.close_handle(p)
+    }
+    good
+}
+/// The windows it is about, as they are now and not as they were when the menu opened.
+priv fn ba_targets(b: Bar, id: u64) -> Vec<u64> {
+    if id == BA_TRAY_END { return if icon_of(b, b.ba.tray) is .Some(i) { [b.tray[i].window.to_u64()] } else { [] } }
+    for a in b.apps { if a.key == b.menu_key { return [w.id.to_u64() for w in a.windows] } }
+    []
+}
+priv const BA_NO: str = "It cannot be ended from here"
+priv fn ba_end_press(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, BaOs, std.Unsafe } {
+    let windows = ba_targets(b, id)
+    if !ba_end(b.s, windows, false) { ba_unsure(mut b); ba_say(mut b, id, BA_NO); return }
+    if !ba_sure(mut b, id, "Press again. Unsaved work is lost") { return }
+    if !ba_end(b.s, windows, true) { ba_say(mut b, id, BA_NO); return }
+    shut(mut b)
+    b.rescan = b.s.now() + 0.3
+}
+
+/// What the menu of app `i` has beside the usual.
+priv fn ba_app_rows(b: Bar, i: u64) -> Vec<Row> {
+    let (a, rows): (App, Vec<Row>) = (b.apps[i].clone(), [])
+    if a.windows.len() > 0 && ba_may_end(a.key) { rows.push(Row.button(BA_END, "End task")) }
+    rows.push(Row { note: if ba_listed(b.ba.games, a.key) { "\u{2713}" } else { "" }, ..Row.button(BA_HIDE, "Hide the bar while this is in front") })
+    rows.push(Row { note: "\u{203A}", ..Row.button(BA_ICON, "Change its icon") })
+    rows
+}
+
+// ---- tray icons ----
+/// Control and the right button on a tray icon: a menu of the bar instead of the program's own. True when it opened.
+priv fn ba_tray_menu(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
+    if Shell.key(0x11i32) >= 0i16 { return false }
+    let .Some(n) = icon_of(b, id) else { return false }
+    let i = b.tray[n].clone()
+    let name = i.tip.replace("\n", " ").replace("\r", "").trim()
+    if name == "" { name = if i.key == "" { "Icon without a name" } else { name_of(i.key) } }
+    let rows: Vec<Row> = [Row.title(short_text(name, 30))]
+    if i.key != "" && i.slot != 0 { rows.push(Row.button(BA_TRAY_PIN, if b.kept.contains(i.key) { "Unpin" } else { "Pin beside the clock" })) }
+    if i.key != "" && ba_may_end(i.key) { rows.push(Row.button(BA_TRAY_END, "End the program")) } else { rows.push(Row.text(BA_NO, "")) }
+    b.ba.tray = id
+    b.tip = false
+    b.tray_shut = 0.0
+    let from = b.px
+    show_sheet(mut b, Sheet { which: .BarMenu, rows, wide: 250.0, from })
+    true
+}
+priv fn ba_tray_pin(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let .Some(i) = icon_of(b, b.ba.tray) else { shut(mut b); return }
+    let key = b.tray[i].key.clone()
+    if b.kept.contains(key) { b.kept.retain(|k| k != key) } else { put_key(mut b.kept, key, "") }
+    let _ = lines_write(b.s, b.home, "tray.txt", b.kept)
+    shut(mut b)
+    tray_settle(mut b)
+}
+
+// ---- Explorer ----
+priv fn ba_windows(s: Screen) -> str needs { BaOs, std.Unsafe } { put(s.m + 1024, 0u32); let _ = BaOs.windows_dir(s.m + 1024, 500u32); get_text(s.m + 1024, 500) }
+/// Ends the process that owns the taskbar and the desktop, and only when it is Windows' own explorer.exe.
+priv fn ba_explorer(mut b: Bar) needs { Os, Com, Shell, Care, BaOs, std.Unsafe } {
+    let (bars, desk, ended) = (taskbars(b.s), ba_owner(b.s, BaOs.shell_window()), false)
+    let file = "${ba_windows(b.s)}\\explorer.exe"
+    if bars.len() > 0 {
+        let pid = ba_owner(b.s, bars[0])
+        let p = if pid == 0u32 || (desk != 0u32 && desk != pid) { 0u64 } else { Shell.process(0x1001u32, 0i32, pid) }
+        if p != 0 {
+            if ba_file(b.s, p) == file.lower() { ended = BaOs.end(p, 1u32) != 0i32 }
+            let _ = Os.close_handle(p)
+        }
+        if !ended { ba_say(mut b, BA_EXPLORER, "It cannot be restarted from here"); return }
+    }
+    shut(mut b)
+    // When there was none it is started at once.
+    b.ba.shell_at = b.s.now() + if ended { 3.0 } else { 0.0 }
+    b.ba.shell_tries = 3
+}
+/// Windows often starts it again by itself. If not, the bar does.
+priv fn ba_shell_look(mut b: Bar, now: f64) needs { Os, Shell, Care, BaOs, std.Unsafe } {
+    if b.ba.shell_at <= 0.0 || now < b.ba.shell_at { return }
+    b.ba.shell_at = 0.0
+    if BaOs.shell_window() != 0 || taskbars(b.s).len() > 0 { return }
+    if b.ba.shell_tries == 0 { b.notices.push(Notice { title: "Explorer did not come back", text: "Press Ctrl+Shift+Esc and run explorer.exe" }); return }
+    b.ba.shell_tries = b.ba.shell_tries - 1
+    b.ba.shell_at = now + 6.0
+    let _ = open_as(b.s, "", "${ba_windows(b.s)}\\explorer.exe", "")
+}
