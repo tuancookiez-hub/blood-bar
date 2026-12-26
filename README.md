@@ -67,3 +67,7 @@ No administrator is needed. `bloodbar --try` starts it beside the normal taskbar
 
 The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is
 under the GPL 3.0. So is this: see [LICENSE](LICENSE). An independent project, not connected with Smooth or Microsoft.
+
+## Support
+
+<a href="https://ko-fi.com/tuandev"><img src="https://raw.githubusercontent.com/tuancookiez-hub/.github/main/assets/kofi.png" width="640" alt="Buy me a coffee: scan the code or click to open ko-fi.com/tuandev"></a>
