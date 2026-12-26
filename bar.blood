@@ -147,7 +147,8 @@ priv fn ba_moving(b: Bar) -> bool { b.ba.moves || b.ba.slide.any({ s => !s.rests
 priv fn ba_step(mut b: Bar, dt: f64) {
     for i in 0..7u64 {
         if b.ba.slide[i].x == 0.0 && b.ba.slide[i].v == 0.0 { continue }
-        for _ in 0..4u64 { b.ba.slide[i].step(dt / 4.0, if b.conf.calm { 1.6 } else { 1.0 }) }
+        if b.lo.still { b.ba.slide[i].put(0.0); continue }
+        for _ in 0..4u64 { b.ba.slide[i].step(dt / 4.0, lo_speed(b)) }
         if b.ba.slide[i].rests() { b.ba.slide[i].put(0.0) }
     }
 }

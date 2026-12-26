@@ -108,7 +108,7 @@ priv fn part_at(b: Bar) -> Option<u64> {
     .None
 }
 /// Does a click here open a panel? Then no blood splashes up in its place.
-priv fn opens_here(b: Bar) -> bool { on_start(b) || on_more(b) || match part_at(b) { .Some(k) => k != 3 && k != 4, .None => false } }
+priv fn opens_here(b: Bar) -> bool { on_start(b) || on_more(b) || thing_at(b) == ON_SONG || match part_at(b) { .Some(k) => k != 3 && k != 4, .None => false } }
 
 /// Opens what belongs to an island. The panel that was there has just been told to go.
 priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe, Meter } {

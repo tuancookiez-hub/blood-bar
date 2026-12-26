@@ -63,12 +63,11 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
     } else if b.page == 2 {
         rows.push(pick(HIDE_BAR, "Hide by itself", "Never|If in the way|Always", c.hide))
         rows.push(Row.text("Touch the edge of the screen to bring it back", ""))
-        if main { rows.push(card(Row.switch(NEXT_UP, "Next appointment beside the date", c.next_up))) }
         rows.push(Row.title("Islands"))
         for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
     } else if b.page == 3 {
         rows.push(Row.text("Type in Start to find programs and Windows settings", ""))
-        for (a, what) in [("15% of 80", "works out a sum"), ("timer 10, timer 1h 30, timer 90s", "starts a timer"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")] { rows.push(card(Row.text(a, what))) }
+        for (a, what) in [("15% of 80", "works out a sum"), ("timer 10, timer 1h 30, timer 90s", "starts a timer"), ("focus 25", "a timer that keeps messages quiet"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")] { rows.push(card(Row.text(a, what))) }
         rows.push(with_note(Row.switch(FILES_ON, "Find files", c.files), "By name, in your own folders. Nothing is written down"))
         rows.push(Row.text("Web searches open in your browser", ""))
     } else if b.page == 4 {
@@ -103,13 +102,14 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(Row.text("Numbers of your own: limits.json in the settings folder", ""))
     } else if b.page == 7 {
         for t in ["The bar never goes online. It has no updater and no account.", "Notifications are only read if you switch them on, and not kept.", "Keys are only watched if you switch a shortcut on."] { rows.push(Row.text(t, "")) }
-        if main { rows.push(with_note(Row.switch(CLIPS_ON, "Remember what I copy", c.clips), "Texts only, until the bar ends. Private ones are skipped")) }
+        if main { rows.push(with_note(Row.switch(CLIPS_ON, "Remember what I copy", c.clips), "Until the bar ends. What programs mark as private is skipped")) }
         if main { rows.push(with_note(Row.switch(TIME_ON, "Count screen time", c.time), "Per program, kept 30 days on this PC. Under Processor")) }
         rows.push(card(Row { note: "\u{203A}", ..Row.button(DATA, "Open the folder with my settings") }))
     } else if b.page == PAGE_CLOCK || b.page == PAGE_MOTION {
-        // All of these come from the parts.
+        // The rest of these come from the parts.
+        if main && b.page == PAGE_CLOCK { rows.push(card(Row.switch(NEXT_UP, "Next appointment beside the date", c.next_up))) }
     } else {
-        rows.push(card(Row.text("Blood bar", "0.1, early")))
+        rows.push(card(Row.text("Blood bar", VERSION)))
         rows.push(Row.text("Written in Blood. The idea comes from Smooth by fursonek.", ""))
         rows.push(Row.text("Free software under the GPL 3.0", ""))
         rows.push(card(Row.button(QUIT_HERE, "Quit. The Windows taskbar comes back")))

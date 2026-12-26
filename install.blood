@@ -10,7 +10,7 @@ pub shareable extern service Setup {
 priv const LISTED: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\BloodBar"
 pub const VERSION: str = "0.2.0"
 /// The bar's own files, and nothing else, go when the user says so.
-priv const OWN_FILES: Vec<str> = ["settings.txt", "order.txt", "music.txt", "tray.txt", "todo.txt", "unpinned.txt", "added.txt", "time.txt", "say.txt", "limits.json"]
+priv const OWN_FILES: Vec<str> = ["settings.txt", "order.txt", "music.txt", "tray.txt", "todo.txt", "unpinned.txt", "added.txt", "time.txt", "say.txt", "limits.json", "events.txt", "reminded.txt", "focus.txt", "back.txt", "games.txt", "icons.txt"]
 
 priv fn key_text(m: u64, key: str, name: str, value: str) needs { Care, std.Unsafe } {
     let _ = put_text(m + 1024, 300, key)
