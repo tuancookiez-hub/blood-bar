@@ -95,20 +95,10 @@ priv fn plan_now(s: Screen) -> u64 needs { Dials, std.Unsafe } {
 }
 
 priv fn quick_sheet(b: Bar, from: f64) -> Sheet {
-    let rows: Vec<Row> = [Row.title("Quick settings"), Row { text: "Volume", ..Row.slider(VOLUME, if b.sound.muted { 0.0 } else { b.sound.level }) }]
-    if b.quick.bright >= 0.0 { rows.push(Row { text: "Brightness", ..Row.slider(BRIGHT, b.quick.bright) }) }
-    rows.push(Row.switch(MUTE, "Mute", b.sound.muted))
-    if b.mu.mic != 0 { rows.push(Row.switch(MU_MIC, "Microphone", b.mu.mic == 1)) }
-    if b.quick.tooth != 0 { rows.push(Row.switch(TOOTH, "Bluetooth", b.quick.tooth_on)) }
-    rows.push(Row.switch(DARK, "Dark mode in Windows", b.quick.dark))
-    rows.push(Row.switch(HUSH, "Do not disturb", b.conf.quiet))
-    if b.quick.plan < 9 { rows.push(Row { kind: .Pick, id: PLAN, text: "Power", note: "Saver|Balanced|Fast", on: false, slot: b.quick.plan }) }
-    rows.push(Row { note: "\u{203A}", ..Row.button(MORE_SOUND, "Apps and sound output") })
-    if b.s.side == "" { rows.push(Row { note: "\u{203A}", ..Row.button(CLIPS_OPEN, "What I copied") }) }
+    let rows = qk_rows(b)
     if b.ear != "" { rows.push(Row.text("Uses the microphone", b.ear)) }
     if b.eye != "" { rows.push(Row.text("Uses the camera", b.eye)) }
-    rows.push(chips(NIGHT, "Night light|Cast|Access|Network|Wallpaper|Colour"))
-    Sheet { which: .Quick, rows: st_tooth_in(b, rows), wide: 452.0, from }
+    Sheet { which: .Quick, rows: st_tooth_in(b, rows), wide: 424.0, from }
 }
 priv fn quick_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
     if !quick_open(b) { return }
@@ -121,6 +111,7 @@ priv fn quick_begin(mut b: Bar) needs { Os, Com, Shell, Dials, std.Unsafe } {
     b.quick.dark = is_dark(b.s)
     b.quick.plan = plan_now(b.s)
     b.quick.next = 0.0
+    b.sound.find_outputs(b.s)
     let s = quick_sheet(b, sound_x(b))
     show_sheet(mut b, move s)
 }

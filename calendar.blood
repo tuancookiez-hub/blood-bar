@@ -55,6 +55,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     let hello = if hour < 5u32 { "Good night" } else if hour < 12u32 { "Good morning" } else if hour < 18u32 { "Good afternoon" } else { "Good evening" }
     let (_, _, day) = today(b.s)
     let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: "$hello${op_name(b)}", note: "$day ${MONTHS[(month - 1i64).to_u64()]} $year", on: false }]
+    for r in hm_rows(b) { rows.push(r.clone()) }
     let runs = b.timer_ends > 0.0
     if b.conf.see_timer || runs { for r in timer_rows(b) { rows.push(r.clone()) } }
     let n = b.inbox.list.len()
@@ -132,7 +133,7 @@ priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.U
 priv fn day_words(b: Bar) -> str { if b.events.soon == "" { b.plain_day.clone() } else { "${b.events.soon}   ${b.plain_day}" } }
 /// The date, and before it what is left of the timer.
 priv fn day_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
-    b.day = if b.timer_ends > 0.0 { "\u{23F1} ${time_left(std.f64.ceil(timer_rest(b)))}   ${b.plain_day}" } else { day_words(b) }
+    b.day = day_words(b)
     b.unwritten = true
     b.stale = true
     arrange(mut b)
@@ -140,7 +141,7 @@ priv fn day_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
 priv fn timer_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
     if b.timer_ends <= 0.0 || b.timer_held > 0.0 { return }
     if now >= b.timer_ends {
-        b.timer_ends = 0.0
+        tm_change(mut b, 0.0)
         b.notices.push(Notice { title: if b.dy.focus { "Focus is over" } else { "Time is up" }, text: "${span_words(b.timer_for)} are over", from: "clock:" })
         let _ = Look.beep(0x40u32)
     } else {

@@ -222,7 +222,7 @@ priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     }
     if quick_open(b) {
         if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { slide_end(mut b); return }
-        let v = slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL)
+        let v = fat_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px)
         if b.slides == BRIGHT { if std.f64.abs(v - b.quick.bright) >= 0.004 { b.quick.bright = v; quick_again(mut b) } }
         else if std.f64.abs(v - b.sound.level) >= 0.004 { b.sound.set(v); sound_show(mut b) }
         return

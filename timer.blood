@@ -47,13 +47,14 @@ priv fn timer_rest(b: Bar) -> f64 needs { Os, std.Unsafe } { if b.timer_held > 0
 priv fn timer_run(mut b: Bar, seconds: f64) needs { Os, Com, std.Unsafe } {
     b.timer_for = seconds
     b.dy.focus = b.conf.is_on("focus", false)
-    b.timer_ends = b.s.now() + seconds
     b.timer_held = 0.0
+    let to = b.s.now() + seconds
+    tm_change(mut b, to)
     b.timer_shown = 0
     b.dial_open = false
     day_show(mut b)
 }
-priv fn timer_stop(mut b: Bar) needs { Os, Com, std.Unsafe } { b.timer_ends = 0.0; b.timer_held = 0.0; day_show(mut b) }
+priv fn timer_stop(mut b: Bar) needs { Os, Com, std.Unsafe } { b.timer_held = 0.0; tm_change(mut b, 0.0); day_show(mut b) }
 /// Longer or shorter while it runs. It never ends by that.
 priv fn timer_add(mut b: Bar, seconds: f64) needs { Os, Com, std.Unsafe } {
     let to = std.f64.clamp(timer_rest(b) + seconds, 1.0, LONGEST)
@@ -134,4 +135,40 @@ priv fn draw_dial(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64) needs { 
     let ready = b.dial >= 1.0
     b.s.block(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, round, fade(if !ready { 0x18ffffffu32 } else if over == 3 { (red & 0xffffffu32) | 0xd8000000u32 } else { red }, k))
     b.s.write(bx, y + 14.0, x + w - bx, DIAL_TALL - 30.0, 13.5, 600i32, 1i32, fade(if ready { 0xff1a0305u32 } else { DIM }, k), "Start")
+}
+
+// ---- its island ----
+priv const TM_KNOB: f64 = 26.0
+/// Starts or ends it. The other islands glide aside for it, and together again.
+priv fn tm_change(mut b: Bar, ends: f64) needs { Os, Com, std.Unsafe } {
+    let there = b.timer_ends > 0.0
+    b.timer_ends = ends
+    if there == (ends > 0.0) { return }
+    let was = b.ba.home.clone()
+    arrange(mut b)
+    for i in 0..ISLANDS { if was[i].1 > 0.0 && b.ba.home[i].1 > 0.0 { b.ba.slide[i].x = b.ba.slide[i].x + was[i].0 - b.ba.home[i].0 } }
+    b.unwritten = true
+    b.stale = true
+    arrange(mut b)
+}
+priv fn tm_wide(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
+    if b.timer_ends <= 0.0 { return 0.0 }
+    // Room for the widest numbers, so that it does not twitch each second.
+    let most = if b.timer_for >= 3600.0 { "0:00:00" } else { "00:00" }
+    PAD * 2.0 + ST_RING + 8.0 + b.s.width(14.0, 600i32, most) + 8.0 + TM_KNOB
+}
+priv fn tm_write(mut b: Bar, red: u32) needs { Os, Com, std.Unsafe } {
+    let (x, w) = b.parts[CLOCKWORK]
+    if w <= 0.0 { return }
+    let (y, rest) = (b.goo.y, timer_rest(b))
+    let paused = b.timer_held > 0.0
+    st_ring(b, x + PAD + ST_RING / 2.0, y, std.f64.clamp(rest / std.f64.max(b.timer_for, 1.0), 0.0, 1.0), if paused { DIM } else { red })
+    b.s.write(x + PAD + ST_RING + 8.0, y - HALF, w, HALF * 2.0, 14.0, 600i32, 0i32, if paused { DIM } else { BONE }, time_left(std.f64.ceil(rest)))
+    b.s.sign(x + w - PAD - TM_KNOB / 2.0 - 9.0, y - 9.0, 14.0, BONE, if paused { 0xE768u32 } else { 0xE769u32 })
+}
+/// The sign at its right pauses it. The rest opens the panel with everything else it can do.
+priv fn tm_press(mut b: Bar) needs { Os, Com, Shell, Look, std.Unsafe, Meter } {
+    let (x, w) = b.parts[CLOCKWORK]
+    if b.px >= x + w - PAD - TM_KNOB - 4.0 { timer_pause(mut b); return }
+    open_detail(mut b, 6)
 }

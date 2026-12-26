@@ -17,6 +17,7 @@ cbuffer Bar : register(b0) {
     float4 X;                        // the soft wallpaper: where the window begins on it, and how much of it a pixel is; 0 when there is none
     float4 B8;                       // the eighth island
     float4 I;                        // a colour of the user's own as what red is multiplied with, and 1 when there is one
+    float4 B9;                       // the ninth island
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -133,7 +134,7 @@ float field(float2 p, out float thin) {
     float d = 1e5;
     thin = 0;
     [unroll] for (int i = 0; i < 7; i++) d = min(d, box(p, B[i], J.y));
-    d = min(d, box(p, B8, J.y));
+    d = min(d, min(box(p, B8, J.y), box(p, B9, J.y)));
     if (G < 0.99) {
         if (Q.z > 0) d -= 3.6 * beat(p);
         // Blood that was taken is missing: the upper edge sinks there, and a little of the lower one.

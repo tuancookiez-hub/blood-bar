@@ -45,6 +45,16 @@ priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
             let (from, long) = (slider_from(r), w - slider_from(r) - NUMBER)
             out.push(Stop { name: "${if r.text == "" { "Volume" } else { r.text.clone() }}, ${if r.note == "" { percent(r.level) } else { r.note.clone() }}", x: x + from + long * r.level, y: mid, level: r.level, long })
         }
+        else if r.kind is .Fat { out.push(Stop { name: "${r.text}, ${percent(r.level)}", x: x + w * r.level, y: mid, level: r.level, long: w }) }
+        else if r.kind is .Wide || r.kind is .Small {
+            let all = qk_tiles(b, r.id)
+            let each = (w + QK_GAP) / all.len().to_f64()
+            for i in 0..all.len() {
+                let t = all[i].clone()
+                out.push(Stop { name: both_words(t.title, if t.sub != "" { t.sub } else if t.on { "on" } else { "" }), x: x + each * i.to_f64() + 20.0, y: mid })
+                if t.more != 0 { out.push(Stop { name: "${t.title}: more", x: x + each * (i.to_f64() + 1.0) - QK_GAP - 20.0, y: mid }) }
+            }
+        }
         else if r.kind is .Chips { let names = r.note.split("|"); for i in 0..names.len() { out.push(Stop { name: names[i].clone(), x: x + w / names.len().to_f64() * (i.to_f64() + 0.5), y: mid }) } }
         else if r.kind is .Pick { let names = r.note.split("|"); for i in 0..names.len() { out.push(Stop { name: both_words("${r.text}: ${names[i]}", if i == r.slot { "\u{2713}" } else { "" }), x: x + w - CHOICE * ((names.len() - i).to_f64() - 0.5), y: mid }) } }
         else if r.kind is .Power { for i in 0..5u64 { out.push(Stop { name: POWERS[i].1.clone(), x: x + w - POWER_WIDE * (4.5 - i.to_f64()), y: mid }) } }
@@ -73,6 +83,7 @@ priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
         for (k, name) in [(0u64, "Previous song"), (1u64, if b.media.playing { "Pause" } else { "Play" }), (2u64, "Next song")] { out.push(Stop { name: name.clone(), x: knob_x(b, k), y }) }
     }
     if b.parts[5].1 > 0.0 { let t = "AI limits"; for (word, _, _) in b.plan { t.push(" "); t.push(word) }; part_stop(b, mut out, 5, t) }
+    if b.parts[CLOCKWORK].1 > 0.0 { let (tx, tw) = b.parts[CLOCKWORK]; out.push(Stop { name: "Timer", x: tx + PAD + 10.0, y }); out.push(Stop { name: if b.timer_held > 0.0 { "Go on" } else { "Pause the timer" }, x: tx + tw - PAD - 12.0, y }) }
     if b.parts[SYSTEM].1 > 0.0 {
         if b.replaced {
             out.push(Stop { name: "Hidden icons", x: b.parts[SYSTEM].0 + PAD + 2.0, y })

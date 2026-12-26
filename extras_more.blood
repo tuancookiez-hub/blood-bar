@@ -17,7 +17,7 @@ priv fn st_tooth_in(b: Bar, rows: Vec<Row>) -> Vec<Row> {
     let out: Vec<Row> = []
     for r in rows {
         out.push(r.clone())
-        if r.id != TOOTH { continue }
+        if r.id != QK { continue }
         for i in 0..b.st.paired.len() {
             left = left - 34.0
             if left < 0.0 { break }

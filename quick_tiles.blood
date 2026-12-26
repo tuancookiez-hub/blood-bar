@@ -1,0 +1,164 @@
+/// The tiles of the quick settings: four wide ones that switch and lead further, and twelve small ones. They light up while they are on.
+namespace bloodbar
+
+/// `more` is what the arrow at the right does; 0 without one.
+pub struct QkTile { sign: u32, title: str, sub: str = "", on: bool = false, act: u64, more: u64 = 0 }
+
+priv const QK: u64 = 5008000
+priv const QK_SMALL: u64 = QK + 10
+pub const QK_WIDE_TALL: f64 = 70.0
+pub const QK_SMALL_TALL: f64 = 72.0
+pub const QK_FAT_TALL: f64 = 48.0
+priv const QK_GAP: f64 = 8.0
+
+priv const QK_NET: u64 = 1
+priv const QK_TOOTH: u64 = 2
+priv const QK_MUTE: u64 = 3
+priv const QK_PLAN: u64 = 4
+priv const QK_HUSH: u64 = 5
+priv const QK_FOCUS: u64 = 6
+priv const QK_DARK: u64 = 7
+priv const QK_MIC: u64 = 8
+priv const QK_COLOUR: u64 = 9
+priv const QK_CLIPS: u64 = 10
+priv const QK_WALLS: u64 = 11
+priv const QK_NIGHT: u64 = 12
+priv const QK_CAST: u64 = 13
+priv const QK_ACCESS: u64 = 14
+priv const QK_SET: u64 = 15
+priv const QK_LOCK: u64 = 16
+priv const QK_SOUND: u64 = 17
+priv const QK_TOOTH_SET: u64 = 18
+priv const QK_PLAN_SET: u64 = 19
+
+/// Which of `n` tiles beside each other lies `at` from the left, on a row `w` wide.
+pub fn qk_place(at: f64, w: f64, n: u64) -> u64 { std.f64.clamp(at / w * n.to_f64(), 0.0, n.to_f64() - 1.0).to_u64() }
+/// Where on a thick slider the pointer is, from 0 to 1. It can be taken hold of anywhere.
+pub fn fat_at(p: Panel, x: f64) -> f64 { std.f64.clamp((x - (p.x - p.half + 18.0)) / (p.half * 2.0 - 36.0), 0.0, 1.0) }
+priv fn qk_focused(b: Bar) -> bool { b.timer_ends > 0.0 && b.dy.focus }
+
+priv fn qk_tiles(b: Bar, id: u64) -> Vec<QkTile> {
+    if id == QK {
+        let device = ""
+        for d in b.st.paired { if d.1 && device == "" { device = d.0.clone() } }
+        let tooth = if b.quick.tooth == 0 { "Not available" } else if !b.quick.tooth_on { "Off" } else if device != "" { device } else { "On" }
+        return [
+            QkTile { sign: 0xE701u32, title: "Network", sub: "Choose a network", act: QK_NET }
+            QkTile { sign: 0xE702u32, title: "Bluetooth", sub: tooth, on: b.quick.tooth != 0 && b.quick.tooth_on, act: if b.quick.tooth == 0 { QK_TOOTH_SET } else { QK_TOOTH }, more: QK_TOOTH_SET }
+        ]
+    }
+    if id == QK + 1 {
+        let out = "No output"
+        for o in b.sound.outputs { if o.id == b.sound.device { out = o.name.clone() } }
+        let plan = if b.quick.plan < 3 { ["Saver", "Balanced", "Fast"][b.quick.plan].clone() } else { "Your own" }
+        return [
+            QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { "Muted" } else { out }, on: !b.sound.muted, act: QK_MUTE, more: QK_SOUND }
+            QkTile { sign: 0xEC4Au32, title: "Power", sub: plan, on: b.quick.plan == 2, act: QK_PLAN, more: QK_PLAN_SET }
+        ]
+    }
+    if id == QK_SMALL {
+        return [
+            QkTile { sign: 0xEA8Fu32, title: "Quiet", on: b.conf.quiet, act: QK_HUSH }
+            QkTile { sign: 0xE916u32, title: "Focus", on: qk_focused(b), act: QK_FOCUS }
+            QkTile { sign: 0xE793u32, title: "Dark", on: b.quick.dark, act: QK_DARK }
+            QkTile { sign: 0xE720u32, title: "Microphone", on: b.mu.mic == 1, act: QK_MIC }
+        ]
+    }
+    if id == QK_SMALL + 1 {
+        return [
+            QkTile { sign: 0xEF3Cu32, title: "Pick a colour", act: QK_COLOUR }
+            QkTile { sign: 0xE77Fu32, title: "Copied", act: QK_CLIPS }
+            QkTile { sign: 0xE91Bu32, title: "Wallpaper", act: QK_WALLS }
+            QkTile { sign: 0xE708u32, title: "Night light", act: QK_NIGHT }
+        ]
+    }
+    [
+        QkTile { sign: 0xEC15u32, title: "Cast", act: QK_CAST }
+        QkTile { sign: 0xE776u32, title: "Accessibility", act: QK_ACCESS }
+        QkTile { sign: 0xE713u32, title: "Settings", act: QK_SET }
+        QkTile { sign: 0xE72Eu32, title: "Lock", act: QK_LOCK }
+    ]
+}
+priv fn qk_rows(b: Bar) -> Vec<Row> {
+    let rows: Vec<Row> = [Row { kind: .Wide, id: QK, text: "", note: "", on: false }, Row { kind: .Wide, id: QK + 1, text: "", note: "", on: false }]
+    if b.quick.bright >= 0.0 { rows.push(Row { kind: .Fat, id: BRIGHT, text: "Brightness", note: "", on: false, level: b.quick.bright, sign: 0xE706u32 }) }
+    rows.push(Row { kind: .Fat, id: VOLUME, text: "Volume", note: "", on: false, level: if b.sound.muted { 0.0 } else { b.sound.level }, sign: b.sound.sign() })
+    for i in 0..3u64 { rows.push(Row { kind: .Small, id: QK_SMALL + i, text: "", note: "", on: false }) }
+    rows
+}
+
+priv fn qk_do(mut b: Bar, act: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if act == QK_NET { if wifi_begin(mut b) { return } }
+    else if act == QK_TOOTH { choose_quick(mut b, TOOTH); return }
+    else if act == QK_MUTE { choose_quick(mut b, MUTE); return }
+    else if act == QK_SOUND { choose_quick(mut b, MORE_SOUND); return }
+    else if act == QK_HUSH { choose_quick(mut b, HUSH); return }
+    else if act == QK_DARK { choose_quick(mut b, DARK); return }
+    else if act == QK_CLIPS { choose_quick(mut b, CLIPS_OPEN); return }
+    else if act == QK_COLOUR { co_pick_begin(mut b); return }
+    else if act == QK_WALLS { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return }
+    else if act == QK_PLAN {
+        let _ = Dials.plan_put(0, put_id(b.s.m, PLANS[if b.quick.plan < 3 { (b.quick.plan + 1) % 3 } else { 1 }]))
+        // What counts is what Windows says afterwards.
+        b.quick.plan = plan_now(b.s)
+        quick_again(mut b)
+        return
+    }
+    else if act == QK_FOCUS {
+        if qk_focused(b) { timer_stop(mut b) } else { let n = OP_MINUTES[op_at(b, "focus lasts", 0)]; timer_run(mut b, n.to_f64() * 60.0); b.dy.focus = true }
+        quick_again(mut b)
+        return
+    }
+    else if act == QK_MIC { if b.mu.mic != 0 { mu_press(mut b, MU_MIC, 0); return } }
+    else if act == QK_SET { let x = b.sheet.from; let m = bar_sheet(x); show_sheet(mut b, move m); let p = settings_sheet(b, x); grow_side(mut b, move p); return }
+    shut(mut b)
+    if act == QK_LOCK { let _ = open_as(b.s, "", "rundll32.exe", "user32.dll,LockWorkStation"); return }
+    let page = if act == QK_NET { "network" } else if act == QK_TOOTH_SET { "bluetooth" } else if act == QK_PLAN_SET { "powersleep" } else if act == QK_NIGHT { "nightlight" } else if act == QK_ACCESS { "easeofaccess" } else { "privacy-microphone" }
+    let _ = open_as(b.s, "", if act == QK_CAST { "ms-settings-connectabledevices:devicediscovery" } else { "ms-settings:$page" }, "")
+}
+priv fn qk_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    let p = b.sheet.part(panel_now(b), i)
+    let (x, w, all) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0, qk_tiles(b, id))
+    let at = qk_place(b.px - x, w, all.len())
+    let each = w / all.len().to_f64()
+    let t = all[at].clone()
+    qk_do(mut b, if t.more != 0 && b.px > x + each * (at.to_f64() + 1.0) - 40.0 { t.more } else { t.act })
+}
+
+priv fn qk_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64, over: bool) needs { Com, std.Unsafe } {
+    let round = inner_round(b.goo.round, INSET)
+    if r.kind is .Fat {
+        // The blood stands as high in it as the level is.
+        let tall = h - 8.0
+        b.s.block(x, y, w, tall, round, fade(if over { 0x34ffffffu32 } else { 0x24ffffffu32 }, k))
+        if r.level > 0.004 { b.s.block(x, y, std.f64.max(w * r.level, round * 2.0), tall, round, fade(red, k)) }
+        let ink = 0xff1a0305u32
+        b.s.sign(x + 13.0, y + tall / 2.0 - 10.0, 16.0, fade(if r.level * w > 34.0 { ink } else { BONE }, k), r.sign)
+        b.s.write(x + 42.0, y, 100.0, tall, 12.5, 600i32, 0i32, fade(if r.level * w > 110.0 { ink } else { BONE }, k), r.text)
+        b.s.write(x, y, w - 14.0, tall, 12.5, 600i32, 2i32, fade(if r.level * w > w - 14.0 { ink } else { BONE }, k), percent(r.level))
+        return
+    }
+    let all = qk_tiles(b, r.id)
+    let each = (w + QK_GAP) / all.len().to_f64()
+    let here = qk_place(b.px - x, w, all.len())
+    for i in 0..all.len() {
+        let t = all[i].clone()
+        let (tx, tw, th) = (x + each * i.to_f64(), each - QK_GAP, h - QK_GAP)
+        let lit = over && here == i
+        if r.kind is .Wide {
+            b.s.block(tx, y, tw, th, round, fade(if t.on { (red & 0xffffffu32) | if lit { 0x60000000u32 } else { 0x48000000u32 } } else if lit { 0x30ffffffu32 } else { 0x1cffffffu32 }, k))
+            b.s.block(tx + 11.0, y + th / 2.0 - 18.0, 36.0, 36.0, 18.0, fade(if t.on { red } else { 0x30ffffffu32 }, k))
+            b.s.sign(tx + 19.0, y + th / 2.0 - 10.0, 16.0, fade(if t.on { 0xff1a0305u32 } else { BONE }, k), t.sign)
+            let room = tw - 58.0 - if t.more != 0 { 30.0 } else { 8.0 }
+            b.s.write(tx + 57.0, y + th / 2.0 - 20.0, room, 20.0, 13.0, 600i32, 0i32, fade(BONE, k), t.title)
+            b.s.write(tx + 57.0, y + th / 2.0, room, 18.0, 11.5, 400i32, 0i32, fade(DIM, k), t.sub)
+            if t.more != 0 { b.s.sign(tx + tw - 26.0, y + th / 2.0 - 7.0, 10.0, fade(if lit && b.px > tx + tw - 36.0 { red } else { DIM }, k), 0xE76Cu32) }
+        }
+        else {
+            let ink = if t.on { 0xff1a0305u32 } else { BONE }
+            b.s.block(tx, y, tw, th, round, fade(if t.on { red } else if lit { 0x30ffffffu32 } else { 0x1cffffffu32 }, k))
+            b.s.sign(tx + tw / 2.0 - 10.0, y + 12.0, 16.0, fade(ink, k), t.sign)
+            b.s.write(tx + 2.0, y + th - 25.0, tw - 4.0, 18.0, 11.0, 400i32, 1i32, fade(if t.on { ink } else { DIM }, k), t.title)
+        }
+    }
+}

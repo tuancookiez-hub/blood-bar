@@ -1,0 +1,204 @@
+/// A window on its way to another place: a small live picture of it hangs on the pointer, and an outline shows where it will stand.
+/// The window itself moves only when it is let go.
+namespace bloodbar
+
+pub shareable extern service Cargo {
+    priv fn screen_of(h: u64, how: u32) -> u64 = "MonitorFromWindow";
+    priv fn placement(h: u64, out: u64) -> i32 = "GetWindowPlacement";
+    priv fn placement_put(h: u64, p: u64) -> i32 = "SetWindowPlacement";
+    priv fn brush(c: u32) -> u64 = "CreateSolidBrush";
+    priv fn round(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u64 = "CreateRoundRectRgn";
+}
+/// Left, top, width and height on the desktop.
+@derive(Copy)
+pub struct CgBox { x: f64, y: f64, w: f64, h: f64 }
+/// `seen` is what will be seen of it, `place` its real place with the unseen edges for the mouse.
+@derive(Copy)
+pub struct CgLand { seen: CgBox, place: CgBox, full: bool }
+/// The three windows: the card, the frame and its shade; the live picture in the card; and where the outline is now.
+pub struct CgState { card: u64 = 0, frame: u64 = 0, shade: u64 = 0, thumb: u64 = 0, wide: f64 = 0.0, tall: f64 = 0.0, to: Option<CgLand> = .None, now: Option<CgBox> = .None, drawn: Option<CgBox> = .None }
+
+priv const CG_WIDE: f64 = 230.0
+priv const CG_TALL: f64 = 150.0
+priv const CG_RIM: f64 = 5.0
+
+/// Where something `w` by `h` lies that hangs on (x, y) by the middle of its title, all of it inside `room`.
+pub fn cg_land(w: f64, h: f64, x: f64, y: f64, room: CgBox) -> CgBox {
+    let (w, h) = (std.f64.min(w, room.w), std.f64.min(h, room.h))
+    CgBox { x: std.f64.clamp(x - w / 2.0, room.x, room.x + room.w - w), y: std.f64.clamp(y - std.f64.min(h / 2.0, 60.0), room.y, room.y + room.h - h), w, h }
+}
+priv fn cg_box(p: u64) -> CgBox needs { std.Unsafe } { CgBox { x: get_i(p).to_f64(), y: get_i(p + 4).to_f64(), w: (get_i(p + 8) - get_i(p)).to_f64(), h: (get_i(p + 12) - get_i(p + 4)).to_f64() } }
+/// All of a screen, the part left for windows, and its scale.
+priv fn cg_screen(s: Screen, h: u64) -> (CgBox, CgBox, f64) needs { Os, std.Unsafe } {
+    let m = s.m + 3000
+    wipe(m, 48)
+    put(m, 40u32)
+    let _ = Os.monitor_info(h, m)
+    let (all, work) = (cg_box(m + 4), cg_box(m + 20))
+    put(m, 96u32)
+    let _ = Os.monitor_dpi(h, 0i32, m, m + 4)
+    (all, work, get(m).to_f64())
+}
+/// Where window `h` goes when it is let go there. A maximised one stays maximised, so on its own screen it goes nowhere.
+priv fn cg_find(s: Screen, h: u64, x: f64, y: f64) -> Option<CgLand> needs { Os, Shell, Cargo, Carry, std.Unsafe } {
+    let p = s.m + 3104
+    // Screens at the left of the main one or above it have places below 0.
+    let point = ((x + 4294967296.0).to_u64() & 0xFFFFFFFF) | (((y + 4294967296.0).to_u64() & 0xFFFFFFFF) << 32)
+    let (was, to) = (Cargo.screen_of(h, 2u32), Os.monitor(point, 2u32))
+    let (old_all, _, old_dpi) = cg_screen(s, was)
+    let (new_all, work, dpi) = cg_screen(s, to)
+    wipe(p, 96)
+    put(p, 44u32)
+    if Cargo.placement(h, p) == 0i32 { return .None }
+    let small = Shell.small(h) != 0i32
+    let full = Carry.zoomed(h) != 0i32 || (small && get(p + 4) & 2u32 != 0u32)
+    if full && !small && was == to { return .None }
+    let place = cg_box(p + 28)
+    let (l, t, r, b) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    if !small && !full {
+        if Shell.rect(h, p + 64) == 0i32 { return .None }
+        place = cg_box(p + 64)
+        // A full-screen window stays one.
+        if place.x == old_all.x && place.y == old_all.y && place.w == old_all.w && place.h == old_all.h {
+            if was == to { return .None }
+            return .Some(CgLand { seen: new_all, place: new_all, full: false })
+        }
+        if Shell.attribute(h, 9u32, p + 80, 16u32) == 0i32 {
+            let q = cg_box(p + 80)
+            l = std.f64.max(q.x - place.x, 0.0)
+            t = std.f64.max(q.y - place.y, 0.0)
+            r = std.f64.max(place.x + place.w - q.x - q.w, 0.0)
+            b = std.f64.max(place.y + place.h - q.y - q.h, 0.0)
+        }
+    }
+    let k = dpi / std.f64.max(old_dpi, 1.0)
+    let seen = cg_land((place.w - l - r) * k, (place.h - t - b) * k, x, y, work)
+    .Some(CgLand { seen: if full { work } else { seen }, place: CgBox { x: seen.x - l * k, y: seen.y - t * k, w: seen.w + (l + r) * k, h: seen.h + (t + b) * k }, full })
+}
+/// False when Windows does not allow it, because the program runs as administrator.
+priv fn cg_move(s: Screen, h: u64, to: CgLand) -> bool needs { Os, Shell, Cargo, Carry, std.Unsafe } {
+    let r = to.place
+    if Shell.small(h) != 0i32 || Carry.zoomed(h) != 0i32 {
+        let p = s.m + 3104
+        wipe(p, 48)
+        put(p, 44u32)
+        if Cargo.placement(h, p) == 0i32 { return false }
+        // Not waiting for a program that is busy, shown as an ordinary window without the keyboard.
+        put(p + 4, 4u32)
+        put(p + 8, 4u32)
+        for (i, v) in [(0u64, r.x), (1u64, r.y), (2u64, r.x + r.w), (3u64, r.y + r.h)] { put_i(p + 28 + i * 4, v.to_i32()) }
+        if Cargo.placement_put(h, p) == 0i32 { return false }
+    }
+    // On a screen of another scale it changes its size by itself, so it is told twice.
+    for _ in 0..2u64 { if Os.place(h, 0i64, r.x.to_i32(), r.y.to_i32(), r.w.to_i32(), r.h.to_i32(), 0x4014u32) == 0i32 { return false } }
+    if to.full { let _ = Shell.show_later(h, 3i32) }
+    true
+}
+
+priv fn cg_window(b: Bar, alpha: u8) -> u64 needs { Os, Cargo, std.Unsafe } {
+    let (m, name) = (b.s.m, b.s.m + 1024)
+    let _ = put_text(name, 60, "BloodBarCargo")
+    wipe(m, 80)
+    put(m, 80u32)
+    put_long(m + 8, Os.plain_procedure().raw())
+    put_long(m + 24, Os.module(0))
+    let c = accent(b, false)
+    // Windows wants red last.
+    put_long(m + 48, Cargo.brush(((c & 0xFFu32) << 16u32) | (c & 0xFF00u32) | ((c >> 16u32) & 0xFFu32)))
+    put_long(m + 64, name)
+    let _ = Os.class(m)
+    // Above all, in no list, never taking the keyboard. The shade and the frame let the mouse through.
+    let h = Os.window(if alpha == 255u8 { 0x080000A8u32 } else { 0x080800A8u32 }, name, name, 0x80000000u32, 0i32, 0i32, 1i32, 1i32, 0, 0, Os.module(0), 0)
+    if h != 0 && alpha < 255u8 { let _ = Os.see_through(h, 0u32, alpha, 2u32) }
+    h
+}
+priv fn cg_begin(mut b: Bar, w: i64) needs { Os, Cargo, std.Unsafe } {
+    if b.cg.card == 0 { b.cg.shade = cg_window(b, 38u8); b.cg.frame = cg_window(b, 235u8); b.cg.card = cg_window(b, 255u8) }
+    b.cg.to = .None
+    b.cg.now = .None
+    b.cg.drawn = .None
+    b.cg.thumb = 0
+    if b.cg.card == 0 { return }
+    let (m, k) = (b.s.m, b.s.scale)
+    let (wide, tall) = (16.0f64, 10.0f64)
+    put_long(m + 512, 0)
+    if Os.thumb(b.cg.card, w.to_u64(), m + 512) >= 0i32 {
+        b.cg.thumb = get_long(m + 512)
+        put_long(m + 520, 0)
+        let _ = Os.thumb_size(b.cg.thumb, m + 520)
+        wide = std.f64.max(get_i(m + 520).to_f64(), 1.0)
+        tall = std.f64.max(get_i(m + 524).to_f64(), 1.0)
+    }
+    let f = std.f64.min(CG_WIDE / wide, CG_TALL / tall)
+    let (tw, th, rim) = (std.f64.max(wide * f, 60.0) * k, std.f64.max(tall * f, 40.0) * k, CG_RIM * k)
+    b.cg.wide = tw + rim * 2.0
+    b.cg.tall = th + rim * 2.0
+    if b.cg.thumb != 0 {
+        wipe(m, 48)
+        put(m, 13u32)
+        put_i(m + 4, rim.to_i32())
+        put_i(m + 8, rim.to_i32())
+        put_i(m + 12, (rim + tw).to_i32())
+        put_i(m + 16, (rim + th).to_i32())
+        std.ffi.MutPtr.from_raw<u8>(m + 36).write(255u8)
+        std.ffi.MutPtr.from_raw<u8>(m + 37).write(1u8)
+        let _ = Os.thumb_set(b.cg.thumb, m)
+    }
+    let round = (std.f64.max(b.goo.round, 4.0) * k * 1.4).to_i32()
+    let _ = Os.region_set(b.cg.card, Cargo.round(0i32, 0i32, b.cg.wide.to_i32() + 1i32, b.cg.tall.to_i32() + 1i32, round, round), 0i32)
+}
+priv fn cg_end(mut b: Bar) needs { Os } {
+    if b.cg.thumb != 0 { let _ = Os.thumb_end(b.cg.thumb); b.cg.thumb = 0 }
+    for h in [b.cg.card, b.cg.frame, b.cg.shade] { if h != 0 { let _ = Os.show(h, 0i32) } }
+    b.cg.now = .None
+    b.cg.drawn = .None
+}
+/// In every picture while a window is carried.
+priv fn carry_window(mut b: Bar) needs { Os, Shell, Cargo, Carry, Keys, Inside, std.Unsafe } {
+    let (h, k) = (b.carry.window.to_u64(), b.s.scale)
+    let (x, y) = (b.s.x.to_f64() + b.px * k, b.s.y.to_f64() + b.raw * k)
+    let gone = Shell.rect(h, b.s.m) == 0i32 || Shell.key(27i32) < 0i16
+    if gone || !holds(b) {
+        let to = b.cg.to
+        cg_end(mut b)
+        b.carry.window = 0i64
+        b.carry.held = false
+        b.rescan = b.s.now() + 0.2
+        if gone { return }
+        if to is .Some(l) {
+            if cg_move(b.s, h, l) { raise(b, h.to_i64()) } else { b.notices.push(Notice { title: "This window stays where it is", text: "It runs as administrator" }) }
+        }
+        return
+    }
+    // Back over the bar it goes nowhere.
+    let back = b.px >= 0.0 && b.px <= b.s.wide() && std.f64.abs(b.py - b.goo.y) <= HALF + 10.0
+    b.cg.to = if back { .None } else { cg_find(b.s, h, x, y) }
+    if b.cg.to is .Some(l) {
+        // It opens out of the card and glides from place to place.
+        let from = if b.cg.now is .Some(n) { n } else { CgBox { x: x - b.cg.wide / 2.0, y: y - 20.0, w: b.cg.wide, h: b.cg.tall } }
+        let f = if b.lo.still { 1.0 } else { 0.24 }
+        let n = CgBox { x: from.x + (l.seen.x - from.x) * f, y: from.y + (l.seen.y - from.y) * f, w: from.w + (l.seen.w - from.w) * f, h: from.h + (l.seen.h - from.h) * f }
+        b.cg.now = .Some(n)
+        cg_outline(mut b, n)
+    }
+    else if b.cg.now is .Some(_) {
+        b.cg.now = .None
+        b.cg.drawn = .None
+        for w in [b.cg.frame, b.cg.shade] { let _ = Os.show(w, 0i32) }
+    }
+    let _ = Os.place(b.cg.card, -1i64, (x - b.cg.wide / 2.0).to_i32(), (y - 20.0 * k).to_i32(), b.cg.wide.to_i32(), b.cg.tall.to_i32(), 0x50u32)
+}
+priv fn cg_outline(mut b: Bar, n: CgBox) needs { Os, Cargo } {
+    if b.cg.drawn is .Some(d) { if std.f64.abs(d.x - n.x) + std.f64.abs(d.y - n.y) + std.f64.abs(d.w - n.w) + std.f64.abs(d.h - n.h) < 1.0 { return } }
+    b.cg.drawn = .Some(n)
+    let k = b.s.scale
+    let (w, h, thick, round) = (n.w.to_i32(), n.h.to_i32(), std.f64.max(3.0 * k, 2.0).to_i32(), (18.0 * k).to_i32())
+    let ring = Cargo.round(0i32, 0i32, w + 1i32, h + 1i32, round, round)
+    let hole = Cargo.round(thick, thick, w - thick + 1i32, h - thick + 1i32, round - thick, round - thick)
+    // 4: the first without the second. A window owns the shape it is given, the rest is ours to throw away.
+    let _ = Os.region_join(ring, ring, hole, 4i32)
+    let _ = Os.delete(hole)
+    let _ = Os.region_set(b.cg.frame, ring, 1i32)
+    let _ = Os.region_set(b.cg.shade, Cargo.round(0i32, 0i32, w + 1i32, h + 1i32, round, round), 1i32)
+    for f in [b.cg.shade, b.cg.frame] { let _ = Os.place(f, -1i64, n.x.to_i32(), n.y.to_i32(), w, h, 0x50u32) }
+}

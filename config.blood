@@ -4,8 +4,10 @@ namespace bloodbar
 /// The islands from left to right, by the names they have in the file and in the settings.
 pub const PARTS: Vec<(str, str)> = [("disk", "Disk"), ("memory", "Memory"), ("processor", "Processor"), ("apps", "Apps"), ("music", "Music"), ("claude", "Claude limit"), ("clock", "Date and time"), ("system", "Tray and speaker")]
 /// How many islands there are, and the number of the one with the tray and the speaker.
-pub const ISLANDS: u64 = 8
+pub const ISLANDS: u64 = 9
 pub const SYSTEM: u64 = 7
+/// The timer, there only while one runs.
+pub const CLOCKWORK: u64 = 8
 
 pub const SHADES: Vec<(str, f64)> = [("dark", 0.0), ("light", 1.0), ("like windows", 2.0)]
 /// How solid the glass is.

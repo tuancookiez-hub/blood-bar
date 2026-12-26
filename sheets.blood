@@ -303,7 +303,7 @@ priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
 }
 
 priv fn fade(c: u32, k: f64) -> u32 { (c & 0xffffffu32) | (((c >> 24u32).to_f64() * std.f64.clamp(k, 0.0, 1.0)).to_u32() << 24u32) }
-priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look } {
+priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look, Os } {
     let shown = if b.goo.flesh { std.f64.min(b.goo.open.x * 4.0, 1.0) } else if b.goo.pool { (b.goo.open.x - 0.88) / 0.1 } else if b.goo.flat { (b.goo.open.x - 0.95) / 0.04 } else { (b.goo.open.x - 0.7) / 0.3 }
     if shown <= 0.0 || b.sheet.rows.len() == 0 { return }
     let p = panel_now(b)
@@ -329,7 +329,7 @@ priv fn reached(b: Bar, y: f64) -> f64 {
     let middle = g.root_y + (g.panel.y - g.root_y) * high
     std.f64.clamp((g.panel.tall * high - 20.0 - std.f64.abs(y - middle)) / 18.0 + high * high, 0.0, 1.0) * std.f64.clamp((wide - 0.9) / 0.1, 0.0, 1.0)
 }
-priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u64) needs { Com, std.Unsafe, Look } {
+priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u64) needs { Com, std.Unsafe, Look, Os } {
     let (x, w, y) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM)
     b.s.lean(lift(b, p.y))
     if s.nav > 0.0 { let k = std.f64.clamp((b.goo.side.x - 0.5) * 2.5, 0.0, 1.0); draw_nav(mut b, red, p, std.f64.min(shown, k)) }
@@ -345,7 +345,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Shelf) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -353,6 +353,9 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), r.note)
             }
             .Icons => {}
+            .Shelf => shelf_draw(mut b, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
+            .Tune => hm_draw(mut b, red, x, y, w, k, b.hover is .Some(n) && n == i + base)
+            .Wide | .Small | .Fat => qk_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Dial => draw_dial(mut b, red, x, y, w, k)
             .Level => draw_level(mut b, red, r, x, y, w, h, k)
             .CoRow => co_row(mut b, red, r, x, y, w, h, k)

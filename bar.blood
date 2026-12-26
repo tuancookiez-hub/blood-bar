@@ -93,7 +93,7 @@ priv fn ba_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, Tra
 
 // ---- the order of the islands ----
 /// The tray and the speaker stand at the left, so that their panels and those of the clock do not open in one place.
-priv fn ba_usual() -> Vec<u64> { [0, 1, 2, SYSTEM, 3, 4, 5, 6] }
+priv fn ba_usual() -> Vec<u64> { [0, 1, 2, SYSTEM, 3, CLOCKWORK, 4, 5, 6] }
 pub fn ba_order_text(order: Vec<u64>) -> str { let t = ""; for i in 0..order.len() { if i > 0 { t.push("-") }; t.push("${order[i]}") }; t }
 /// The order in a text such as `0-1-2-7-3-4-5-6`. The usual one when an island is missing or there twice.
 pub fn ba_order(t: str) -> Vec<u64> {
@@ -103,8 +103,10 @@ pub fn ba_order(t: str) -> Vec<u64> {
         if n >= ISLANDS || out.contains(n) { return ba_usual() }
         out.push(n)
     }
-    // Written before the tray had an island of its own.
-    if out.len() == ISLANDS - 1 && !out.contains(SYSTEM) { return ba_beside(out, SYSTEM, 2, true) }
+    // Written before the tray and the timer had islands of their own.
+    for i in 0..SYSTEM { if !out.contains(i) { return ba_usual() } }
+    if !out.contains(SYSTEM) { out = ba_beside(out, SYSTEM, 2, true) }
+    if !out.contains(CLOCKWORK) { out = ba_beside(out, CLOCKWORK, 3, true) }
     if out.len() == ISLANDS { out } else { ba_usual() }
 }
 /// Takes `held` out and puts it beside `other`.
@@ -207,7 +209,7 @@ priv fn ba_drop(mut b: Bar) -> bool needs { Os, Com, std.Unsafe } {
 
 // ---- drawing ----
 /// The texts are written where the islands belong, side by side, and copied to where they are now.
-priv fn ba_write(mut b: Bar) needs { Com, std.Unsafe } {
+priv fn ba_write(mut b: Bar) needs { Com, std.Unsafe, Os } {
     let now = b.parts.clone()
     b.parts = b.ba.home.clone()
     write_sheet(mut b)

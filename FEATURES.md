@@ -79,7 +79,7 @@ Total: 111 feature lines, 105 planned and 6 left out.
 | [~] | Play, pause, next, previous, position, several players | partly | 3 |
 | [~] | Bar colour from the album cover, scrolling long titles | no | 4 |
 | [~] | Volume shown in the bar when it changes, instead of the Windows bubble | no | 3 |
-| [~] | Running timer | no | 3 |
+| [x] | Running timer, in its own island, with pause | no | 3 |
 | [x] | Next calendar event | no | 4 |
 | [~] | New notification | no | 3 |
 | [~] | Microphone or camera in use | no | 3 |
@@ -133,7 +133,7 @@ Total: 111 feature lines, 105 planned and 6 left out.
 
 | Done | Feature | Mockup | Stage |
 |---|---|---|---|
-| [~] | Live windows | no | 3 |
+| [~] | Live windows, as large as fits, with a gliding frame; pull one out to move it | no | 3 |
 | [~] | Type to filter, number to jump, Delete to close | no | 3 |
 
 ## Clipboard (Win+V)

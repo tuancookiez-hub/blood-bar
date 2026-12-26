@@ -10,7 +10,8 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 **The bar**
 - Islands for disks, memory, processor, apps, music, AI limits, the tray and the clock. Drag them into any order, or switch them off.
 - At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
-- Live previews of windows. Pull one off the bar to move its window.
+- Live previews of windows. Pull one off the bar, or out of Alt+Tab: a small live picture hangs on the pointer, an outline shows where the window will stand, and
+  it moves when you let go. Escape leaves it where it was.
 - Right-click an app to pin it, end it, hide it or give it another icon. Ctrl + right-click does the same for tray icons.
 
 **Start and search**
@@ -23,7 +24,8 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - The song with its place in time, a list of players, and volume for every program.
 
 **Tools**
-- Quick settings: volume, microphone, brightness, dark mode, power, Wi-Fi and Bluetooth where the PC has them.
+- A running timer has its own island, with pause. The song and its buttons are at the top of the clock's panel.
+- Quick settings as tiles and thick sliders: volume, microphone, brightness, dark mode, power, Wi-Fi and Bluetooth where the PC has them.
 - Clipboard history for texts, and for pictures and files if you want.
 - Limits of Claude and Codex, and of your own `limits.json`, as numbers or rings. Screen time per program and day.
 - Alt+Tab with live windows. Win+B puts the keyboard on the bar, and screen readers get names for everything on it.

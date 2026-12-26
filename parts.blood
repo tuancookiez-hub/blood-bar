@@ -65,6 +65,8 @@ priv fn parts_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, T
     else if id < 5006000 { lo_press(mut b, id, k) }
     else if id < 5007000 { st_press(mut b, id, k) }
     else if id < 5008000 { op_press(mut b, id, k) }
+    else if id < 5009000 { qk_press(mut b, i, id) }
+    else if id < 5010000 { hm_press(mut b, i); return }
     save(b)
     b.unwritten = true
     b.stale = true

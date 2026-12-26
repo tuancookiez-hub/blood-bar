@@ -31,6 +31,8 @@ Package {
             // looks.blood
             "GetSystemMetrics",
             // extras.blood
+            // cargo.blood
+            "MonitorFromWindow", "GetWindowPlacement", "SetWindowPlacement", "CreateSolidBrush", "CreateRoundRectRgn",
             // finish.blood
             "BeginUpdateResourceW", "UpdateResourceW", "EndUpdateResourceW",
         ]

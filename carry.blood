@@ -17,7 +17,7 @@ pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64,
 
 /// Is the left button still down?
 priv fn holds(b: Bar) -> bool needs { Shell } { b.carry.held && (b.s.pretend is .Some(_) || Shell.key(1i32) < 0i16) }
-priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys, Peek, CoOs } {
+priv fn carry_look(mut b: Bar) needs { Cargo, Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys, Peek, CoOs } {
     if b.carry.window != 0i64 { carry_window(mut b); return }
     if b.carry.what is .Some(c) {
         if !holds(b) { b.carry.what = .None; return }
@@ -34,12 +34,23 @@ priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, 
     if i >= b.sheet.rows.len() || !holds(b) { return }
     let id = b.sheet.rows[i].id
     if b.sheet.which is .Preview && id >= PREVIEW && id - PREVIEW < b.menu_windows.len() {
-        let w = b.menu_windows[id - PREVIEW]
-        if Carry.zoomed(w.to_u64()) != 0i32 || Shell.small(w.to_u64()) != 0i32 { let _ = Shell.show_later(w.to_u64(), 9i32) }
+        let w = b.menu_windows[if b.sheet.rows[i].kind is .Shelf { shelf_under(b, b.carry.x) } else { id - PREVIEW }]
         b.press = -1i64
         shut(mut b)
         b.carry.window = w
-        raise(b, w)
+        // An earlier press of Escape does not count.
+        let _ = Shell.key(27i32)
+        cg_begin(mut b, w)
+    }
+    else if b.sheet.which is .Switch {
+        let .Some(k) = shot_under(b) else { return }
+        let w = b.switch.all[b.switch.seen[k]].id
+        b.press = -1i64
+        // Letting go of Alt chooses nothing any more.
+        switch_end(mut b, false)
+        b.carry.window = w
+        let _ = Shell.key(27i32)
+        cg_begin(mut b, w)
     }
     else if b.sheet.which is .Clips && id >= CLIP && id - CLIP < b.clips.found.len() {
         let k = b.clips.found[id - CLIP]
@@ -48,15 +59,6 @@ priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, 
         b.carry.what = .Some(b.clips.list[k].clone())
         shut(mut b)
     }
-}
-/// The window hangs on the pointer by the middle of its title, on any screen.
-priv fn carry_window(mut b: Bar) needs { Os, Shell, std.Unsafe } {
-    let (h, m, k) = (b.carry.window.to_u64(), b.s.m, b.s.scale)
-    if !holds(b) { b.carry.window = 0i64; b.carry.held = false; b.rescan = b.s.now() + 0.1; return }
-    if Shell.rect(h, m) == 0i32 { b.carry.window = 0i64; return }
-    let (x, y) = (b.s.x + (b.px * k).to_i32() - (get_i(m + 8) - get_i(m)) / 2i32, b.s.y + ((b.raw - 14.0) * k).to_i32())
-    // Not waiting for a program that is busy.
-    if x != get_i(m) || y != get_i(m + 4) { let _ = Os.place(h, 0i64, x, y, 0i32, 0i32, 0x4015u32) }
 }
 /// Windows does the rest, and comes back when it was dropped. Until then the bar stands still.
 priv fn carry_copy(mut b: Bar, c: Copied) needs { Os, Com, Look, Carry, std.Unsafe, CoOs, Peek } {

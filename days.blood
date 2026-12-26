@@ -31,6 +31,7 @@ priv fn dy_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, 
 priv fn dy_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
     if now < b.dy.next { return }
     b.dy.next = now + 1.0
+    hm_look(mut b)
     dy_focus_look(mut b)
     if b.s.side == "" && now >= b.dy.remind { b.dy.remind = now + 5.0; dy_remind(mut b) }
 }

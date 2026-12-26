@@ -16,13 +16,39 @@ priv fn preview_sheet(mut b: Bar, i: u64) -> Sheet needs { Com, Shell, std.Unsaf
     let from = app_x(b, i)
     if a.windows.len() == 0 { return Sheet { which: .Preview, rows: [Row.title(a.name)], wide: b.s.width(14.0, 600i32, a.name) + 40.0, from } }
     let rows: Vec<Row> = []
-    for k in 0..a.windows.len() {
+    let n = a.windows.len()
+    // Beside each other as long as the screen has room for them.
+    let beside = n > 1 && n <= SHELF_MOST && n.to_f64() * SHELF_WIDE + 60.0 <= b.s.wide()
+    let names = ""
+    for k in 0..n {
         if k == 14 { break }
         let title = if Shell.title(a.windows[k].id.to_u64(), b.s.m + 1024, 200i32) != 0i32 { get_text(b.s.m + 1024, 200) } else { a.name.clone() }
         // With many windows there is only room for their names.
-        rows.push(if a.windows.len() <= 3 { Row.thumb(PREVIEW + k, title) } else { Row.button(PREVIEW + k, title) })
+        if beside { names = if k == 0 { title.replace("\t", " ") } else { "$names\t${title.replace("\t", " ")}" } }
+        else { rows.push(if n == 1 { Row.thumb(PREVIEW + k, title) } else { Row.button(PREVIEW + k, title) }) }
     }
+    if beside { return Sheet { which: .Preview, rows: [Row { kind: .Shelf, id: PREVIEW, text: names, note: "", on: false }], wide: n.to_f64() * SHELF_WIDE + 36.0 - SHELF_GAP, from } }
     Sheet { which: .Preview, rows, wide: 270.0, from }
+}
+priv const SHELF_WIDE: f64 = 242.0
+priv const SHELF_GAP: f64 = 8.0
+priv const SHELF_MOST: u64 = 7
+/// Which of the windows beside each other is at `x`.
+priv fn shelf_under(b: Bar, x: f64) -> u64 {
+    let p = panel_now(b)
+    let w = p.half * 2.0 - 36.0 + SHELF_GAP
+    std.num.min(qk_place(x - (p.x - p.half + 18.0), w, (w / SHELF_WIDE).round().to_u64()), std.num.max(b.menu_windows.len(), 1) - 1)
+}
+priv fn shelf_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64, over: bool) needs { Com, std.Unsafe } {
+    let (names, here, round) = (r.text.split("\t"), shelf_under(b, b.px), inner_round(b.goo.round, INSET))
+    for i in 0..names.len() {
+        let (tx, tw) = (x + SHELF_WIDE * i.to_f64(), SHELF_WIDE - SHELF_GAP)
+        if tx + tw > x + w + 2.0 { break }
+        let lit = over && here == i
+        b.s.block(tx, y, tw, h, round, fade(if lit { 0x34ffffffu32 } else { 0x16ffffffu32 }, k))
+        b.s.write(tx + 10.0, y, tw - 40.0, 28.0, 13.0, 600i32, 0i32, fade(BONE, k), names[i])
+        b.s.sign(tx + tw - 22.0, y + 7.0, 10.0, fade(if lit && b.px > tx + tw - 32.0 && b.py < y + 28.0 { BONE } else { DIM }, k), 0xE8BBu32)
+    }
 }
 
 /// Opens, changes and closes the preview as the pointer goes.
@@ -88,13 +114,14 @@ priv fn thumb_home(mut b: Bar) -> bool needs { Os, std.Unsafe } {
 }
 /// Asks Windows for the pictures. It draws them, in a window between the one that is seen and the one that is clicked.
 priv fn thumbs_begin(mut b: Bar) needs { Os, std.Unsafe } {
-    if !b.sheet.rows.any({ r => r.kind is .Thumb }) { return }
+    if !b.sheet.rows.any({ r => r.kind is .Thumb || r.kind is .Shelf }) { return }
     let m = b.s.m
     if !thumb_home(mut b) { return }
-    for i in 0..b.sheet.rows.len() {
-        if !(b.sheet.rows[i].kind is .Thumb) { continue }
+    let shelf = b.sheet.rows[0].kind is .Shelf
+    for i in 0..if shelf { b.menu_windows.len() } else { b.sheet.rows.len() } {
+        if !shelf && !(b.sheet.rows[i].kind is .Thumb) { continue }
         put_long(m + 512, 0)
-        if Os.thumb(b.thumb_window, b.menu_windows[b.sheet.rows[i].id - PREVIEW].to_u64(), m + 512) < 0i32 { continue }
+        if Os.thumb(b.thumb_window, b.menu_windows[if shelf { i } else { b.sheet.rows[i].id - PREVIEW }].to_u64(), m + 512) < 0i32 { continue }
         let handle = get_long(m + 512)
         put_long(m + 520, 0)
         let _ = Os.thumb_size(handle, m + 520)
@@ -107,13 +134,15 @@ priv fn thumbs_begin(mut b: Bar) needs { Os, std.Unsafe } {
 /// Lays the pictures where the panel is now, and never beyond its edge.
 priv fn thumbs_lay(mut b: Bar) needs { Os, std.Unsafe } {
     let (p, m, k) = (panel_now(b), b.s.m, b.s.scale)
-    let (x, w, seen) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0, std.f64.clamp(b.glide.seen.x, 0.0, 1.0))
+    let shelf = b.sheet.rows.len() > 0 && b.sheet.rows[0].kind is .Shelf
+    let (left, w, seen) = (p.x - p.half + 18.0, if shelf { SHELF_WIDE - SHELF_GAP - 16.0 } else { p.half * 2.0 - 36.0 }, std.f64.clamp(b.glide.seen.x, 0.0, 1.0))
     let all = Os.region_rect(0i32, 0i32, 0i32, 0i32)
     for t in b.thumbs {
         let y = p.y - p.tall + RIM + 28.0
-        for r in 0..t.row { y = y + b.sheet.rows[r].tall() }
+        let x = if shelf { left + 8.0 + SHELF_WIDE * t.row.to_f64() } else { left }
+        if !shelf { for r in 0..t.row { y = y + b.sheet.rows[r].tall() } }
         let room = std.f64.min(THUMB - 36.0, p.y + p.tall - RIM - y)
-        let shown = room > 8.0 && w > 8.0
+        let shown = room > 8.0 && w > 8.0 && (!shelf || x + w <= p.x + p.half - 14.0)
         // As large as fits, in the middle.
         let f = std.f64.min(w / t.wide, room / t.tall)
         let (tw, th) = (t.wide * f, t.tall * f)
@@ -141,8 +170,11 @@ priv fn thumbs_hide(mut b: Bar) needs { Os } {
 /// A window's row was pressed: at its cross to close it, elsewhere to go there.
 priv fn choose_preview(mut b: Bar, k: u64) needs { Os, Com, Shell, std.Unsafe, Inside, Keys } {
     let p = panel_now(b)
-    let cross = b.sheet.rows[k].kind is .Thumb && b.px > p.x + p.half - 44.0
-    let w = b.menu_windows[k]
+    let shelf = b.sheet.rows[k].kind is .Shelf
+    let at = if shelf { shelf_under(b, b.px) } else { k }
+    // Only the sign itself closes; the picture under it does not.
+    let cross = if shelf { b.px > p.x - p.half + 18.0 + SHELF_WIDE * (at + 1).to_f64() - SHELF_GAP - 32.0 && b.py < p.y - p.tall + RIM + 28.0 } else { b.sheet.rows[k].kind is .Thumb && b.px > p.x + p.half - 44.0 }
+    let w = b.menu_windows[at]
     shut(mut b)
     if cross { close_window(w) } else { raise(b, w) }
     b.rescan = b.s.now() + 0.2

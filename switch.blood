@@ -4,20 +4,35 @@ namespace bloodbar
 
 pub struct Open { id: i64, key: str, title: str }
 /// `seen` are the places in `all` that fit what was typed, `at` is the chosen one of these.
-pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str }
-pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "" } }
+pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str, gx: Spring, gy: Spring, set: bool }
+pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "", gx: Spring.at(0.0, 26.0, 0.9), gy: Spring.at(0.0, 26.0, 0.9), set: false } }
 
 /// Seconds Alt is held until the list shows.
 priv const HOLDS: f64 = 0.13
-priv const SHOT_WIDE: f64 = 220.0
-priv const SHOT_TALL: f64 = 158.0
-priv const SHOT_ROWS: u64 = 3
+/// Room for the title over a picture.
+priv const SHOT_HEAD: f64 = 34.0
+/// So many are on one page.
+priv const SHOTS_MOST: u64 = 18
 priv const SHOTS: u64 = 790
 
 /// One further or one back, round and round.
 pub fn turned(at: u64, n: u64, back: bool) -> u64 { if n == 0 { 0 } else if back { (at + n - 1) % n } else { (at + 1) % n } }
-/// How many stand beside each other.
-pub fn shots_beside(n: u64, screen: f64) -> u64 { std.num.clamp(std.f64.max((screen - 60.0) / SHOT_WIDE, 1.0).to_u64(), 1, std.num.clamp(n, 1, 6)) }
+/// How `n` pictures fit into a room: how many beside each other, and how wide and tall each is. As large as possible, rather wide than tall,
+/// in full rows.
+pub fn shot_grid(n: u64, wide: f64, tall: f64) -> (u64, f64, f64) {
+    let n = std.num.max(n, 1)
+    let (most, cols, look): (f64, u64, f64) = (60.0, 1, 1.0e9)
+    let size = [std.f64.min(std.f64.min(wide / c.to_f64(), 330.0), (tall / ((n + c - 1) / c).to_f64() - SHOT_HEAD) * 1.6) for c in 1u64..=9]
+    for c in 1u64..=9 { if c <= n { most = std.f64.max(most, size[c - 1]) } }
+    for c in 1u64..=9 {
+        if c > n || size[c - 1] < most - 0.5 { continue }
+        let rows = (n + c - 1) / c
+        let shape = c.to_f64() * most / (rows.to_f64() * (most / 1.6 + SHOT_HEAD)) / 2.2
+        let bad = std.f64.max(shape, 1.0 / shape) + 0.6 * (c * rows - n).to_f64()
+        if bad < look { look = bad; cols = c }
+    }
+    (cols, most, most / 1.6 + SHOT_HEAD)
+}
 
 /// Brings a window up and gives it the keyboard.
 priv fn raise(b: Bar, w: i64) needs { Shell, Keys, Inside, std.Unsafe } {
@@ -69,6 +84,7 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
         return
     }
     if c > 512u32 { app_by_number(mut b, (c - 513u32).to_u64()); return }
+    let (n_was, page_was, typed_was) = (b.switch.seen.len(), switch_page(b).0, b.switch.query.len())
     if c == 1u32 || c == 2u32 {
         if !b.switch.on { switch_begin(mut b, c == 2u32) }
         b.switch.at = turned(b.switch.at, b.switch.seen.len(), c == 2u32)
@@ -77,7 +93,7 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
     else if c == 4u32 { switch_end(mut b, false); return }
     else if b.switch.on && c > 256u32 {
         let (key, n) = (c - 256u32, b.switch.seen.len())
-        let beside = shots_beside(n, b.s.wide())
+        let beside = switch_page(b).1
         if key == 0x25u32 || key == 0x27u32 { b.switch.at = turned(b.switch.at, n, key == 0x25u32) }
         else if key == 0x28u32 { if b.switch.at + beside < n { b.switch.at = b.switch.at + beside } }
         else if key == 0x26u32 { if b.switch.at >= beside { b.switch.at = b.switch.at - beside } }
@@ -96,7 +112,10 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
         else { return }
     }
     else { return }
-    if b.switch.shown && b.switch.on { switch_again(mut b) }
+    if !b.switch.shown || !b.switch.on { return }
+    // On the same page only the frame moves, and the pictures stay as they are.
+    if n_was == b.switch.seen.len() && page_was == switch_page(b).0 && typed_was == b.switch.query.len() { let s = switch_sheet(b); b.sheet = move s; b.stale = true }
+    else { switch_again(mut b) }
 }
 /// Win+1 to 9: the same as a click on that app.
 priv fn app_by_number(mut b: Bar, n: u64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
@@ -109,13 +128,17 @@ priv fn app_by_number(mut b: Bar, n: u64) needs { Os, Com, Shell, Keys, Inside, 
 }
 
 /// The first of those that are on the page with the chosen one, and how many stand beside each other.
-priv fn switch_page(b: Bar) -> (u64, u64) { let beside = shots_beside(b.switch.seen.len(), b.s.wide()); let all = beside * SHOT_ROWS; (b.switch.at / all * all, beside) }
+priv fn switch_page(b: Bar) -> (u64, u64) { (b.switch.at / SHOTS_MOST * SHOTS_MOST, switch_grid(b).0) }
+/// How many are on the page with the chosen one.
+priv fn switch_here(b: Bar) -> u64 { let (n, first) = (b.switch.seen.len(), b.switch.at / SHOTS_MOST * SHOTS_MOST); if n > first { std.num.min(n - first, SHOTS_MOST) } else { 1 } }
+priv fn switch_grid(b: Bar) -> (u64, f64, f64) { shot_grid(switch_here(b), b.s.wide() * 0.86 - 36.0, b.goo.y - HALF - 28.0 - RIM * 2.0 - 30.0) }
 priv fn switch_sheet(b: Bar) -> Sheet {
-    let (n, (first, beside)) = (b.switch.seen.len(), switch_page(b))
-    let rows = std.num.clamp((n - first + beside - 1) / beside, 1, SHOT_ROWS)
+    let n = b.switch.seen.len()
+    let (beside, wide, tall) = switch_grid(b)
+    let rows = (switch_here(b) + beside - 1) / beside
     let name = if b.switch.at < n { b.switch.all[b.switch.seen[b.switch.at]].title.clone() } else { "No window fits" }
     let head = if b.switch.query == "" { name } else { "\u{201C}${b.switch.query}\u{201D}   $name" }
-    Sheet { which: .Switch, rows: [Row.title(head), Row { slot: rows, kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: std.f64.max(beside.to_f64() * SHOT_WIDE, 300.0) + 36.0, from: b.s.wide() / 2.0 }
+    Sheet { which: .Switch, rows: [Row.title(head), Row { level: tall * rows.to_f64(), kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: std.f64.max(beside.to_f64() * wide, 300.0) + 36.0, from: b.s.wide() / 2.0 }
 }
 priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let s = switch_sheet(b)
@@ -128,7 +151,7 @@ priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
 priv fn switch_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
     if !b.switch.on { return }
     // Alt was let go where the watcher could not see it.
-    if Shell.key(0x12i32) >= 0i16 && now - b.switch.since > 0.05 { switch_end(mut b, true); return }
+    if b.s.pretend is .None && Shell.key(0x12i32) >= 0i16 && now - b.switch.since > 0.05 { switch_end(mut b, true); return }
     if !b.switch.shown {
         if now - b.switch.since > HOLDS { b.switch.shown = true; let s = switch_sheet(b); show_sheet(mut b, move s) }
         return
@@ -140,13 +163,14 @@ priv fn switch_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, 
 /// Left upper corner of a place on the page.
 priv fn shot_at(b: Bar, beside: u64, k: u64) -> (f64, f64) {
     let p = panel_now(b)
-    (p.x - p.half + 18.0 + SHOT_WIDE * (k % beside).to_f64(), p.y - p.tall + RIM + 30.0 + SHOT_TALL * (k / beside).to_f64())
+    let (_, wide, tall) = switch_grid(b)
+    (p.x - wide * beside.to_f64() / 2.0 + wide * (k % beside).to_f64(), p.y - p.tall + RIM + 30.0 + tall * (k / beside).to_f64())
 }
 priv fn switch_pictures(mut b: Bar) needs { Os, std.Unsafe } {
     if !thumb_home(mut b) { return }
     let (m, k, (first, beside)) = (b.s.m, b.s.scale, switch_page(b))
     let all = Os.region_rect(0i32, 0i32, 0i32, 0i32)
-    for i in 0..beside * SHOT_ROWS {
+    for i in 0..SHOTS_MOST {
         if first + i >= b.switch.seen.len() { break }
         put_long(m + 512, 0)
         if Os.thumb(b.thumb_window, b.switch.all[b.switch.seen[first + i]].id.to_u64(), m + 512) < 0i32 { continue }
@@ -156,9 +180,10 @@ priv fn switch_pictures(mut b: Bar) needs { Os, std.Unsafe } {
         let (wide, tall) = (std.f64.max(get_i(m + 520).to_f64(), 1.0), std.f64.max(get_i(m + 524).to_f64(), 1.0))
         b.thumbs.push(Thumb { handle, row: i, wide, tall })
         let (x, y) = shot_at(b, beside, i)
-        let (w, h) = (SHOT_WIDE - 20.0, SHOT_TALL - 44.0)
+        let (_, each_wide, each_tall) = switch_grid(b)
+        let (w, h) = (each_wide - 16.0, each_tall - SHOT_HEAD - 8.0)
         let f = std.f64.min(w / wide, h / tall)
-        let (tx, ty) = (x + 10.0 + (w - wide * f) / 2.0, y + 34.0 + (h - tall * f) / 2.0 + lift(b, panel_now(b).y))
+        let (tx, ty) = (x + 8.0 + (w - wide * f) / 2.0, y + SHOT_HEAD + (h - tall * f) / 2.0 + lift(b, panel_now(b).y))
         let box: Vec<i32> = [(tx * k).to_i32(), (ty * k).to_i32(), ((tx + wide * f) * k).to_i32(), ((ty + tall * f) * k).to_i32()]
         wipe(m, 48)
         put(m, 13u32)
@@ -174,26 +199,60 @@ priv fn switch_pictures(mut b: Bar) needs { Os, std.Unsafe } {
     let _ = Os.place(b.thumb_window, b.s.input.to_i64(), b.s.x, b.s.y, b.s.w, b.s.h, 0x50u32)
 }
 /// A click on one of the pictures.
-priv fn choose_shot(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+priv fn choose_shot(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } { if shot_under(b) is .Some(i) { b.switch.at = i; switch_end(mut b, true) } }
+/// The window under the pointer.
+priv fn shot_under(b: Bar) -> Option<u64> {
     let (first, beside) = switch_page(b)
-    for i in 0..beside * SHOT_ROWS {
+    let (_, wide, tall) = switch_grid(b)
+    for i in 0..SHOTS_MOST {
+        if first + i >= b.switch.seen.len() { break }
         let (x, y) = shot_at(b, beside, i)
-        if first + i < b.switch.seen.len() && b.px >= x && b.px < x + SHOT_WIDE && b.py >= y && b.py < y + SHOT_TALL { b.switch.at = first + i; switch_end(mut b, true); return }
+        if b.px >= x && b.px < x + wide && b.py >= y && b.py < y + tall { return .Some(first + i) }
     }
+    .None
+}
+/// Pointing chooses too, but only when the pointer moves, for it may rest where the list opens.
+priv fn switch_point(mut b: Bar) {
+    if !b.switch.shown || !(b.sheet.which is .Switch) || b.goo.open.x < 0.9 { return }
+    if shot_under(b) is .Some(i) { if i != b.switch.at { b.switch.at = i; let s = switch_sheet(b); b.sheet = move s; b.stale = true } }
+}
+/// Where the frame belongs, while the list is open.
+priv fn switch_goal(b: Bar) -> Option<(f64, f64)> {
+    if !b.switch.shown || !(b.sheet.which is .Switch) || b.switch.at >= b.switch.seen.len() { return .None }
+    let (first, beside) = switch_page(b)
+    .Some(shot_at(b, beside, b.switch.at - first))
+}
+priv fn switch_step(mut b: Bar, dt: f64) {
+    let .Some(goal) = switch_goal(b) else { return }
+    b.switch.gx.to = goal.0
+    b.switch.gy.to = goal.1
+    if !b.switch.set || b.lo.still { b.switch.set = true; b.switch.gx.put(goal.0); b.switch.gy.put(goal.1); return }
+    for _ in 0..4u64 { b.switch.gx.step(dt / 4.0, lo_speed(b)); b.switch.gy.step(dt / 4.0, lo_speed(b)) }
+}
+priv fn switch_moves(b: Bar) -> bool {
+    if !b.switch.on { return false }
+    let .Some(goal) = switch_goal(b) else { return false }
+    !b.switch.set || std.f64.abs(b.switch.gx.x - goal.0) + std.f64.abs(b.switch.gy.x - goal.1) > 0.3 || !b.switch.gx.rests() || !b.switch.gy.rests()
 }
 priv fn draw_shots(mut b: Bar, red: u32, k: f64) needs { Com, std.Unsafe } {
     let (first, beside) = switch_page(b)
-    for i in 0..beside * SHOT_ROWS {
+    let (_, wide, tall) = switch_grid(b)
+    let round = inner_round(b.goo.round, INSET)
+    if b.switch.set && b.switch.seen.len() > 0 {
+        // The frame glides from one to the next.
+        let (fx, fy) = (b.switch.gx.x, b.switch.gy.x)
+        b.s.block(fx + 1.0, fy + 1.0, wide - 2.0, tall - 2.0, round, fade(red, k))
+        b.s.block(fx + 4.0, fy + 4.0, wide - 8.0, tall - 8.0, std.f64.max(round - 3.0, 2.0), fade(0xff2a0508u32, k))
+    }
+    for i in 0..SHOTS_MOST {
         if first + i >= b.switch.seen.len() { break }
         let (x, y) = shot_at(b, beside, i)
         let one = b.switch.all[b.switch.seen[first + i]].clone()
-        let round = inner_round(b.goo.round, INSET)
-        if first + i == b.switch.at {
-            b.s.block(x + 1.0, y + 1.0, SHOT_WIDE - 2.0, SHOT_TALL - 2.0, round, fade(red, k))
-            b.s.block(x + 3.0, y + 3.0, SHOT_WIDE - 6.0, SHOT_TALL - 6.0, std.f64.max(round - 2.0, 2.0), fade(0xff2a0508u32, k))
-        }
+        let chosen = first + i == b.switch.at
+        // Behind the live picture, and all there is of a window that has none.
+        b.s.block(x + 8.0, y + SHOT_HEAD, wide - 16.0, tall - SHOT_HEAD - 8.0, std.f64.max(round - 4.0, 2.0), fade(0x50000000u32, k))
         for a in b.apps { if a.windows.any({ w => w.id == one.id }) { b.s.icon(a.slot, x + 10.0, y + 9.0, 18.0, k) } }
-        b.s.write(x + 34.0, y + 4.0, SHOT_WIDE - 64.0, 28.0, 12.5, 600i32, 0i32, fade(BONE, k), one.title)
-        if first + i < 9 { b.s.write(x + SHOT_WIDE - 28.0, y + 4.0, 18.0, 28.0, 12.0, 400i32, 2i32, fade(DIM, k), "${first + i + 1}") }
+        b.s.write(x + 34.0, y + 4.0, wide - 64.0, 28.0, 12.5, if chosen { 600i32 } else { 400i32 }, 0i32, fade(if chosen { BONE } else { DIM }, k), one.title)
+        if first + i < 9 { b.s.write(x + wide - 28.0, y + 4.0, 18.0, 28.0, 12.0, 400i32, 2i32, fade(DIM, k), "${first + i + 1}") }
     }
 }
