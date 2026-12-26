@@ -304,7 +304,7 @@ priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
 
 priv fn fade(c: u32, k: f64) -> u32 { (c & 0xffffffu32) | (((c >> 24u32).to_f64() * std.f64.clamp(k, 0.0, 1.0)).to_u32() << 24u32) }
 priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look, Os } {
-    let shown = if b.goo.flesh { std.f64.min(b.goo.open.x * 4.0, 1.0) } else if b.goo.pool { (b.goo.open.x - 0.88) / 0.1 } else if b.goo.flat { (b.goo.open.x - 0.95) / 0.04 } else { (b.goo.open.x - 0.7) / 0.3 }
+    let shown = if b.goo.flesh { std.f64.min(b.goo.open.x * 4.0, 1.0) } else if b.goo.pool { (b.goo.open.x - 0.88) / 0.1 } else if b.goo.flat { (b.goo.open.x - 0.95) / 0.04 } else { b.goo.open.x * 4.0 - 1.0 }
     if shown <= 0.0 || b.sheet.rows.len() == 0 { return }
     let p = panel_now(b)
     if b.sheet.which is .Preview { shown = std.f64.min(shown, std.f64.clamp(b.glide.seen.x, 0.0, 1.0)) }
@@ -322,6 +322,12 @@ priv fn risen(b: Bar, p: Panel, y: f64) -> f64 {
     let (up, wide) = (eased(0.22, 0.88, b.goo.open.x), eased(0.34, 0.97, b.goo.open.x))
     std.f64.clamp((y - (p.y + p.tall - 2.0 * p.tall * up) - 16.0) / 14.0 + up * up * up, 0.0, 1.0) * std.f64.clamp((wide - 0.93) / 0.07, 0.0, 1.0)
 }
+/// The same for a panel that swells out of the bar: a row is there when the blood behind it is, upwards and to both sides.
+pub fn swollen(open: f64, p: Panel, bar_top: f64, y: f64) -> f64 {
+    let edge = bar_top + (p.y - p.tall - bar_top) * open
+    let from = std.f64.min(1.0 - 30.0 / std.f64.max(p.half, 60.0), 0.93)
+    std.f64.clamp((y - edge + 2.0) / 7.0, 0.0, 1.0) * std.f64.clamp((open - from) / 0.04, 0.0, 1.0)
+}
 /// How far the row at `y` of the second panel can be seen: only where the flesh is already. The numbers are those of `grown` in win/blood.hlsl.
 priv fn reached(b: Bar, y: f64) -> f64 {
     let g = side_place(b)
@@ -333,14 +339,14 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
     let (x, w, y) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM)
     b.s.lean(lift(b, p.y))
     if s.nav > 0.0 { let k = std.f64.clamp((b.goo.side.x - 0.5) * 2.5, 0.0, 1.0); draw_nav(mut b, red, p, std.f64.min(shown, k)) }
-    if s.two > 0 { b.s.block(p.x + p.half - s.beside, p.y - p.tall + 20.0, 1.0, p.tall * 2.0 - 40.0, 0.5, fade(0x28ffffffu32, shown)) }
+    if s.two > 0 { b.s.block(p.x + p.half - s.beside, p.y - p.tall + 20.0, 1.0, p.tall * 2.0 - 40.0, 0.5, fade(0x28ffffffu32, shown * std.f64.clamp((b.goo.open.x - 0.94) / 0.04, 0.0, 1.0))) }
     for i in 0..s.rows.len() {
         if s.two > 0 && (i == 0 || i == s.two) { let q = s.part(p, i); x = q.x - q.half + 18.0; w = q.half * 2.0 - 36.0; y = p.y - p.tall + RIM }
         let r = s.rows[i].clone()
         let h = r.tall()
         // Where the liquid of this row is, for that is what has to be there first.
         let mid = if b.s.flip { 2.0 * p.y - y - h / 2.0 } else { y + h / 2.0 }
-        let k = if base == CHILD { std.f64.min(shown, reached(b, mid)) } else if b.goo.flesh { std.f64.min(shown, risen(b, p, mid)) } else { shown }
+        let k = if base == CHILD { std.f64.min(shown, reached(b, mid)) } else if b.goo.flesh { std.f64.min(shown, risen(b, p, mid)) } else if b.goo.pool || b.goo.flat { shown } else { shown * swollen(b.goo.open.x, p, b.goo.y - HALF, mid - h / 2.0) }
         // A preview that still grows shows only what fits.
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }

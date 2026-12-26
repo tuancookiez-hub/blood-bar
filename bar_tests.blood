@@ -58,3 +58,11 @@ test "pictures of windows are as large as fits" {
     assert shot_grid(6, 1600.0, 560.0).0 == 3 && shot_grid(1, 1600.0, 560.0).1 == 330.0
 }
 test "tiles beside each other" { assert qk_place(0.0, 400.0, 4) == 0 && qk_place(399.0, 400.0, 4) == 3 && qk_place(-5.0, 400.0, 2) == 0 && qk_place(210.0, 400.0, 2) == 1 }
+test "a row waits for the blood behind it" {
+    let p = Panel { x: 960.0, y: 400.0, half: 212.0, tall: 209.0, from: 960.0 }
+    assert swollen(0.8, p, 621.0, 200.0) == 0.0
+    assert swollen(0.9, p, 621.0, 198.0) == 0.0
+    assert swollen(0.98, p, 621.0, 500.0) == 1.0 && swollen(1.0, p, 621.0, 198.0) == 1.0
+    let wide = Panel { x: 960.0, y: 400.0, half: 1000.0, tall: 209.0, from: 960.0 }
+    assert swollen(0.98, wide, 621.0, 500.0) == 1.0
+}
