@@ -1,0 +1,66 @@
+/// Where the parts of the bar plug in: each has a file with `_load`, `_look`, `_rows` and `_press`.
+namespace bloodbar
+
+pub const PAGE_GENERAL: u64 = 0
+pub const PAGE_LOOK: u64 = 1
+pub const PAGE_BAR: u64 = 2
+pub const PAGE_START: u64 = 3
+pub const PAGE_NOTES: u64 = 4
+pub const PAGE_KEYS: u64 = 5
+pub const PAGE_LIMITS: u64 = 6
+pub const PAGE_PRIVACY: u64 = 7
+pub const PAGE_CLOCK: u64 = 8
+pub const PAGE_MOTION: u64 = 9
+/// Numbers from here on belong to the parts, a thousand each.
+priv const OF_PARTS: u64 = 5001000
+
+priv fn parts_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    ba_load(mut b)
+    dy_load(mut b)
+    mu_load(mut b)
+    co_load(mut b)
+    lo_load(mut b)
+    st_load(mut b)
+}
+priv fn parts_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    ba_look(mut b, now)
+    dy_look(mut b, now)
+    mu_look(mut b, now)
+    co_look(mut b, now)
+    lo_look(mut b, now)
+    st_look(mut b, now)
+}
+priv fn parts_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    let out: Vec<Row> = []
+    for r in ba_rows(b, page) { out.push(r.clone()) }
+    for r in dy_rows(b, page) { out.push(r.clone()) }
+    for r in mu_rows(b, page) { out.push(r.clone()) }
+    for r in co_rows(b, page) { out.push(r.clone()) }
+    for r in lo_rows(b, page) { out.push(r.clone()) }
+    for r in st_rows(b, page) { out.push(r.clone()) }
+    out
+}
+/// Which of several choices the pointer is on, in a row of the kind Pick or Chips. Above 90 beside all of them.
+priv fn choice_at(b: Bar, i: u64) -> u64 {
+    let r = row_of(b, i)
+    let n = r.note.split("|").len().to_f64()
+    let p = if i >= CHILD { page_part(side_place(b).panel, b.child.nav) } else { page_part(panel_now(b), b.sheet.nav) }
+    let each = if r.kind is .Pick { CHOICE } else if r.kind is .Chips { (p.half * 2.0 - 36.0) / n } else { return 0 }
+    let at = (b.px - (p.x + p.half - 18.0 - each * n)) / each
+    if at < 0.0 || at >= n { 99 } else { at.to_u64() }
+}
+/// A row of one of the parts was pressed. Its settings are written down, and the page is shown anew.
+priv fn parts_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    let k = choice_at(b, i)
+    if k == 99 { return }
+    if id < 5002000 { ba_press(mut b, id, k) }
+    else if id < 5003000 { dy_press(mut b, id, k) }
+    else if id < 5004000 { mu_press(mut b, id, k) }
+    else if id < 5005000 { co_press(mut b, id, k) }
+    else if id < 5006000 { lo_press(mut b, id, k) }
+    else if id < 5007000 { st_press(mut b, id, k) }
+    save(b)
+    b.unwritten = true
+    b.stale = true
+    if has_side(b) && i >= CHILD && b.child.which is .Settings { settings_again(mut b) }
+}

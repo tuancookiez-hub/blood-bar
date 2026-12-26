@@ -44,6 +44,13 @@ priv struct Bar {
     // Seconds spent with each program.
     spent: Vec<Spent>, time_loaded: bool, time_next: f64, time_was: f64, time_save: f64
     walk: Walk, carry: Load_, wifi: Wifi
+    // The parts, see parts.blood.
+    ba: BaState
+    dy: DyState
+    mu: MuState
+    co: CoState
+    lo: LoState
+    st: StState
     walls: Vec<str>, walls_first: u64, run_at: u64, run_next: f64
     // Who uses the microphone and the camera.
     ear: str, eye: str, use_next: f64
@@ -97,7 +104,7 @@ priv const HELP: str = "bloodbar [option]
   --list            what is pinned and open, as Windows tells it"
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late } {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs } {
         let args = std.os.args()
         if args.contains("--quit") { quit_other(); return 0u8 }
         let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
@@ -166,7 +173,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(7, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), wifi: Wifi.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -692,7 +699,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
 }
 
 /// What Windows told since the last time. False when it is time to go.
-priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter, Late } {
+priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter, Late, CoOs, StOs, MuOs, LoOs, Peek, BaOs, Carry, Clip, Zone, DyOs } {
     let e = Vec.filled<i32>(4, 0i32)
     while b.s.next(mut e) {
         let (kind, x, y) = (e[0], e[1].to_f64(), e[2].to_f64())
@@ -771,11 +778,12 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
     true
 }
 
-priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Carry, Late, Aloud } {
+priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Carry, Late, Aloud, CoOs, StOs, MuOs, LoOs, BaOs, DyOs } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let last = b.s.now()
     // The list of programs is read when the bar has settled.
     b.start.next = last + 3.0
+    parts_load(mut b)
     if b.s.side == "" && lines_read(b.s, b.home, "settings.txt").len() == 0 { save(b); b.notices.push(Notice { title: "Welcome to Blood bar", text: "Right-click the bar for its settings" }) }
     let (numbers, going, dried, was) = (last + 1.0, false, last, 0.0f64)
     while listen(mut b, true) {
@@ -833,6 +841,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
         time_look(mut b, now)
         walls_look(mut b, now)
         song_run(mut b, now)
+        parts_look(mut b, now)
         carry_look(mut b)
         wifi_look(mut b, now)
         walk_look(mut b, now)
@@ -864,7 +873,7 @@ priv fn run(mut b: Bar) needs { Os, Com, Shell, Care, Sides, std.sys.Env, std.Un
 }
 
 /// Moves the pointer along the bar by itself, without touching the real one, and tells how it went.
-priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Late } {
+priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Late, CoOs, StOs, MuOs, LoOs, BaOs, Carry, DyOs } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let gaps: Vec<f64> = []
     let (work, clicks, most) = (0.0f64, 0u64, 0u64)

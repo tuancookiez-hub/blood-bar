@@ -4,7 +4,7 @@ namespace bloodbar
 priv const NAV: f64 = 186.0
 priv const PAGE_TALL: f64 = 492.0
 priv const NAV_ITEM: f64 = 38.0
-priv const PAGES_OF: Vec<(u32, str)> = [(0xE713u32, "General"), (0xE790u32, "Appearance"), (0xE71Du32, "Bar"), (0xE721u32, "Start and search"), (0xEA8Fu32, "Notifications"), (0xE765u32, "Shortcuts"), (0xE945u32, "AI limits"), (0xEA18u32, "Privacy"), (0xE946u32, "About")]
+priv const PAGES_OF: Vec<(u32, str)> = [(0xE713u32, "General"), (0xE790u32, "Appearance"), (0xE71Du32, "Bar"), (0xE721u32, "Start and search"), (0xEA8Fu32, "Notifications"), (0xE765u32, "Shortcuts"), (0xE945u32, "AI limits"), (0xEA18u32, "Privacy"), (0xE823u32, "Clock"), (0xE945u32, "Motion and type"), (0xE946u32, "About")]
 priv const PICK_LOOK: u64 = 782
 priv const PICK_CALM: u64 = 783
 priv const PICK_PLACE: u64 = 789
@@ -107,12 +107,15 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if main { rows.push(with_note(Row.switch(CLIPS_ON, "Remember what I copy", c.clips), "Texts only, until the bar ends. Private ones are skipped")) }
         if main { rows.push(with_note(Row.switch(TIME_ON, "Count screen time", c.time), "Per program, kept 30 days on this PC. Under Processor")) }
         rows.push(card(Row { note: "\u{203A}", ..Row.button(DATA, "Open the folder with my settings") }))
+    } else if b.page == PAGE_CLOCK || b.page == PAGE_MOTION {
+        // All of these come from the parts.
     } else {
         rows.push(card(Row.text("Blood bar", "0.1, early")))
         rows.push(Row.text("Written in Blood. The idea comes from Smooth by fursonek.", ""))
         rows.push(Row.text("Free software under the GPL 3.0", ""))
         rows.push(card(Row.button(QUIT_HERE, "Quit. The Windows taskbar comes back")))
     }
+    for r in parts_rows(b, b.page) { rows.push(r.clone()) }
     let left = PAGE_TALL
     for r in rows { left = left - r.tall() }
     rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: std.f64.max(left, 0.0) })

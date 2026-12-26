@@ -14,7 +14,7 @@ if (-not (Test-Path shaders.blood) -or (Get-Item shaders.blood).LastWriteTime -l
   $fxc = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\fxc.exe' | Select-Object -Last 1).FullName
   $text = "// Made by b.ps1 from win/blood.hlsl.`nnamespace bloodbar`n"
   foreach ($s in 'vs', 'ps') {
-    $out = "$env:TEMP\bb_$s.cso"
+    $out = "$env:TEMP\bb_${PID}_$s.cso"
     & $fxc /nologo /O3 /Qstrip_debug /Qstrip_reflect /T "${s}_5_0" /E $s /Fo $out win\blood.hlsl | Out-Null
     if ($LASTEXITCODE -ne 0) { exit 1 }
     $hex = [BitConverter]::ToString([IO.File]::ReadAllBytes($out)).Replace('-', '').ToLower()

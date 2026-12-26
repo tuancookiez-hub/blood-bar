@@ -1,0 +1,10 @@
+namespace bloodbar
+
+test "settings of the parts are kept" {
+    let c = Config.new()
+    assert !c.is_on("sample", false) && c.is_on("sample", true)
+    c.flip("sample", false)
+    c.put("font", "serif")
+    let d = Config.read(c.lines())
+    assert d.is_on("sample", false) && d.get("font", "") == "serif" && d.get("none", "x") == "x" && d.glass == c.glass
+}

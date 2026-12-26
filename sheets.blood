@@ -205,9 +205,10 @@ priv fn ask_on(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, std.U
 priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, "settings.txt", b.conf.lines()) }
 
 /// A row was pressed. False when the bar should end.
-priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late } {
+priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late, CoOs, StOs, MuOs, LoOs, Peek, BaOs, Carry, Clip, Zone, DyOs, Meter } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
+    if id >= OF_PARTS { parts_press(mut b, i, id); return true }
     if i >= CHILD && b.sheet.which is .Start { choose_pick(mut b, id); return true }
     if i >= CHILD && choose_setting(mut b, id) { return true }
     if id == QUIT_HERE { if b.s.side != "" { quit_other() }; return false }

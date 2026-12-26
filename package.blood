@@ -22,6 +22,12 @@ Package {
             "RegisterShellHookWindow", "RegisterWindowMessageW", "ReleaseDC", "RoGetActivationFactory", "SHCreateItemFromParsingName", "SHGetPropertyStoreForWindow",
             "SetForegroundWindow", "SetLayeredWindowAttributes", "SetProcessDpiAwarenessContext", "SetWindowPos", "SetWindowRgn", "ShellExecuteW",
             "ShowWindow", "ShowWindowAsync", "TrackMouseEvent", "TranslateMessage", "WaitForSingleObjectEx", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer",
+            // bar.blood
+            // days.blood
+            // music.blood
+            // copies.blood
+            // looks.blood
+            // extras.blood
         ]
         windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "advapi32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "powrprof", "dxva2", "pdh"] }
     }

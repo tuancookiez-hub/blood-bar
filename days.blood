@@ -1,0 +1,20 @@
+/// The clock: how it tells the time, quiet while a timer runs, and appointments of your own.
+namespace bloodbar
+
+/// What only this part needs of Windows.
+pub shareable extern service DyOs {
+    priv fn ticks() -> u32 = "GetTickCount";
+}
+/// Rows of this part have numbers from here on, up to 999 more.
+priv const DY: u64 = 5002000
+pub struct DyState { next: f64 }
+pub fn DyState.new() -> DyState { DyState { next: 0.0 } }
+
+/// Once, when the bar starts.
+priv fn dy_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.dy.next = 0.0 }
+/// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
+priv fn dy_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { if now < b.dy.next { return }; b.dy.next = now + 1.0 }
+/// Rows for a page of the settings. See PAGE_ in parts.blood.
+priv fn dy_rows(_b: Bar, _page: u64) -> Vec<Row> needs { Shell, std.Unsafe } { [] }
+/// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
+priv fn dy_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { let _ = (id, k); b.stale = true }
