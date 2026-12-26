@@ -102,7 +102,7 @@ priv fn co_pick_begin(mut b: Bar) needs { Os, Com, Shell, CoOs, std.Unsafe } {
     let _ = Os.place(h, -1i64, 0i32, 0i32, 0i32, 0i32, 0x53u32)
     // In the bar itself if there is room, for a panel above it would cover what may be wanted.
     let wide = 270.0
-    let at = if b.conf.inside { split_place(b.parts, b.s.wide(), wide) } else { 0 }
+    let at = if b.conf.inside { split_place(ba_row(b), b.s.wide(), wide) } else { 0 }
     if at > 0 { b.split = at; b.split_wide = wide }
     let row = co_colour_row(b.co.rgb)
     show_sheet(mut b, Sheet { which: .Colour, rows: [row], wide, from: b.s.wide() / 2.0, flat: at > 0 })

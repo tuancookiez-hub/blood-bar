@@ -35,7 +35,9 @@ priv fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
 priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
     let (x, w, y, down) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM, lift(b, p.y))
     if s.nav > 0.0 { for k in 0..PAGES_OF.len() { out.push(Stop { name: both_words(PAGES_OF[k].1, if k == b.page { "\u{2713}" } else { "" }), x: p.x - p.half + NAV / 2.0, y: y + 40.0 + NAV_ITEM * (k.to_f64() + 0.5) + down }) } }
-    for r in s.rows {
+    for i in 0..s.rows.len() {
+        let r = s.rows[i].clone()
+        if s.two > 0 && (i == 0 || i == s.two) { let q = s.part(p, i); x = q.x - q.half + 18.0; w = q.half * 2.0 - 36.0; y = p.y - p.tall + RIM }
         let mid = y + r.tall() / 2.0 + down
         y = y + r.tall()
         if r.kind is .Switch { out.push(Stop { name: "${both_words(r.text, r.note)}, ${on_off(r.on)}", x: x + w - 17.0, y: mid }) }
@@ -71,13 +73,15 @@ priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
         for (k, name) in [(0u64, "Previous song"), (1u64, if b.media.playing { "Pause" } else { "Play" }), (2u64, "Next song")] { out.push(Stop { name: name.clone(), x: knob_x(b, k), y }) }
     }
     if b.parts[5].1 > 0.0 { let t = "AI limits"; for (word, _, _) in b.plan { t.push(" "); t.push(word) }; part_stop(b, mut out, 5, t) }
-    if b.parts[6].1 > 0.0 {
+    if b.parts[SYSTEM].1 > 0.0 {
         if b.replaced {
-            out.push(Stop { name: "Hidden icons", x: b.parts[6].0 + PAD + 2.0, y })
+            out.push(Stop { name: "Hidden icons", x: b.parts[SYSTEM].0 + PAD + 2.0, y })
             let pins = tray_pins(b)
             for k in 0..pins.len() { if k < b.pins { out.push(Stop { name: if b.tray[pins[k]].tip == "" { "Icon without a name" } else { b.tray[pins[k]].tip.clone() }, x: pin_x(b, k), y }) } }
         }
         if b.sound.any() { out.push(Stop { name: if b.sound.muted { "Quick settings, muted" } else { "Quick settings, volume ${percent(b.sound.level)}" }, x: sound_x(b), y }) }
+    }
+    if b.parts[6].1 > 0.0 {
         out.push(Stop { name: "Clock, ${b.day}, ${b.time}", x: b.parts[6].0 + b.parts[6].1 - 40.0, y })
     }
     ba_sort(mut out, first)

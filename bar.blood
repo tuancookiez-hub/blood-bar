@@ -45,7 +45,7 @@ pub struct BaState {
 }
 pub fn BaState.new() -> BaState {
     BaState {
-        next: 0.0, order: ba_usual(), home: Vec.filled<(f64, f64)>(7, (0.0, 0.0)), slide: Vec.filled<Spring>(7, Spring.at(0.0, 18.0, 0.8)), held: -1i64, from: 0.0, off: 0.0, moves: false
+        next: 0.0, order: ba_usual(), home: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0)), slide: Vec.filled<Spring>(ISLANDS, Spring.at(0.0, 18.0, 0.8)), held: -1i64, from: 0.0, off: 0.0, moves: false
         sure_until: 0.0, sure: 0, said: "", shell_at: 0.0, shell_tries: 0, games: [], aside: false, front: 0, front_file: "", icons: [], files: [], key: "", first: 0, tray: 0
     }
 }
@@ -92,17 +92,20 @@ priv fn ba_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, Tra
 }
 
 // ---- the order of the islands ----
-priv fn ba_usual() -> Vec<u64> { [i for i in 0u64..7u64] }
+/// The tray and the speaker stand at the left, so that their panels and those of the clock do not open in one place.
+priv fn ba_usual() -> Vec<u64> { [0, 1, 2, SYSTEM, 3, 4, 5, 6] }
 pub fn ba_order_text(order: Vec<u64>) -> str { let t = ""; for i in 0..order.len() { if i > 0 { t.push("-") }; t.push("${order[i]}") }; t }
-/// The order in a text such as `0-1-2-3-4-5-6`. The usual one when an island is missing or there twice.
+/// The order in a text such as `0-1-2-7-3-4-5-6`. The usual one when an island is missing or there twice.
 pub fn ba_order(t: str) -> Vec<u64> {
     let out: Vec<u64> = []
     for w in t.split("-") {
         let n = std.text.parse_u64(w.trim()) ?? 99
-        if n > 6 || out.contains(n) { return ba_usual() }
+        if n >= ISLANDS || out.contains(n) { return ba_usual() }
         out.push(n)
     }
-    if out.len() == 7 { out } else { ba_usual() }
+    // Written before the tray had an island of its own.
+    if out.len() == ISLANDS - 1 && !out.contains(SYSTEM) { return ba_beside(out, SYSTEM, 2, true) }
+    if out.len() == ISLANDS { out } else { ba_usual() }
 }
 /// Takes `held` out and puts it beside `other`.
 priv fn ba_beside(order: Vec<u64>, held: u64, other: u64, after: bool) -> Vec<u64> {
@@ -135,7 +138,7 @@ priv fn ba_reorder(mut b: Bar, order: Vec<u64>) needs { Os, Com, std.Unsafe } {
     let was = b.ba.home.clone()
     b.ba.order = order.clone()
     arrange(mut b)
-    for i in 0..7u64 { if i.to_i64() != b.ba.held && was[i].1 > 0.0 && b.ba.home[i].1 > 0.0 { b.ba.slide[i].x = b.ba.slide[i].x + was[i].0 - b.ba.home[i].0 } }
+    for i in 0..ISLANDS { if i.to_i64() != b.ba.held && was[i].1 > 0.0 && b.ba.home[i].1 > 0.0 { b.ba.slide[i].x = b.ba.slide[i].x + was[i].0 - b.ba.home[i].0 } }
     b.stale = true
 }
 /// Where island `i` is seen that belongs at `x`.
@@ -145,7 +148,7 @@ priv fn ba_seen(b: Bar, i: u64, x: f64, w: f64) -> f64 {
 }
 priv fn ba_moving(b: Bar) -> bool { b.ba.moves || b.ba.slide.any({ s => !s.rests() }) }
 priv fn ba_step(mut b: Bar, dt: f64) {
-    for i in 0..7u64 {
+    for i in 0..ISLANDS {
         if b.ba.slide[i].x == 0.0 && b.ba.slide[i].v == 0.0 { continue }
         if b.lo.still { b.ba.slide[i].put(0.0); continue }
         for _ in 0..4u64 { b.ba.slide[i].step(dt / 4.0, lo_speed(b)) }
@@ -156,7 +159,7 @@ priv fn ba_step(mut b: Bar, dt: f64) {
 priv fn ba_grab(mut b: Bar, button: i32) {
     b.ba.held = -1i64
     b.ba.moves = false
-    if button != 0i32 || !(b.press == -1i64 || b.press == ON_SONG || b.press == ON_START) || b.parting.to > 0.0 || !b.parting.rests() { return }
+    if button != 0i32 || !(b.press == -1i64 || b.press == ON_SONG || b.press == ON_START || b.press == ON_SOUND || b.press == ON_TRAY) || b.parting.to > 0.0 || !b.parting.rests() { return }
     if part_at(b) is .Some(i) { b.ba.held = i.to_i64(); b.ba.from = b.px; b.ba.off = b.px - b.parts[i].0 }
 }
 /// Follows an island that is dragged. The others make room.
@@ -177,7 +180,7 @@ priv fn ba_along(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     let (w, order) = (b.ba.home[i].1, b.ba.order.clone())
     let x = ba_seen(b, i, 0.0, w)
     // A quick hand passes several at once.
-    for _ in 0..6u64 {
+    for _ in 1..ISLANDS {
         let to = ba_passed(b.ba.order, b.ba.home, i, x, w)
         if to == b.ba.order { break }
         ba_reorder(mut b, to)
@@ -242,8 +245,9 @@ priv fn ba_album(b: Bar, mut v: Vec<f32>) {
     for n in 0..b.goo.blobs.len() { if w > 0.0 && std.f64.abs(b.goo.blobs[n].x - x - w / 2.0) < 0.01 { at = n } }
     if at == 4 { return }
     // Without that island nothing takes its colour.
-    if at > 6 { v[81] = -1.0f32; return }
-    for k in 0..4u64 { let c = v[24 + k]; v[24 + k] = v[8 + at * 4 + k]; v[8 + at * 4 + k] = c }
+    if at >= ISLANDS { v[81] = -1.0f32; return }
+    let from = blob_at(at)
+    for k in 0..4u64 { let c = v[24 + k]; v[24 + k] = v[from + k]; v[from + k] = c }
 }
 /// The keyboard and screen readers go from left to right. Those before `from` are not of the bar.
 pub fn ba_sort(mut out: Vec<Stop>, from: u64) {

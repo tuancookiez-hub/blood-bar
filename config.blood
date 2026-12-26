@@ -2,7 +2,10 @@
 namespace bloodbar
 
 /// The islands from left to right, by the names they have in the file and in the settings.
-pub const PARTS: Vec<(str, str)> = [("disk", "Disk"), ("memory", "Memory"), ("processor", "Processor"), ("apps", "Apps"), ("music", "Music"), ("claude", "Claude limit"), ("clock", "Date and time")]
+pub const PARTS: Vec<(str, str)> = [("disk", "Disk"), ("memory", "Memory"), ("processor", "Processor"), ("apps", "Apps"), ("music", "Music"), ("claude", "Claude limit"), ("clock", "Date and time"), ("system", "Tray and speaker")]
+/// How many islands there are, and the number of the one with the tray and the speaker.
+pub const ISLANDS: u64 = 8
+pub const SYSTEM: u64 = 7
 
 pub const SHADES: Vec<(str, f64)> = [("dark", 0.0), ("light", 1.0), ("like windows", 2.0)]
 /// How solid the glass is.
@@ -14,7 +17,7 @@ pub const SIZES: Vec<(str, f64)> = [("small", 0.85), ("normal", 1.0), ("large", 
 /// `tabs` whether Alt+Tab opens the list of the bar, and `hide` is the place in `HIDES`.
 /// `extra` has the settings of the parts (parts.blood): keys that begin with `x `, read with `get` and changed with `put`.
 pub struct Config { extra: Vec<(str, str)>, glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, notes: bool, quiet: bool, clips: bool, clips_key: bool, inside: bool, files: bool, volume: bool, next_up: bool, top: bool, size: u64, colour: u64, shade: u64, tint: u64, album: bool, codes: bool, time: bool, codex: bool, left: bool, limits: u64, see_timer: bool, see_tabs: bool, see_month: bool, key_n: bool, key_a: bool, key_b: bool, key_s: bool, hide: u64, round: f64, shown: Vec<bool> }
-pub fn Config.new() -> Config { Config { extra: [], glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, top: false, size: 1, colour: 0, shade: 0, tint: 1, album: true, codes: false, time: false, codex: false, left: false, limits: 0, see_timer: true, see_tabs: true, see_month: true, key_n: true, key_a: true, key_b: true, key_s: true, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(7, true) } }
+pub fn Config.new() -> Config { Config { extra: [], glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, top: false, size: 1, colour: 0, shade: 0, tint: 1, album: true, codes: false, time: false, codex: false, left: false, limits: 0, see_timer: true, see_tabs: true, see_month: true, key_n: true, key_a: true, key_b: true, key_s: true, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(ISLANDS, true) } }
 
 /// Lines that make no sense are passed over, so a damaged file never keeps the bar from starting.
 pub fn Config.read(lines: Vec<str>) -> Config {

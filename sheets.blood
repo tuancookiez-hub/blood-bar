@@ -332,7 +332,9 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
     let (x, w, y) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM)
     b.s.lean(lift(b, p.y))
     if s.nav > 0.0 { let k = std.f64.clamp((b.goo.side.x - 0.5) * 2.5, 0.0, 1.0); draw_nav(mut b, red, p, std.f64.min(shown, k)) }
+    if s.two > 0 { b.s.block(p.x + p.half - s.beside, p.y - p.tall + 20.0, 1.0, p.tall * 2.0 - 40.0, 0.5, fade(0x28ffffffu32, shown)) }
     for i in 0..s.rows.len() {
+        if s.two > 0 && (i == 0 || i == s.two) { let q = s.part(p, i); x = q.x - q.half + 18.0; w = q.half * 2.0 - 36.0; y = p.y - p.tall + RIM }
         let r = s.rows[i].clone()
         let h = r.tall()
         // Where the liquid of this row is, for that is what has to be there first.

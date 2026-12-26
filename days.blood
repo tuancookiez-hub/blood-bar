@@ -46,7 +46,7 @@ priv fn dy_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
 priv fn dy_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
-    let p = panel_now(b)
+    let p = b.sheet.part(panel_now(b), 0)
     let cross = b.px >= p.x + p.half - 44.0
     if id == DY_TIME {
         b.conf.put("clock", "$k")

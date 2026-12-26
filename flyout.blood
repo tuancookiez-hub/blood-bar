@@ -66,8 +66,8 @@ priv fn tray_grab(mut b: Bar) needs { Shell } {
     b.tip = false
     let _ = Shell.key(1i32)
 }
-/// Is the pointer over the clock's part of the bar?
-priv fn over_clock(b: Bar) -> bool { let (x, w) = b.parts[6]; b.px >= x && b.px <= x + w && std.f64.abs(b.py - b.goo.y) <= HALF + 6.0 }
+/// Is the pointer over the island of the tray?
+priv fn over_tray(b: Bar) -> bool { let (x, w) = b.parts[SYSTEM]; b.px >= x && b.px <= x + w && std.f64.abs(b.py - b.goo.y) <= HALF + 6.0 }
 /// Before which pinned icon the dragged one would come.
 priv fn drop_place(b: Bar) -> u64 { std.f64.clamp((b.px - pin_x(b, 0)) / TRAY_WIDE + 1.0, 0.0, b.pins.to_f64()).to_u64() }
 priv fn tray_drop(mut b: Bar) needs { Os, Com, std.Unsafe } {
@@ -80,7 +80,7 @@ priv fn tray_drop(mut b: Bar) needs { Os, Com, std.Unsafe } {
     if icon_of(b, id) is .Some(i) {
         let key = b.tray[i].key.clone()
         if key == "" { return }
-        if over_clock(b) {
+        if over_tray(b) {
             let (pins, before) = (tray_pins(b), "")
             for k in drop_place(b)..pins.len() { if before == "" && b.tray[pins[k]].key != key { before = b.tray[pins[k]].key.clone() } }
             put_key(mut b.kept, key, before)
@@ -108,7 +108,7 @@ priv fn tray_along(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, std.Unsaf
         b.tray_moves = true
         b.tray_shut = 0.0
         // So that one sees where a pinned icon can go.
-        if !flyout_open(b) { let s = tray_sheet(b, b.parts[6].0 + PAD + 3.0); show_sheet(mut b, move s) }
+        if !flyout_open(b) { let s = tray_sheet(b, b.parts[SYSTEM].0 + PAD + 3.0); show_sheet(mut b, move s) }
     }
     b.stale = true
 }
@@ -140,7 +140,7 @@ priv fn draw_tray(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
     }
     if b.tray_moves && icon_of(b, b.tray_drag) is .Some(i) {
         b.s.lean(lift(b, b.goo.y))
-        if over_clock(b) { b.s.block(pin_x(b, 0) - TRAY_WIDE / 2.0 + TRAY_WIDE * drop_place(b).to_f64() - 1.0, b.goo.y - 11.0, 2.0, 22.0, 1.0, red) }
+        if over_tray(b) { b.s.block(pin_x(b, 0) - TRAY_WIDE / 2.0 + TRAY_WIDE * drop_place(b).to_f64() - 1.0, b.goo.y - 11.0, 2.0, 22.0, 1.0, red) }
         b.s.lean(b.raw - b.py)
         b.s.icon(b.tray[i].slot, b.px - 12.0, b.py - 12.0, 24.0, 0.95)
         return

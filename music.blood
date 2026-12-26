@@ -82,7 +82,7 @@ priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys
 }
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
 priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
-    if page != PAGE_BAR { return [] }
+    if page != PAGE_MOTION { return [] }
     [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", b.conf.is_on("wave", false)), "Uses more of the processor while music plays")]
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.

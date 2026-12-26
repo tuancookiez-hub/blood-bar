@@ -184,7 +184,7 @@ priv const VOICE: u64 = 400
 priv const VOICES: u64 = 4
 
 /// The middle of the speaker, beside the clock.
-priv fn sound_x(b: Bar) -> f64 { b.parts[6].0 + PAD + 4.0 + if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 } }
+priv fn sound_x(b: Bar) -> f64 { b.parts[SYSTEM].0 + PAD + 4.0 + if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 } }
 priv fn on_sound(b: Bar) -> bool { b.sound.any() && std.f64.abs(b.px - sound_x(b)) <= TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
 priv fn sound_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Sound }
 priv fn sound_sheet(b: Bar, from: f64) -> Sheet {

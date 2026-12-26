@@ -275,7 +275,7 @@ priv fn tray_pins(b: Bar) -> Vec<u64> {
     out
 }
 /// The middle of pinned icon number `k`, to the right of the arrow.
-priv fn pin_x(b: Bar, k: u64) -> f64 { b.parts[6].0 + PAD + 4.0 + TRAY_WIDE * (k.to_f64() + 1.0) }
+priv fn pin_x(b: Bar, k: u64) -> f64 { b.parts[SYSTEM].0 + PAD + 4.0 + TRAY_WIDE * (k.to_f64() + 1.0) }
 priv fn pin_at(b: Bar) -> Option<u64> {
     if std.f64.abs(b.py - b.goo.y) > HALF { return .None }
     let pins = tray_pins(b)

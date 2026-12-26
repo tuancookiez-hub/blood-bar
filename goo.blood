@@ -198,7 +198,9 @@ pub fn Goo.top(g: Goo) -> f64 {
 }
 
 /// How many numbers the shader reads.
-pub const NUMBERS: u64 = 92
+pub const NUMBERS: u64 = 96
+/// Where island `i` stands among them. The eighth came later and is the last.
+priv fn blob_at(i: u64) -> u64 { if i < 7 { 8 + i * 4 } else { 92 } }
 /// The numbers the shader reads, laid out as `Bar` in win/blood.hlsl. `panel` is x, y, half width, half height.
 pub fn Goo.numbers(g: Goo, mut v: Vec<f32>, panel: Panel) {
     for i in 0..NUMBERS { v[i] = 0.0f32 }
@@ -206,9 +208,9 @@ pub fn Goo.numbers(g: Goo, mut v: Vec<f32>, panel: Panel) {
     v[6] = g.clot.to_f32()
     v[7] = std.f64.max(g.film.x, 0.0).to_f32()
     v[4] = std.f64.clamp(g.glass.x, 0.0, 1.0).to_f32()
-    for i in 0..7u64 {
+    for i in 0..ISLANDS {
         let b = if i < g.blobs.len() { g.blobs[i] } else { Blob { x: -9999.0, half: 1.0 } }
-        set_four(mut v, 8 + i * 4, b.x, if i < g.blobs.len() { g.y } else { -9999.0 }, b.half, if i < g.blobs.len() { HALF } else { 1.0 })
+        set_four(mut v, blob_at(i), b.x, if i < g.blobs.len() { g.y } else { -9999.0 }, b.half, if i < g.blobs.len() { HALF } else { 1.0 })
     }
     v[77] = g.round.to_f32()
     let k = std.f64.max(g.open.x, 0.0)

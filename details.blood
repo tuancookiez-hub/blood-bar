@@ -104,7 +104,7 @@ priv fn programs_sheet(b: Bar, memory: bool, from: f64) -> Sheet needs { Shell, 
 /// The island under the pointer.
 priv fn part_at(b: Bar) -> Option<u64> {
     if std.f64.abs(b.py - b.goo.y) > HALF { return .None }
-    for k in 0..7u64 { let (x, w) = b.parts[k]; if w > 0.0 && b.px >= x && b.px <= x + w { return .Some(k) } }
+    for k in 0..ISLANDS { let (x, w) = b.parts[k]; if w > 0.0 && b.px >= x && b.px <= x + w { return .Some(k) } }
     .None
 }
 /// Does a click here open a panel? Then no blood splashes up in its place.

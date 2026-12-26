@@ -39,6 +39,8 @@ priv const TURN_ON: u64 = 765
 priv const HOW: u64 = 766
 priv const TIMES: Vec<u64> = [5, 15, 25, 60]
 priv const DAY_TALL: f64 = 28.0
+/// The column of the month.
+priv const MONTH_WIDE: f64 = 340.0
 
 priv fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 /// `m:ss`, or with hours in front.
@@ -79,9 +81,11 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
         }
     }
     if !b.conf.see_month { return Sheet { which: .Calendar, rows, wide: 400.0, from } }
+    // The month stands beside the rest, unless the screen is too narrow for it.
+    let two = if b.s.wide() > 800.0 { rows.len() } else { 0 }
     rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false })
     rows.push(Row { slot: at.to_u64(), kind: .Month, id: if b.s.side == "" { MONTH_DAYS } else { 0 }, text: month_marks(b, day_number(at / 12i64, at % 12i64 + 1i64, 1i64), month_length(at / 12i64, at % 12i64 + 1i64).to_u64()), note: "", on: false })
-    Sheet { which: .Calendar, rows, wide: 400.0, from }
+    if two > 0 { Sheet { which: .Calendar, rows, wide: 430.0 + MONTH_WIDE, from, two, beside: MONTH_WIDE } } else { Sheet { which: .Calendar, rows, wide: 400.0, from } }
 }
 priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
     if !is_open(b) || !(b.sheet.which is .Calendar) { return }
@@ -92,7 +96,7 @@ priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
 }
 priv fn month_wheel(mut b: Bar, turned: f64) needs { Os, Com, Look, std.Unsafe } { b.month = std.num.clamp(b.month + if turned < 0.0 { 1i64 } else { -1i64 }, -600i64, 1200i64); calendar_again(mut b) }
 priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.Unsafe, Keys, Inside } {
-    let p = panel_now(b)
+    let p = b.sheet.part(panel_now(b), if id == MONTH || id == MONTH_DAYS { b.sheet.two } else { 0 })
     let (x, w) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0)
     if id == MONTH {
         // The two arrows. The name of the month leads back to today.

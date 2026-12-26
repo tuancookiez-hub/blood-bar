@@ -203,7 +203,8 @@ priv fn calendars_open(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
 /// A click into the month: that day.
 priv fn choose_day(mut b: Bar, x: f64, w: f64) needs { Os, Com, Look, std.Unsafe } {
     let p = panel_now(b)
-    let top = p.y + p.tall - RIM - 196.0 + DAY_TALL - 3.0
+    // Under the name of the month, or at the very end.
+    let top = (if b.sheet.two > 0 { p.y - p.tall + RIM + 34.0 } else { p.y + p.tall - RIM - 196.0 }) + DAY_TALL - 3.0
     if b.py < top { return }
     let (year, month, _) = today(b.s)
     let at = year * 12i64 + month - 1i64 + b.month

@@ -44,7 +44,7 @@ priv fn parts_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
 priv fn choice_at(b: Bar, i: u64) -> u64 {
     let r = row_of(b, i)
     let n = r.note.split("|").len().to_f64()
-    let p = if i >= CHILD { page_part(side_place(b).panel, b.child.nav) } else { page_part(panel_now(b), b.sheet.nav) }
+    let p = if i >= CHILD { page_part(side_place(b).panel, b.child.nav) } else { page_part(b.sheet.part(panel_now(b), i), b.sheet.nav) }
     let each = if r.kind is .Pick { CHOICE } else if r.kind is .Chips { (p.half * 2.0 - 36.0) / n } else { return 0 }
     let at = (b.px - (p.x + p.half - 18.0 - each * n)) / each
     if at < 0.0 || at >= n { 99 } else { at.to_u64() }

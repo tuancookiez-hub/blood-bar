@@ -93,7 +93,7 @@ priv fn choose_timer(mut b: Bar, x: f64, w: f64) needs { Os, Com, Look, std.Unsa
 /// Hours, minutes, seconds or the button (3) under the pointer, and whether it is in the upper half.
 priv fn dial_at(b: Bar) -> Option<(u64, bool)> {
     if !is_open(b) || !(b.sheet.which is .Calendar) { return .None }
-    let p = panel_now(b)
+    let p = b.sheet.part(panel_now(b), 0)
     let (x, y) = (b.px - (p.x - p.half + 18.0), p.y - p.tall + RIM)
     for r in b.sheet.rows {
         if r.kind is .Dial {
