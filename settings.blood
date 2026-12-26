@@ -42,7 +42,7 @@ priv fn pick(id: u64, text: str, choices: str, at: u64) -> Row { Row { kind: .Pi
 priv fn key_rows(b: Bar) -> Vec<Row> {
     [
         with_note(Row.switch(TABS_SWITCH, "Alt+Tab", b.conf.tabs), "Every window as a live picture. Type to filter, Delete closes")
-        with_note(Row.switch(WINTAB_SWITCH, "Win+Tab", b.conf.is_on(WINTAB, false)), "The same list, open until you are done sorting windows")
+        with_note(Row.switch(WINTAB_SWITCH, "Win+Alt+Tab", b.conf.is_on(WINTAB, false)), "The same list, open until you are done sorting windows")
     ]
 }
 priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
@@ -62,7 +62,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
         rows.push(card(op_tint_row(b)))
         for r in lo_glass_rows(b) { rows.push(r.clone()) }
-        rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", c.colour))
+        rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", if c.get("own colour", "") != "" { 9 } else { c.colour }))
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
         rows.push(card(round_row(c.round)))
         rows.push(card(Row.switch(ALBUM, "Music in the colour of its album", c.album)))
@@ -189,7 +189,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
         else if id == PICK_TINT { b.conf.tint = k }
         else if id == PICK_LEFT { b.conf.left = k == 1 }
         else if id == PICK_LIMITS { b.conf.limits = k }
-        else if id == PICK_COLOUR { b.conf.colour = k }
+        else if id == PICK_COLOUR { b.conf.colour = k; b.conf.put("own colour", ""); op_take(mut b) }
         else if id == PICK_SIZE { b.conf.size = k; size_look(mut b) }
         // Shows itself once the settings are closed.
         else if id == PICK_PLACE { b.conf.inside = k == 1; b.notices.push(Notice { title: "Messages look like this", text: if b.conf.inside { "In the bar" } else { "Above the bar" } }) }

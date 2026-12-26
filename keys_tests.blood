@@ -13,6 +13,12 @@ test "only the Windows key alone is a tap" {
     // A release whose press nobody saw.
     assert taps([(WIN, false)]) == 0
 }
+test "Win+Tab stays with Windows" {
+    assert opens_all(9u32, true, true, false, false)
+    assert !opens_all(9u32, true, false, false, false) && !opens_all(9u32, false, true, false, false) && !opens_all(9u32, true, true, false, true) && !opens_all(0x41u32, true, true, false, false)
+    // Nor does the list of Alt+Tab take it, also not while it is open.
+    assert !alt_step(false, 9u32, true, false, true, false, false).1 && !alt_step(true, 9u32, true, false, true, false, false).1
+}
 test "a limit is told once for each step" {
     let t: Vec<Told> = []
     assert !tell_limit(mut t, "week", Limit { used: 50.0, ends: 9000.0 })

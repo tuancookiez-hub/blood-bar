@@ -35,3 +35,8 @@ test "the quick settings that were chosen" {
 test "tiles share their rows evenly" {
     for (n, most, want) in [(12u64, 4u64, "444"), (5u64, 4u64, "32"), (1u64, 4u64, "1"), (0u64, 4u64, ""), (3u64, 2u64, "21")] { let t = ""; for k in pl_split(n, most) { t.push("$k") }; assert t == want }
 }
+test "every colour has its place on the strip" {
+    assert hue_rgb(0.0) == 0xff2424u32
+    for i in 0..100u64 { let h = i.to_f64() / 100.0; assert std.f64.abs(hue_of(hue_rgb(h)) - h) < 0.006 }
+    assert hue_of(0x808080u32) == 0.0
+}

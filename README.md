@@ -13,10 +13,10 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
 - Live previews of windows. Pull one off the bar, or out of Alt+Tab, and drop it on any screen. An outline shows where it will stand; Escape leaves it where it was.
 - At a side it takes half of the screen, in a corner a quarter, at the top all of it, and the rest of the screen is offered to your other windows.
-- All windows as live pictures, open until you are done putting them in order: right-click the bar, All windows, or Win+Tab.
-- The setup puts the bar together by dragging: the order of the islands, which apps live on the apps or the music island, and which quick settings there are.
-  Right-click the bar, Customize, to do it again.
-- Hiding the taskbar, the Windows key, Alt+Tab and Win+Tab are separate switches in the first setup and under Settings, Shortcuts. All are off until you want them.
+- All windows as live pictures, open until you are done putting them in order: right-click the bar, All windows, or Win+Alt+Tab. Win+Tab and its desktops stay with Windows.
+- The setup puts the bar together by dragging: the order of the islands, and which apps live on the apps or the music island.
+  Right-click the bar, Customize, to do it again. Which quick settings there are, and their order, is chosen in the settings.
+- Hiding the taskbar, the Windows key, Alt+Tab and Win+Alt+Tab are separate switches in the first setup and under Settings, Shortcuts. All are off until you want them.
 - Right-click an app to pin it, end it, hide it or give it another icon. Ctrl + right-click does the same for tray icons.
 
 **Start and search**

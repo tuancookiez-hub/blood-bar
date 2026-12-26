@@ -185,12 +185,61 @@ priv fn pl_click(mut b: Bar, id: u64) needs { Os, Com, std.Unsafe } {
     pl_quick_put(mut b, group == PL_WIDE, [(q.0, if q.0 == n { !q.1 } else { q.1 }) for q in pl_quick(b, group == PL_WIDE)])
 }
 
+// ---- every colour ----
+/// The button beside the strip.
+priv const HUE_ASIDE: f64 = 150.0
+priv fn hue_part(t: f64) -> f64 { std.f64.clamp(std.f64.abs(t - 6.0 * std.f64.floor(t / 6.0) - 3.0) - 1.0, 0.0, 1.0) }
+/// Full of colour, but not so shrill as light can be.
+pub fn hue_rgb(h: f64) -> u32 {
+    let out = 0u32
+    for shift in [0.0f64, 4.0, 2.0] { out = out * 256u32 + (255.0 * (0.14 + 0.86 * hue_part(h * 6.0 + shift)) + 0.5).to_u32() }
+    out
+}
+/// Where on the strip a colour is.
+pub fn hue_of(rgb: u32) -> f64 {
+    let (r, g, c) = (((rgb >> 16u32) & 255u32).to_f64(), ((rgb >> 8u32) & 255u32).to_f64(), (rgb & 255u32).to_f64())
+    let (most, least) = (std.f64.max(r, std.f64.max(g, c)), std.f64.min(r, std.f64.min(g, c)))
+    if most - least < 1.0 { return 0.0 }
+    let h = if most == r { (g - c) / (most - least) } else if most == g { 2.0 + (c - r) / (most - least) } else { 4.0 + (r - g) / (most - least) }
+    if h < 0.0 { h / 6.0 + 1.0 } else { h / 6.0 }
+}
+priv fn hue_button(b: Bar) -> bool { match pl_place(b, BR_HUE) { .Some(q) => b.px > q.0 + q.2 - HUE_ASIDE + 6.0, .None => false } }
+/// The bar has the colour under the pointer at once.
+priv fn hue_along(mut b: Bar) needs { Shell, std.Unsafe } {
+    let .Some(q) = pl_place(b, BR_HUE) else { return }
+    b.conf.put("own colour", co_hex(hue_rgb(std.f64.clamp((b.px - q.0) / (q.2 - HUE_ASIDE), 0.0, 0.9999))))
+    op_take(mut b)
+}
+priv fn hue_draw(mut b: Bar, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    let (wide, top, tall, n) = (w - HUE_ASIDE, y + 10.0, h - 20.0, 72u64)
+    // The colours have to stay what they are in the light look too.
+    let light = b.s.light
+    b.s.light = false
+    let end = tall / 2.0
+    for i in 0..n {
+        let (from, each) = (i.to_f64() * wide / n.to_f64(), wide / n.to_f64())
+        let c = fade(0xff000000u32 | hue_rgb((i.to_f64() + 0.5) / n.to_f64()), k)
+        if from < end && from + each >= end { b.s.block(x, top, tall, tall, end, c) }
+        if from <= wide - end && from + each > wide - end { b.s.block(x + wide - tall, top, tall, tall, end, c) }
+        if from >= end && from + each <= wide - end { b.s.block(x + from, top, each + 0.6, tall, 0.0, c) }
+    }
+    let at = std.f64.clamp(hue_of(b.op.own) * wide, 7.0, wide - 7.0)
+    b.s.block(x + at - 7.0, top - 4.0, 14.0, tall + 8.0, 7.0, fade(0xff14080cu32, k))
+    b.s.block(x + at - 5.0, top - 2.0, 10.0, tall + 4.0, 5.0, fade(0xffffffffu32, k))
+    b.s.light = light
+    let lit = b.hover is .Some(i) && i < b.sheet.rows.len() && b.sheet.rows[i].kind is .Hue && hue_button(b)
+    b.s.block(x + wide + 12.0, y + 7.0, HUE_ASIDE - 12.0, h - 14.0, inner_round(b.goo.round, INSET + 2.0), fade(if lit { 0x34ffffffu32 } else { 0x1cffffffu32 }, k))
+    b.s.sign(x + wide + 20.0, y + h / 2.0 - 9.0, 14.0, fade(BONE, k), 0xEF3Cu32)
+    b.s.write(x + wide + 42.0, y, HUE_ASIDE - 46.0, h, 12.5, 600i32, 0i32, fade(BONE, k), "From the screen")
+}
+
 // ---- dragging ----
-priv fn pl_grab(mut b: Bar) {
+priv fn pl_grab(mut b: Bar) needs { Shell, std.Unsafe } {
     b.pl.row = 0
     b.pl.moves = false
     if !is_open(b) || !(b.sheet.which is .Build) { return }
     let .Some(i) = b.hover else { return }
+    if i < b.sheet.rows.len() && b.sheet.rows[i].kind is .Hue { if !hue_button(b) { b.pl.row = BR_HUE; hue_along(mut b) }; return }
     if i >= b.sheet.rows.len() || !pl_is(b.sheet.rows[i].id) { return }
     let group = pl_group(b.sheet.rows[i].id)
     let .Some(o) = pl_under(b, group) else { return }
@@ -206,6 +255,7 @@ priv fn pl_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
     if !is_open(b) || !(b.sheet.which is .Build) { b.pl.row = 0; b.pl.moves = false; return }
     // The button may be let go where nobody tells.
     if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { let _ = pl_drop(mut b); return }
+    if b.pl.row == BR_HUE { hue_along(mut b); b.stale = true; return }
     if !b.pl.moves {
         if std.f64.abs(b.px - b.pl.x) <= PL_PULL && std.f64.abs(b.py - b.pl.y) <= PL_PULL { return }
         b.pl.moves = true
@@ -253,6 +303,7 @@ priv fn pl_drop(mut b: Bar) -> bool needs { Os, Com, std.Unsafe } {
     let (group, moved, key) = (b.pl.row, b.pl.moves, b.pl.key.clone())
     b.pl.row = 0
     b.pl.moves = false
+    if group == BR_HUE { save(b); b.press = -1i64; b.stale = true; return true }
     if group == 0 || !moved { return false }
     for o in pl_items(b, group) { if o.key == key { let (x, y) = (b.px - b.pl.off_x - o.x, b.py - b.pl.off_y - o.y); b.pl.slides = [s.clone() for s in b.pl.slides if s.key != key]; pl_push(mut b, key, x, y) } }
     if group == PL_APPS { pl_apps_save(b) }

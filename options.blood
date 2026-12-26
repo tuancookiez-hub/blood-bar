@@ -192,7 +192,7 @@ priv fn op_took(mut b: Bar, hex: str) -> bool needs { Os, Shell, std.Unsafe } {
     b.conf.put("own colour", hex)
     save(b)
     op_take(mut b)
-    b.notices.push(Notice { title: hex.clone(), text: "The colour of the bar now" })
+    if !b.br.pick { b.notices.push(Notice { title: hex.clone(), text: "The colour of the bar now" }) }
     true
 }
 
