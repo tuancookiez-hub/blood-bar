@@ -8,8 +8,13 @@ pub struct Spring { x: f64, v: f64, to: f64, w: f64, z: f64 }
 pub fn Spring.at(x: f64, w: f64, z: f64) -> Spring { Spring { x, v: 0.0, to: x, w, z } }
 pub fn Spring.step(mut s: Spring, dt: f64, speed: f64) {
     let w = s.w * speed
-    s.v = s.v + (w * w * (s.to - s.x) - 2.0 * s.z * w * s.v) * dt
-    s.x = s.x + s.v * dt
+    // A fast spring takes a long step in pieces, or it would fly apart.
+    let n = std.f64.max(1.0, std.f64.ceil(w * dt / 0.4))
+    let d = dt / n
+    for _ in 0..n.to_u64() {
+        s.v = s.v + (w * w * (s.to - s.x) - 2.0 * s.z * w * s.v) * d
+        s.x = s.x + s.v * d
+    }
 }
 pub fn Spring.put(mut s: Spring, x: f64) { s.x = x; s.v = 0.0 }
 pub fn Spring.rests(s: Spring) -> bool { std.f64.abs(s.v) < 0.08 && std.f64.abs(s.to - s.x) < 0.02 }
@@ -57,6 +62,8 @@ pub struct Goo {
     y: f64, blobs: Vec<Blob>, feel: Feel
     // How round every corner is, from 0 to HALF.
     round: f64
+    // How fast all of it moves.
+    pace: f64 = 1.0
 }
 
 /// Seconds until blood that is left alone begins to clot, and how long that takes.
@@ -161,11 +168,11 @@ pub fn Goo.step(mut g: Goo, dt: f64) {
     // Small steps, so that a slow screen does not make the springs explode.
     let n = std.f64.max(1.0, std.f64.ceil(dt / 0.004))
     for _ in 0..n.to_u64() {
-        let d = dt / n
+        let (d, k) = (dt / n, g.pace)
         g.fx.to = g.ax.x
-        g.ax.step(d, 1.0); g.ay.step(d, 1.0); g.ar.step(d, 1.0); g.fx.step(d, 1.0); g.film.step(d, 1.0)
-        g.foot.step(d, 1.0); g.tx.step(d, 1.0); g.ty.step(d, 1.0); g.dent.step(d, 1.0)
-        g.open.step(d, 1.0); g.side.step(d, 1.0); g.glass.step(d, 1.0)
+        g.ax.step(d, k); g.ay.step(d, k); g.ar.step(d, k); g.fx.step(d, k); g.film.step(d, k)
+        g.foot.step(d, k); g.tx.step(d, k); g.ty.step(d, k); g.dent.step(d, k)
+        g.open.step(d, k); g.side.step(d, k); g.glass.step(d, k)
     }
     g.beat_t = g.beat_t + dt
     if g.beat_t > 1.6 { g.beat = 0.0 }
@@ -191,7 +198,7 @@ pub fn Goo.top(g: Goo) -> f64 {
 }
 
 /// How many numbers the shader reads.
-pub const NUMBERS: u64 = 88
+pub const NUMBERS: u64 = 92
 /// The numbers the shader reads, laid out as `Bar` in win/blood.hlsl. `panel` is x, y, half width, half height.
 pub fn Goo.numbers(g: Goo, mut v: Vec<f32>, panel: Panel) {
     for i in 0..NUMBERS { v[i] = 0.0f32 }

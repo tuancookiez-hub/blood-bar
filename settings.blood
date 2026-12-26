@@ -6,7 +6,6 @@ priv const PAGE_TALL: f64 = 492.0
 priv const NAV_ITEM: f64 = 38.0
 priv const PAGES_OF: Vec<(u32, str)> = [(0xE713u32, "General"), (0xE790u32, "Appearance"), (0xE71Du32, "Bar"), (0xE721u32, "Start and search"), (0xEA8Fu32, "Notifications"), (0xE765u32, "Shortcuts"), (0xE945u32, "AI limits"), (0xEA18u32, "Privacy"), (0xE823u32, "Clock"), (0xE945u32, "Motion and type"), (0xE946u32, "About")]
 priv const PICK_LOOK: u64 = 782
-priv const PICK_CALM: u64 = 783
 priv const PICK_PLACE: u64 = 789
 priv const PICK_SIZE: u64 = 856
 priv const PICK_COLOUR: u64 = 860
@@ -55,10 +54,10 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
         rows.push(pick(PICK_TINT, "Glass", "Clear|Normal|Solid", c.tint))
+        for r in lo_glass_rows(b) { rows.push(r.clone()) }
         rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", c.colour))
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
         rows.push(card(round_row(c.round)))
-        rows.push(pick(PICK_CALM, "Motion", "Lively|Calm", if c.calm { 1 } else { 0 }))
         rows.push(card(Row.switch(ALBUM, "Music in the colour of its album", c.album)))
         rows.push(card(Row { note: "\u{203A}", ..Row.button(WALLS_OPEN, "Wallpaper") }))
     } else if b.page == 2 {
@@ -177,7 +176,6 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
         if at < 0.0 || at >= n.to_f64() { return true }
         let k = at.to_u64()
         if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
-        else if id == PICK_CALM { b.conf.calm = k == 1 }
         else if id == PICK_SHADE { b.conf.shade = k; let light = k == 1 || (k == 2 && !is_dark(b.s)); b.s.light = light }
         else if id == PICK_EDGE { b.conf.top = k == 1; edge_look(mut b) }
         else if id == PICK_TINT { b.conf.tint = k }

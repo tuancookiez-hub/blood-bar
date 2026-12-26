@@ -190,6 +190,8 @@ pub struct Screen {
     light: bool = false, cover_red: f64 = 0.6, cover_green: f64 = 0.6, cover_blue: f64 = 0.6
     // How large the user wants it, beside what Windows says of the screen.
     size: f64 = 1.0
+    // The typeface, when it is not the usual one. And the soft wallpaper for the glass: where the window begins on it, and how much of it a pixel is.
+    face: str = "", wall: u64 = 0, wall_view: u64 = 0, wall_x: f64 = 0.0, wall_y: f64 = 0.0, wall_across: f64 = 0.0, wall_down: f64 = 0.0
     // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
     // For tests: where the pointer is said to be.
     pretend: Option<(f64, f64)> = .None
@@ -320,6 +322,7 @@ fn Screen.release(mut s: Screen) needs { Os, Com, std.Unsafe } {
     if s.pen != 0 { let _ = Com.c1(at(s.pen, 74), s.pen, 0) }
     if s.context != 0 { let _ = Com.c0(at(s.context, 110), s.context); let _ = Com.c0(at(s.context, 111), s.context) }
     for i in 0..s.icons.len() { let_go(s.icons[i]); s.icons[i] = 0 }
+    lo_wall_free(mut s)
     for o in [s.still, s.ink, s.page, s.pen, s.painter_device, s.painter, s.sampler, s.blood_view, s.blood, s.target, s.raster, s.numbers, s.ps, s.vs, s.visual, s.composed, s.composer] { let_go(o) }
     if s.ready != 0 { let _ = Os.close_handle(s.ready) }
     for o in [s.chain, s.context, s.device] { let_go(o) }
@@ -532,6 +535,7 @@ pub fn Screen.begin(mut s: Screen, mut v: Vec<f32>, top: f64, grid: Vec<u16>, fr
     v[0] = s.w.to_f32()
     v[1] = s.h.to_f32()
     v[2] = s.scale.to_f32()
+    if s.wall_view != 0 { set_four(mut v, 88, s.wall_x, s.wall_y, s.wall_across, s.wall_down) }
     let _ = Com.upload_numbers(at(c, 48), c, s.numbers, 0, 0, v.view_of(), 0, 0)
     if free { let _ = Com.upload(at(c, 48), c, s.blood, 0, 0, grid.view_of(), COLS * 2, 0) }
     wipe(m, 64)
@@ -556,10 +560,11 @@ pub fn Screen.begin(mut s: Screen, mut v: Vec<f32>, top: f64, grid: Vec<u16>, fr
     let _ = Com.c3(at(c, 9), c, s.ps, 0, 0)
     put_long(m + 72, s.numbers)
     put_long(m + 80, s.blood_view)
-    put_long(m + 88, s.sampler)
+    put_long(m + 88, s.wall_view)
+    put_long(m + 96, s.sampler)
     let _ = Com.c3(at(c, 16), c, 0, 1, m + 72)
-    let _ = Com.c3(at(c, 8), c, 0, 1, m + 80)
-    let _ = Com.c3(at(c, 10), c, 0, 1, m + 88)
+    let _ = Com.c3(at(c, 8), c, 0, 2, m + 80)
+    let _ = Com.c3(at(c, 10), c, 0, 1, m + 96)
     let _ = Com.c2(at(c, 13), c, 3, 0)
     put_long(m + 64, 0)
     let _ = Com.c3(at(c, 33), c, 1, m + 64, 0)
@@ -637,7 +642,7 @@ fn Screen.colour(s: Screen, given: u32) needs { Com, std.Unsafe } {
 fn Screen.style(mut s: Screen, size: f64, weight: i32, icon: i32, align: i32) -> u64 needs { Com, std.Unsafe } {
     for t in s.styles { if t.size == size && t.weight == weight && t.icon == icon && t.align == align { return t.format } }
     let (font, none) = (s.m + 2048, s.m + 2040)
-    let _ = put_text(font, 100, if icon == 1i32 { "Segoe Fluent Icons" } else { "Segoe UI Variable Text" })
+    let _ = put_text(font, 100, if icon == 1i32 { "Segoe Fluent Icons" } else if s.face != "" { s.face.clone() } else { "Segoe UI Variable Text" })
     put(none, 0u32)
     if Com.text_format(at(s.writer, 15), s.writer, font, 0, weight.to_u64(), 0, 5, size.to_f32(), none, s.m + 512) < 0i32 { return 0 }
     let f = get_long(s.m + 512)

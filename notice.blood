@@ -108,7 +108,7 @@ priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     show_sheet(mut b, Sheet { which: .Notice, rows, wide, from: x })
     // The blood for it is taken from the bar, which gives way there.
     b.goo.pulse(x, 0.6)
-    if !b.conf.calm { b.goo.hit(x, 150.0) }
+    if lo_lively(b) { b.goo.hit(x, 150.0) }
     b.notice_until = now + STAYS
 }
 /// Before which island the bar parts so that both sides are about as long, or 0 when there is no room for `wide` between them.
