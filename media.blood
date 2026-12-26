@@ -22,8 +22,10 @@ pub struct Media {
     title: str, artist: str, playing: bool, cover: bool
     // The cover can come later than the title, so it is fetched some more times.
     fresh: u64
+    // The player that was chosen, or nothing for the active one.
+    want: str
 }
-pub fn Media.new() -> Media { Media { manager: 0, session: 0, waits: 0, op: 0, since: 0.0, next: 0.0, title: "", artist: "", playing: false, cover: false, fresh: 0 } }
+pub fn Media.new() -> Media { Media { manager: 0, session: 0, waits: 0, op: 0, since: 0.0, next: 0.0, title: "", artist: "", playing: false, cover: false, fresh: 0, want: "" } }
 pub fn Media.any(a: Media) -> bool { a.title != "" }
 
 /// A text of the newer parts of Windows, which is let go.
@@ -86,7 +88,7 @@ pub fn Media.tick(mut a: Media, mut s: Screen, now: f64) -> bool needs { Os, Com
         return false
     }
     let_go(a.session)
-    a.session = ask_for(a.manager, 6, m)
+    a.session = mu_session(a.manager, a.want, m)
     if a.session == 0 {
         let had = a.any()
         a.title = ""; a.artist = ""; a.playing = false; a.cover = false

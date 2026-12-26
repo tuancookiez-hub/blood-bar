@@ -98,6 +98,7 @@ priv fn quick_sheet(b: Bar, from: f64) -> Sheet {
     let rows: Vec<Row> = [Row.title("Quick settings"), Row { text: "Volume", ..Row.slider(VOLUME, if b.sound.muted { 0.0 } else { b.sound.level }) }]
     if b.quick.bright >= 0.0 { rows.push(Row { text: "Brightness", ..Row.slider(BRIGHT, b.quick.bright) }) }
     rows.push(Row.switch(MUTE, "Mute", b.sound.muted))
+    if b.mu.mic != 0 { rows.push(Row.switch(MU_MIC, "Microphone", b.mu.mic == 1)) }
     if b.quick.tooth != 0 { rows.push(Row.switch(TOOTH, "Bluetooth", b.quick.tooth_on)) }
     rows.push(Row.switch(DARK, "Dark mode in Windows", b.quick.dark))
     rows.push(Row.switch(HUSH, "Do not disturb", b.conf.quiet))

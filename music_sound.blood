@@ -1,0 +1,94 @@
+/// The wave beside the song, which moves with the sound, and the switch of the microphone.
+namespace bloodbar
+
+priv const ID_LOUD: (u64, u64) = (0x4b5b8c67c02216f6u64, 0x64003ee708d0009du64)
+/// Seconds between two pictures of the wave: never more than twelve in a second.
+priv const MU_BEAT: f64 = 0.084
+/// Quieter than this counts as silence.
+priv const MU_QUIET: f64 = 0.008
+/// Each bar has a height, a rhythm and a place to rest at when motion is calm.
+priv const MU_SHAPE: Vec<(f64, f64, f64)> = [(0.72, 5.3, 0.4), (1.0, 7.1, 0.8), (0.9, 6.1, 0.6), (0.62, 8.3, 0.3)]
+
+/// An object of the device in use, by its id: `flow` is 0 for what plays and 1 for what listens. 0 when there is none.
+priv fn mu_device(maker: u64, flow: u64, role: u64, id: (u64, u64), m: u64) -> u64 needs { Com, std.Unsafe } {
+    put_long(m + 512, 0)
+    if maker == 0 || Com.c3(at(maker, 4), maker, flow, role, m + 512) < 0i32 { return 0 }
+    let d = get_long(m + 512)
+    put_long(m + 512, 0)
+    let got = Com.c4(at(d, 3), d, put_id(m, id), 23, 0, m + 512) >= 0i32
+    let_go(d)
+    if got { get_long(m + 512) } else { 0 }
+}
+
+/// Reads whether the microphone hears: 0 there is none, 1 yes, 2 it is muted. `set` first mutes it (1) or lets it hear again (0).
+priv fn mu_mic(maker: u64, m: u64, set: u64) -> u64 needs { Com, std.Unsafe } {
+    let v = mu_device(maker, 1, 0, ID_VOLUME, m)
+    if v == 0 { return 0 }
+    if set < 2 { let _ = Com.c2(at(v, 14), v, set, 0) }
+    put(m + 512, 0u32)
+    let good = Com.c1(at(v, 15), v, m + 512) >= 0i32
+    let muted = get(m + 512) != 0u32
+    let_go(v)
+    if !good { 0 } else if muted { 2 } else { 1 }
+}
+/// A program listens, but there is nothing to hear.
+priv fn mu_deaf(b: Bar) -> bool { b.ear != "" && b.eye == "" && b.mu.mic == 2 }
+
+/// How far bar `i` goes up at this loudness, 0 to 1. Each has its own rhythm, so that one number looks like many.
+pub fn mu_bar(i: u64, peak: f64, now: f64) -> f64 {
+    if peak < MU_QUIET { return 0.0 }
+    let (high, speed, _) = MU_SHAPE[i]
+    std.f64.clamp(std.f64.sqrt(peak) * high * (0.68 + 0.32 * std.f64.sin(now * speed + i.to_f64() * 1.7)), 0.0, 1.0)
+}
+/// How loud it is, or below 0 when nobody tells.
+priv fn mu_peak(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
+    let m = b.s.m
+    if b.mu.meter == 0 || b.mu.meter_of != b.sound.device {
+        let_go(b.mu.meter)
+        b.mu.meter = mu_device(b.sound.maker, 0, 1, ID_LOUD, m)
+        b.mu.meter_of = b.sound.device.clone()
+    }
+    put_f(m + 512, 0.0)
+    if b.mu.meter == 0 || Com.c1(at(b.mu.meter, 3), b.mu.meter, m + 512) < 0i32 { let_go(b.mu.meter); b.mu.meter = 0; return -1.0 }
+    get_f(m + 512)
+}
+/// Lets the bars follow the sound. A picture is only asked for when one of them has moved.
+priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
+    if now < b.mu.wave_next { return }
+    let on = b.conf.is_on("wave", false) && !b.conf.calm
+    if !on || !b.media.playing || b.parts[4].1 <= 0.0 || b.sink.to > 0.5 {
+        b.mu.wave_next = now + 0.5
+        for s in mut b.mu.bars { s.put(0.0); s.to = 0.0 }
+        if !on && b.mu.meter != 0 { let_go(b.mu.meter); b.mu.meter = 0 }
+        return
+    }
+    let peak = mu_peak(mut b)
+    let (dt, still) = (std.f64.clamp(now - b.mu.wave_at, 0.0, 0.12), peak < MU_QUIET)
+    b.mu.wave_at = now
+    let rests = true
+    for i in 0..b.mu.bars.len() {
+        b.mu.bars[i].to = mu_bar(i, peak, now)
+        for _ in 0..16u64 { b.mu.bars[i].step(dt / 16.0, 1.0) }
+        if still && b.mu.bars[i].rests() { b.mu.bars[i].put(0.0) } else { rests = false }
+        if mu_high(b, i) != b.mu.drawn[i] { b.stale = true }
+    }
+    // Silence is listened to less often, and drawn not at all.
+    b.mu.wave_next = now + if peak < 0.0 { 3.0 } else if still && rests { 0.25 } else { MU_BEAT }
+}
+/// The height of a bar in half steps, from 0 to 20.
+priv fn mu_high(b: Bar, i: u64) -> u64 { (std.f64.clamp(if b.conf.calm { MU_SHAPE[i].2 } else { b.mu.bars[i].x }, 0.0, 1.0) * 20.0 + 0.5).to_u64() }
+/// The bars lie on the corner of the cover beside the title, so the island needs no more room. Without a cover they have its place to themselves.
+priv fn mu_bars(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
+    if !b.media.playing || !b.conf.is_on("wave", false) { return }
+    let (x, w) = b.parts[4]
+    let (left, size, y) = (x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, if b.media.cover { 1.0f64 } else { 1.8f64 }, b.goo.y)
+    // The middle of the four, and the line they stand around.
+    let (cx, cy) = if b.media.cover { (left + 34.0 - 11.0, y + 17.0 - 8.5) } else { (left + 17.0, y) }
+    if b.media.cover { b.s.block(cx - 11.0, cy - 8.5, 22.0, 17.0, 6.0, 0xd00c0406u32) }
+    for i in 0..b.mu.bars.len() {
+        let high = mu_high(b, i)
+        b.mu.drawn[i] = high
+        let tall = std.f64.max(high.to_f64() * 0.6, 2.0) * size
+        b.s.block(cx + ((i.to_f64() - 1.5) * 4.0 - 1.25) * size, cy - tall / 2.0, 2.5 * size, tall, 1.2 * size, red)
+    }
+}
