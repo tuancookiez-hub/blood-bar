@@ -4,7 +4,7 @@ namespace bloodbar
 priv const NAV: f64 = 186.0
 priv const PAGE_TALL: f64 = 492.0
 priv const NAV_ITEM: f64 = 38.0
-priv const PAGES_OF: Vec<(u32, str)> = [(0xE713u32, "General"), (0xE790u32, "Appearance"), (0xE71Du32, "Bar"), (0xE721u32, "Start and search"), (0xEA8Fu32, "Notifications"), (0xE765u32, "Shortcuts"), (0xE945u32, "AI limits"), (0xEA18u32, "Privacy"), (0xE823u32, "Clock"), (0xE945u32, "Motion and type"), (0xE946u32, "About")]
+priv const PAGES_OF: Vec<(u32, str)> = [(0xE713u32, "General"), (0xE790u32, "Appearance"), (0xE71Du32, "Bar"), (0xE721u32, "Start and search"), (0xEA8Fu32, "Notifications"), (0xE765u32, "Shortcuts"), (0xE945u32, "AI limits"), (0xEA18u32, "Privacy"), (0xE823u32, "Clock"), (0xE945u32, "Motion and type"), (0xE712u32, "More options"), (0xE946u32, "About")]
 priv const PICK_LOOK: u64 = 782
 priv const PICK_PLACE: u64 = 789
 priv const PICK_SIZE: u64 = 856
@@ -53,7 +53,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
         rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
-        rows.push(pick(PICK_TINT, "Glass", "Clear|Normal|Solid", c.tint))
+        rows.push(card(op_tint_row(b)))
         for r in lo_glass_rows(b) { rows.push(r.clone()) }
         rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", c.colour))
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
@@ -105,7 +105,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if main { rows.push(with_note(Row.switch(CLIPS_ON, "Remember what I copy", c.clips), "Until the bar ends. What programs mark as private is skipped")) }
         if main { rows.push(with_note(Row.switch(TIME_ON, "Count screen time", c.time), "Per program, kept 30 days on this PC. Under Processor")) }
         rows.push(card(Row { note: "\u{203A}", ..Row.button(DATA, "Open the folder with my settings") }))
-    } else if b.page == PAGE_CLOCK || b.page == PAGE_MOTION {
+    } else if b.page == PAGE_CLOCK || b.page == PAGE_MOTION || b.page == PAGE_MORE {
         // The rest of these come from the parts.
         if main && b.page == PAGE_CLOCK { rows.push(card(Row.switch(NEXT_UP, "Next appointment beside the date", c.next_up))) }
     } else {

@@ -4,7 +4,6 @@ namespace bloodbar
 /// `from` is who sent it: the name Windows has for that program, or a part of the bar, such as `clock:`.
 pub struct Notice { title: str, text: str, from: str = "" }
 /// Seconds a message stays.
-priv const STAYS: f64 = 8.0
 priv const SAID: str = "say.txt"
 
 /// What was already told about a limit: until when it runs, and how bad it was.
@@ -102,7 +101,7 @@ priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
             b.split_wide = slim
             show_sheet(mut b, Sheet { which: .Notice, rows: [Row { kind: .Note, id: NOTE_HERE, text: n.title.clone(), note: n.text.clone(), on: false }], wide: slim, from: x, flat: true })
             b.goo.pulse(x, 0.6)
-            b.notice_until = now + STAYS
+            b.notice_until = now + b.op.stays
             return
         }
     }
@@ -110,7 +109,7 @@ priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     // The blood for it is taken from the bar, which gives way there.
     b.goo.pulse(x, 0.6)
     if lo_lively(b) { b.goo.hit(x, 150.0) }
-    b.notice_until = now + STAYS
+    b.notice_until = now + b.op.stays
 }
 /// `parts` lie as they are seen, from left to right. Before which of them the bar parts so that both sides are about as long, or 0 when there is no room for `wide` between them.
 pub fn split_place(parts: Vec<(f64, f64)>, screen: f64, wide: f64) -> u64 {

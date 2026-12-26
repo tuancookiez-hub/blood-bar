@@ -92,6 +92,7 @@ priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
     if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else { rows.push(Row.button(PIN, "Pin to this bar")) }
     if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
     for r in ba_app_rows(b, i) { rows.push(r.clone()) }
+    rows.push(Row.button(OP_HIDE, "Hide from this bar"))
     Sheet { which: .AppMenu, rows, wide: 256.0, from: app_x(b, i) }
 }
 priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(TASKS, "Task Manager"), Row.button(BA_EXPLORER, "Restart Explorer"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 224.0, from } }
@@ -187,7 +188,7 @@ priv fn more_sheet(mut b: Bar) -> Sheet {
     b.hidden.clear()
     let rows: Vec<Row> = [Row.title("More apps")]
     for i in 0..b.apps.len() {
-        if app_x(b, i) > -4000.0 || b.hidden.len() == 14 { continue }
+        if op_off(b, i) || app_x(b, i) > -4000.0 || b.hidden.len() == 14 { continue }
         rows.push(Row { on: b.apps[i].windows.any({ w => w.front }), ..Row.picture(MORE + b.hidden.len(), b.apps[i].name, b.apps[i].slot) })
         b.hidden.push(b.apps[i].key.clone())
     }

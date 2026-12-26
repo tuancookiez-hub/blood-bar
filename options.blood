@@ -1,0 +1,301 @@
+/// The smaller choices: how long messages stay, who searches the web, a colour of your own, apps that are hidden or quiet, own pins in
+/// Start, the battery, and the first greeting.
+namespace bloodbar
+
+priv const OP: u64 = 5007000
+priv const OP_STAYS: u64 = OP + 1
+priv const OP_ENGINE: u64 = OP + 2
+priv const OP_FOCUS: u64 = OP + 3
+priv const OP_OWN: u64 = OP + 4
+priv const OP_ALL: u64 = OP + 5
+priv const OP_GROW: u64 = OP + 6
+priv const OP_PREVIEWS: u64 = OP + 7
+priv const OP_ROOM: u64 = OP + 8
+priv const OP_ASIDE: u64 = OP + 9
+priv const OP_GREET: u64 = OP + 10
+priv const OP_SHOW: u64 = OP + 11
+priv const OP_HEAR: u64 = OP + 12
+priv const OP_HIDE: u64 = OP + 13
+priv const OP_TINT: u64 = OP + 14
+priv const OP_LOOK: u64 = OP + 15
+priv const OP_DONE: u64 = OP + 16
+priv const OP_WELCOME: u64 = OP + 17
+priv const OP_SEAT: u64 = OP + 100
+priv const OP_GONE: str = "hidden.txt"
+priv const OP_QUIET: str = "quiet.txt"
+priv const OP_STARTS: str = "startpins.txt"
+priv const OP_SECONDS: Vec<f64> = [4.0, 8.0, 15.0]
+priv const OP_MINUTES: Vec<u64> = [25, 45, 60]
+priv const OP_ENGINES: Vec<(str, str)> = [("google", "https://www.google.com/search?q="), ("bing", "https://www.bing.com/search?q="), ("duckduckgo", "https://duckduckgo.com/?q=")]
+/// Glass is never clearer than this.
+priv const OP_CLEAR: f64 = 0.3
+
+pub struct OpState {
+    next: f64, stays: f64, tint: f64
+    all_apps: bool, grows: bool, previews: bool, room: bool, aside: bool
+    // A colour of the user's own for the liquid and a bright form of it for words, or 0.
+    own: u32, bright: u32, picking: bool
+    // Programs that do not show on the bar, apps whose messages do not pop up, and what is pinned in Start once that is a list of its own.
+    gone: Vec<str>, quiet: Vec<str>, starts: Vec<str>
+    battery: Option<u64>, plugged: bool, told: u64
+    welcome: f64
+}
+pub fn OpState.new() -> OpState { OpState { next: 0.0, stays: 8.0, tint: 0.82, all_apps: true, grows: true, previews: true, room: true, aside: true, own: 0u32, bright: 0u32, picking: false, gone: [], quiet: [], starts: [], battery: .None, plugged: false, told: 100, welcome: 0.0 } }
+
+priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { op_take(mut b); op_files(mut b) }
+priv fn op_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if b.op.welcome > 0.0 && now >= b.op.welcome && !is_open(b) && b.goo.open.x < 0.05 { b.op.welcome = 0.0; op_welcome(mut b) }
+    if now < b.op.next { return }
+    b.op.next = now + 2.0
+    // Given up without a colour.
+    if b.op.picking && b.co.window == 0 { b.op.picking = false }
+    // The bar on another screen may have changed them.
+    op_take(mut b)
+    op_files(mut b)
+}
+/// Takes the settings over, so that no picture has to look them up.
+priv fn op_take(mut b: Bar) needs { Shell, std.Unsafe } {
+    b.op.stays = OP_SECONDS[op_at(b, "messages stay", 1)]
+    b.op.all_apps = b.conf.is_on("all apps", true)
+    b.op.grows = b.conf.is_on("icons grow", true)
+    b.op.previews = b.conf.is_on("previews", true)
+    b.op.room = b.conf.is_on("keep room", true)
+    b.op.aside = b.conf.is_on("step aside", true)
+    b.op.tint = std.f64.clamp((std.num.parse_f64(b.conf.get("glass solid", "")) ?? TINTS[b.conf.tint].1 * 100.0) / 100.0, OP_CLEAR, 1.0)
+    let own = b.conf.get("own colour", "")
+    let rgb = if own == "windows" { op_windows_colour(b.s) } else { op_hex(own) ?? 0u32 }
+    if rgb != b.op.own { b.op.own = rgb; b.op.bright = if rgb == 0u32 { 0u32 } else { op_bright(rgb) }; b.unwritten = true; b.stale = true }
+}
+/// Which of three choices.
+priv fn op_at(b: Bar, key: str, or: u64) -> u64 { std.num.min(std.text.parse_u64(b.conf.get(key, "$or")) ?? or, 2) }
+priv fn op_files(mut b: Bar) needs { Os, std.Unsafe } {
+    let gone = lines_read(b.s, b.home, OP_GONE)
+    if gone != b.op.gone { b.op.gone = gone; b.rescan = b.s.now() + 0.05; b.listed = "?" }
+    b.op.quiet = lines_read(b.s, b.home, OP_QUIET)
+    let starts = lines_read(b.s, b.home, OP_STARTS)
+    if starts != b.op.starts { b.op.starts = starts; op_starts_take(mut b) }
+}
+
+priv fn op_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    let rows: Vec<Row> = []
+    if page == PAGE_LIMITS { for i in 0..std.num.min(b.accounts.len(), 3) { rows.push(pick(OP_SEAT + i, b.accounts[i].name, "On the bar|In its panel", if op_seat(b, b.accounts[i].name) { 0 } else { 1 })) } }
+    if page == PAGE_ABOUT { rows.push(card(Row.button(OP_WELCOME, "Show the welcome again"))) }
+    if page != PAGE_MORE { return rows }
+    let own = b.conf.get("own colour", "")
+    rows.push(pick(OP_STAYS, "Messages stay", "4 s|8 s|15 s", op_at(b, "messages stay", 1)))
+    rows.push(pick(OP_ENGINE, "Search with", "Google|Bing|DuckDuckGo", op_at(b, "engine", 0)))
+    rows.push(pick(OP_FOCUS, "Focus lasts", "25 min|45 min|60 min", op_at(b, "focus lasts", 0)))
+    rows.push(pick(OP_OWN, "Colour of your own", "Off|As Windows|Pick one", if own == "" { 0 } else if own == "windows" { 1 } else { 2 }))
+    for (id, text, key, or) in [(OP_ALL, "All apps in Start", "all apps", true), (OP_GROW, "Icons grow under the pointer", "icons grow", true), (OP_PREVIEWS, "Previews when pointing at an app", "previews", true), (OP_ROOM, "Keep windows clear of the bar", "keep room", true), (OP_ASIDE, "Step aside for full screen", "step aside", true), (OP_GREET, "Greet me by name", "greet", false)] { rows.push(card(Row.switch(id, text, b.conf.is_on(key, or)))) }
+    if b.op.gone.len() > 0 { rows.push(card(Row { note: "Show", ..Row.button(OP_SHOW, "Hidden apps: ${b.op.gone.len()}") })) }
+    if b.op.quiet.len() > 0 { rows.push(card(Row { note: "Clear", ..Row.button(OP_HEAR, "Quiet apps: ${b.op.quiet.len()}") })) }
+    rows
+}
+priv fn op_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if id == OP_STAYS { b.conf.put("messages stay", "$k") }
+    else if id == OP_ENGINE { b.conf.put("engine", "$k") }
+    else if id == OP_FOCUS { b.conf.put("focus lasts", "$k") }
+    else if id == OP_ALL { b.conf.flip("all apps", true) }
+    else if id == OP_GROW { b.conf.flip("icons grow", true) }
+    else if id == OP_PREVIEWS { b.conf.flip("previews", true) }
+    else if id == OP_ROOM { b.conf.flip("keep room", true) }
+    else if id == OP_ASIDE { b.conf.flip("step aside", true) }
+    else if id == OP_GREET { b.conf.flip("greet", false) }
+    else if id == OP_OWN {
+        if k == 2 { shut(mut b); b.op.picking = true; co_pick_begin(mut b); return }
+        b.conf.put("own colour", if k == 1 { "windows" } else { "" })
+    }
+    else if id == OP_SHOW { b.op.gone.clear(); let _ = lines_write(b.s, b.home, OP_GONE, b.op.gone); b.listed = "?"; b.rescan = b.s.now() + 0.05 }
+    else if id == OP_HEAR { b.op.quiet.clear(); let _ = lines_write(b.s, b.home, OP_QUIET, b.op.quiet) }
+    else if id == OP_HIDE {
+        let key = b.menu_key.clone()
+        if !b.op.gone.contains(key) { b.op.gone.push(key) }
+        let _ = lines_write(b.s, b.home, OP_GONE, b.op.gone)
+        shut(mut b)
+        b.notices.push(Notice { title: "Hidden from the bar", text: "Settings, More options brings it back" })
+    }
+    else if id == OP_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if k == 1 { 1.0 } else { 0.0 }; b.sheet.rows = op_welcome_rows(b) }
+    else if id == OP_DONE { shut(mut b) }
+    else if id == OP_WELCOME { shut(mut b); b.op.welcome = b.s.now() + 0.5 }
+    else if id >= OP_SEAT && id - OP_SEAT < b.accounts.len() { let name = b.accounts[id - OP_SEAT].name.clone(); b.conf.put("seat $name", if k == 1 { "panel" } else { "bar" }) }
+    op_take(mut b)
+    arrange(mut b)
+}
+/// Does this account stand on the bar? In its panel it always does.
+priv fn op_seat(b: Bar, name: str) -> bool { b.conf.get("seat $name", "bar") != "panel" }
+/// Does a bar that never hides keep the windows away from its place?
+priv fn op_room(b: Bar) -> bool { b.conf.hide == 0 && b.op.room }
+
+// ---- how solid the glass is ----
+priv fn op_tint_row(b: Bar) -> Row { Row { text: "Solid glass", note: percent(b.op.tint), ..Row.slider(OP_TINT, (b.op.tint - OP_CLEAR) / (1.0 - OP_CLEAR)) } }
+priv fn op_tint_along(mut b: Bar) {
+    if !has_side(b) { return }
+    let v = slider_after(page_part(side_place(b).panel, b.child.nav), b.px, LABEL)
+    let t = std.f64.floor((OP_CLEAR + v * (1.0 - OP_CLEAR)) * 100.0 + 0.5) / 100.0
+    if t == b.op.tint { return }
+    b.op.tint = t
+    b.conf.put("glass solid", "${(t * 100.0 + 0.5).to_u64()}")
+    for i in 0..b.child.rows.len() { if b.child.rows[i].id == OP_TINT { b.child.rows[i] = card(op_tint_row(b)) } }
+    b.stale = true
+}
+
+// ---- a colour of the user's own ----
+/// `#A1B2C3`, or nothing when it is no colour.
+pub fn op_hex(t: str) -> Option<u32> {
+    if t.len() != 7 || !t.starts_with("#") { return .None }
+    let n = 0u32
+    for i in 1..7u64 {
+        let c = t.byte(i).to_u32()
+        let d = if c >= 48u32 && c <= 57u32 { c - 48u32 } else if c >= 65u32 && c <= 70u32 { c - 55u32 } else if c >= 97u32 && c <= 102u32 { c - 87u32 } else { return .None }
+        n = n * 16u32 + d
+    }
+    .Some(n | 0xff000000u32)
+}
+priv fn op_part(rgb: u32, shift: u32) -> f64 { ((rgb >> shift) & 255u32).to_f64() }
+/// What the red of the blood is multiplied with to become this colour.
+pub fn op_dye(rgb: u32) -> (f64, f64, f64) {
+    let (r, g, c) = (op_part(rgb, 16u32), op_part(rgb, 8u32), op_part(rgb, 0u32))
+    let most = std.f64.max(std.f64.max(r, std.f64.max(g, c)), 1.0)
+    (1.2 * std.f64.pow(r / most, 1.6), 1.2 * std.f64.pow(g / most, 1.6), 1.2 * std.f64.pow(c / most, 1.6))
+}
+/// Light enough to read on a dark ground.
+pub fn op_bright(rgb: u32) -> u32 {
+    let (r, g, c) = (op_part(rgb, 16u32), op_part(rgb, 8u32), op_part(rgb, 0u32))
+    let most = std.f64.max(std.f64.max(r, std.f64.max(g, c)), 1.0)
+    let out = 255u32
+    for x in [r, g, c] { out = out * 256u32 + (255.0 * (0.36 + 0.64 * x / most) + 0.5).to_u32() }
+    out
+}
+/// Windows can take this one from the wallpaper by itself.
+priv fn op_windows_colour(s: Screen) -> u32 needs { Shell, std.Unsafe } {
+    let m = s.m
+    let _ = put_text(m + 1024, 100, "Software\\Microsoft\\Windows\\DWM")
+    let _ = put_text(m + 2048, 40, "AccentColor")
+    put(m, 4u32)
+    if Shell.registry(-2147483647i64, m + 1024, m + 2048, 0x10u32, 0, m + 4096, m) != 0i32 { return 0u32 }
+    co_turn(get(m + 4096)) | 0xff000000u32
+}
+/// A colour was taken from the screen. True when it was meant for the bar.
+priv fn op_took(mut b: Bar, hex: str) -> bool needs { Os, Shell, std.Unsafe } {
+    if !b.op.picking { return false }
+    b.op.picking = false
+    b.conf.put("own colour", hex)
+    save(b)
+    op_take(mut b)
+    b.notices.push(Notice { title: hex.clone(), text: "The colour of the bar now" })
+    true
+}
+
+// ---- apps ----
+/// Is this app nowhere on the bar? Either the user hid it, or it is only pinned in Start.
+priv fn op_off(b: Bar, i: u64) -> bool {
+    if b.op.gone.len() > 0 && b.op.gone.contains(b.apps[i].key) { return true }
+    b.apps[i].start && !b.apps[i].pinned && b.apps[i].windows.len() == 0 && b.apps[i].hop <= 0.0
+}
+/// Lines as in added.txt, after a first one that says that there is a list.
+pub fn op_starts_put(mut apps: Vec<App>, lines: Vec<str>) {
+    for a in mut apps { a.start = false }
+    for l in lines {
+        let f = l.split("\t")
+        if f.len() < 4 || f[0] == "" { continue }
+        let there = false
+        for a in mut apps { if a.key == f[0] || same_program(a.key, f[0]) { a.start = true; there = true } }
+        if !there { let a = new_app(f[0], f[1], f[2], f[3], false); a.start = true; if f.len() > 4 { a.icon = f[4].clone() }; apps.push(a) }
+    }
+}
+priv fn op_starts_take(mut b: Bar) needs { Os, std.Unsafe } { let lines = b.op.starts.clone(); op_starts_put(mut b.apps, lines); b.listed = "?"; b.rescan = b.s.now() + 0.05; b.stale = true }
+/// What is pinned in Start: its own list, or the pins of the bar as long as there is none.
+priv fn op_start_pins(b: Bar, most: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if b.op.starts.len() == 0 { for i in 0..b.apps.len() { if b.apps[i].pinned && out.len() < most { out.push(i) } }; return out }
+    for l in b.op.starts {
+        let key = l.split("\t")[0].clone()
+        for i in 0..b.apps.len() { if b.apps[i].start && out.len() < most && !out.contains(i) && (b.apps[i].key == key || same_program(b.apps[i].key, key)) { out.push(i) } }
+    }
+    out
+}
+priv fn op_in_start(b: Bar, key: str) -> bool { if b.op.starts.len() == 0 { is_pinned(b, key) } else { b.op.starts.any({ l => l.starts_with("$key\t") }) } }
+/// Pins to Start or takes the pin away. The first time the list begins with what is there already.
+priv fn op_start_flip(mut b: Bar, p: Picked) needs { Os, Shell, std.Unsafe, Com } {
+    let there = op_in_start(b, p.key)
+    let lines = b.op.starts.clone()
+    if lines.len() == 0 {
+        lines.push("own list")
+        for i in op_start_pins(b, 12) { let a = b.apps[i].clone(); lines.push("${a.key}\t${a.id}\t${a.name}\t${a.launch}${if a.icon != a.launch { "\t${a.icon}" } else { "" }}") }
+    }
+    let key = p.key.clone()
+    lines.retain(|l| !l.starts_with("$key\t"))
+    if !there {
+        let picture = if steam_number(p.id) != "" { "\t${program_picture(b.s, Program { name: p.name.clone(), id: p.id.clone() })}" } else { "" }
+        lines.push("${p.key}\t${p.id}\t${p.name}\t${p.launch}$picture")
+    }
+    b.op.starts = lines
+    let _ = lines_write(b.s, b.home, OP_STARTS, b.op.starts)
+    op_starts_take(mut b)
+    look_at_windows(mut b)
+}
+
+// ---- words ----
+/// The same answer, from the search engine the user wants.
+priv fn op_search(b: Bar, a: Answer) -> Answer { Answer { text: a.text.clone(), sign: a.sign, act: a.act.replace(OP_ENGINES[0].1, OP_ENGINES[op_at(b, "engine", 0)].1) } }
+/// `focus` alone, for as long as the settings say.
+priv fn op_focus(b: Bar) -> Vec<Answer> {
+    if b.start.query.trim().lower() != "focus" { return [] }
+    let n = OP_MINUTES[op_at(b, "focus lasts", 0)]
+    [Answer { text: "Focus for $n minutes, messages wait", sign: 0xE916u32, act: "focus:${n * 60}" }]
+}
+/// `, Name` behind the greeting. `x name = ` in settings.txt is another one than that of the Windows account.
+priv fn op_name(b: Bar) -> str {
+    if !b.conf.is_on("greet", false) { return "" }
+    let own = b.conf.get("name", "")
+    if own != "" { return ", $own" }
+    let f = b.home.split("\\")
+    if f.len() > 2 { ", ${f[2]}" } else { "" }
+}
+/// A right click on a message: its app no longer speaks up, or does so again.
+priv fn op_quiet_flip(mut b: Bar, id: u64) needs { Os, std.Unsafe } {
+    let app = ""
+    for l in b.inbox.list { if l.id == id { app = l.app.clone() } }
+    if app == "" { return }
+    let was = b.op.quiet.contains(app)
+    if was { b.op.quiet.retain(|q| q != app) } else { b.op.quiet.push(app.clone()) }
+    let _ = lines_write(b.s, b.home, OP_QUIET, b.op.quiet)
+    b.notices.push(Notice { title: if was { "$app speaks up again" } else { "$app is quiet now" }, text: if was { "" } else { "Its messages only wait in the list" } })
+}
+
+// ---- the battery ----
+/// Told once at 20% and once at 10%.
+pub fn op_low(level: u64, plugged: bool, told: u64) -> u64 { if plugged || level > 25 { 100 } else if level <= 10 { 10 } else if level <= 20 { std.num.min(told, 20) } else { told } }
+priv fn op_power(mut b: Bar, n: Numbers) {
+    b.op.battery = n.battery
+    b.op.plugged = n.plugged
+    if n.battery is .Some(level) {
+        let told = op_low(level, n.plugged, b.op.told)
+        if told < b.op.told && b.s.side == "" { b.notices.push(Notice { title: "Battery at $level%", text: "Time to plug it in" }) }
+        b.op.told = told
+    }
+}
+priv fn op_power_wide(mut b: Bar) -> f64 needs { Com, std.Unsafe } { if b.op.battery is .Some(_) { 24.0 + b.s.width(13.0, 600i32, "100%") + 10.0 } else { 0.0 } }
+/// Draws it at `x`, and answers where the date begins.
+priv fn op_power_write(mut b: Bar, x: f64, y: f64) -> f64 needs { Com, std.Unsafe } {
+    if b.op.battery is .Some(level) {
+        let step = std.num.min(level / 10, 10).to_u32()
+        let sign = if b.op.plugged { if step == 10u32 { 0xEA93u32 } else if step == 9u32 { 0xE83Eu32 } else { 0xE85Au32 + step } } else if step == 10u32 { 0xE83Fu32 } else { 0xE850u32 + step }
+        b.s.sign(x - 2.0, y - 10.0, 16.0, if level <= 20 && !b.op.plugged { 0xffffb84du32 } else { BONE }, sign)
+        b.s.write(x + 24.0, y - HALF, 50.0, HALF * 2.0, 13.0, 600i32, 0i32, BONE, "$level%")
+    }
+    x + op_power_wide(mut b)
+}
+
+// ---- the first time ----
+priv fn op_welcome_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
+    let rows: Vec<Row> = [Row.title("Welcome to Blood bar"), Row.text("Everything stays on this PC. Nothing goes online.", "")]
+    rows.push(pick(OP_LOOK, "Look", "Blood|Glass", if b.conf.glass { 1 } else { 0 }))
+    rows.push(with_note(Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), "The bar is there as soon as you sign in"))
+    rows.push(with_note(Row.switch(REPLACE, "Replace the taskbar", b.replaced), "It asks once more, and you can always go back"))
+    for t in ["Right-click the bar for its settings", "Drag islands and apps into the order you like", "Type in Start: apps, sums, timer 10, focus 25"] { rows.push(Row.text(t, "")) }
+    rows.push(Row { note: "\u{203A}", ..Row.button(SETTINGS, "All settings") })
+    rows.push(Row.button(OP_DONE, "Done"))
+    rows
+}
+priv fn op_welcome(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } { let s = Sheet { which: .BarMenu, rows: op_welcome_rows(b), wide: 460.0, from: b.s.wide() / 2.0 }; show_sheet(mut b, move s) }

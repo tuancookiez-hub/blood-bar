@@ -47,7 +47,7 @@ priv fn ba_always(mut b: Bar, now: f64) needs { Os, Shell, Care, BaOs, std.Unsaf
     let game = ba_in_front(mut b) && !is_open(b) && !b.dragging && !b.ba.moves && !b.tray_moves
     if game == b.ba.aside { return }
     b.ba.aside = game
-    let hidden = game || covered(b.s)
+    let hidden = game || (b.op.aside && covered(b.s))
     if hidden != b.covered { b.covered = hidden; b.s.show(!hidden); b.stale = true }
 }
 

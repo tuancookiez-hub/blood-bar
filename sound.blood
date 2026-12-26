@@ -206,7 +206,7 @@ priv fn sound_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
 }
 priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe, Care } {
     b.sliding = false
-    if b.slides == ROUND { save(b) }
+    if b.slides == ROUND || b.slides == OP_TINT { save(b) }
     if b.slides == MU_SEEK { b.mu.seek = b.mu.hold }
     // The screen is told once, when the slider is let go.
     if b.slides == BRIGHT { let side = if b.s.side == "" { "main" } else { b.s.side.clone() }; let _ = spawn(b.s, "--bright ${std.text.fmt_f64_fixed(b.quick.bright, 3)} $side") }
@@ -215,9 +215,9 @@ priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe, Care } {
 priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     if !b.sliding { return }
     if b.slides == MU_SEEK { mu_slide(mut b); return }
-    if b.slides == ROUND {
+    if b.slides == ROUND || b.slides == OP_TINT {
         // Written down when it is let go, not at every step.
-        if !is_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { slide_end(mut b) } else { round_along(mut b) }
+        if !is_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { slide_end(mut b) } else if b.slides == ROUND { round_along(mut b) } else { op_tint_along(mut b) }
         return
     }
     if quick_open(b) {

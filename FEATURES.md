@@ -2,7 +2,7 @@
 
 Checked against Smooth 0.4.0, commit bb7839b: its README, changelog, settings, list of actions, menus and panel texts.
 
-**Mockup**: shown = visible with sample behaviour, partly = some of it, no = not drawn yet. Done: x = works in the Blood version, ~ = partly.
+**Mockup**: shown = visible with sample behaviour, partly = some of it, no = not drawn yet. Done: x = tried and works in the Blood version, ~ = built, but not all of it tried yet.
 
 **Stages**: 1 = beside the normal taskbar, 2 = replaces the taskbar safely, 3 = Start, keys, music and quick settings, 4 = extras. "left out" = not planned for now.
 
@@ -15,7 +15,7 @@ The app never connects to the internet. No updater, weather, GitHub, online cale
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on).
 
-Total: 101 feature lines, 96 planned and 5 left out.
+Total: 111 feature lines, 105 planned and 6 left out.
 
 ## Look and layout, decided
 
@@ -24,6 +24,7 @@ Total: 101 feature lines, 96 planned and 5 left out.
   passes a click on as a double heartbeat, and clots dark when left alone. Hardly any bounce.
 - Pulled blood is part of the bar: its own edge stretches, the bar sinks beside it, it breaks, and the hollow fills. Never drops from behind.
 - Clear space above the icons (bar 48 high, icons 24). Order: disk, memory, processor, apps, music with Spotifast in it, Claude, clock.
+- The tray and the speaker are an island of their own, after the processor. The clock has a wide panel with the month beside the rest.
 
 ## Bar and layout
 
@@ -190,6 +191,26 @@ Total: 101 feature lines, 96 planned and 5 left out.
 | [~] | Recovers when Explorer restarts | no | 2 |
 | [x] | Install and uninstall | no | 4 |
 | - | Update check with checksum and roll-back | no | left out: online |
+
+## Smaller choices
+
+| Done | Feature | Mockup | Stage |
+|---|---|---|---|
+| [~] | Battery on the clock's island, told at 20% and 10% | no | 3 |
+| [~] | Hide an app from the bar | no | 4 |
+| [~] | Quiet one app's messages: right-click a message | no | 4 |
+| [~] | How long messages stay, how long `focus` lasts | no | 4 |
+| [~] | Search with Google, Bing or DuckDuckGo | no | 4 |
+| [~] | Own pins in Start, all apps there or not | no | 4 |
+| [~] | Own colour: as Windows, or picked from the screen | no | 4 |
+| [~] | Slider for how solid the glass is | no | 4 |
+| [~] | Switches: growing icons, previews, room for the bar, full screen, greeting by name | no | 4 |
+| [~] | Which AI accounts stand on the bar | no | 4 |
+
+## Not possible or left out
+
+- Live blur of the windows behind the bar: Windows offers no public way for this kind of window. The wallpaper is blurred instead.
+- Ctrl + right-click on a tray icon opens the bar's own menu for it, because a plain right-click belongs to the program.
 
 ## Limits Smooth has too
 

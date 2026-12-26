@@ -16,6 +16,7 @@ cbuffer Bar : register(b0) {
     float4 P;                        // 1 when the bar is at the top: then all of it is mirrored
     float4 X;                        // the soft wallpaper: where the window begins on it, and how much of it a pixel is; 0 when there is none
     float4 B8;                       // the eighth island
+    float4 I;                        // a colour of the user's own as what red is multiplied with, and 1 when there is one
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -203,7 +204,8 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     c += float3(0.42, 0.03, 0.05) * pow(max(dot(n, normalize(float3(0.36, 0.80, 0.45))), 0), 14) * (0.22 + 0.5 * thin) * (1 - dry);
     c += float3(0.8, 0.16, 0.16) * pow(s, 22) * lerp(0.13, 0.04, dry);
     // Another colour: what is red beyond its grey becomes that one, and the light on it stays white.
-    if (J.z > 0.5) c = c.g + max(c.r - c.g, 0) * (J.z < 1.5 ? float3(0.10, 0.36, 1.30) : J.z < 2.5 ? float3(0.26, 0.86, 0.06) : float3(0.66, 0.12, 1.15));
+    if (I.w > 0.5) c = c.g + max(c.r - c.g, 0) * I.rgb;
+    else if (J.z > 0.5) c = c.g + max(c.r - c.g, 0) * (J.z < 1.5 ? float3(0.10, 0.36, 1.30) : J.z < 2.5 ? float3(0.26, 0.86, 0.06) : float3(0.66, 0.12, 1.15));
     // The island with the music takes the colour of the album.
     if (V.y >= 0) c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * smoothstep(5, -7, abs(p.x - B[4].x) - B[4].z) * step(T.y - 5, p.y));
     // By daylight it is pale like plasma, with the colour left at its rim and in thin threads.

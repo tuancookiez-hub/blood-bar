@@ -58,7 +58,7 @@ priv fn should_hide(mut b: Bar, now: f64) -> bool needs { Shell, std.Unsafe } {
 }
 priv fn hide_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, std.Unsafe } {
     // Only a bar that stays keeps the windows away from its place.
-    let room = b.conf.hide == 0
+    let room = op_room(b)
     if b.s.whole && room != b.keeps_room { b.keeps_room = room; strip_take(b.s, room) }
     let to = if should_hide(mut b, now) { 1.0 } else { 0.0 }
     if to != b.sink.to {

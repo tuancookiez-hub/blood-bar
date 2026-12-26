@@ -183,7 +183,7 @@ priv fn replace(mut b: Bar) -> bool needs { Os, Com, Shell, Care, std.Unsafe, Tr
     if !guard_start(b.s) || !hide_taskbar(b.s, b.home) { return false }
     b.replaced = true
     b.s.whole = true
-    strip_take(b.s, b.conf.hide == 0)
+    strip_take(b.s, op_room(b))
     tray_open(mut b, true)
     b.s.broken = true
     true

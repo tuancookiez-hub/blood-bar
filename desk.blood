@@ -267,7 +267,7 @@ pub fn covered(s: Screen) -> bool needs { Os, Shell, std.Unsafe } {
 }
 
 @derive(Copy)
-pub struct Numbers { idle: f64, busy: f64, memory: f64, memory_free: f64, disk_free: f64, disk: f64, battery: Option<u64>, own: f64 }
+pub struct Numbers { idle: f64, busy: f64, memory: f64, memory_free: f64, disk_free: f64, disk: f64, battery: Option<u64>, plugged: bool, own: f64 }
 /// Processor times count from the start of Windows, in units of 100 ns. `own` is this program's, in ms.
 pub fn numbers_now(s: Screen) -> Numbers needs { Shell, std.Unsafe } {
     let m = s.m
@@ -286,7 +286,8 @@ pub fn numbers_now(s: Screen) -> Numbers needs { Shell, std.Unsafe } {
     wipe(m, 16)
     let _ = Shell.power(m)
     let (flag, percent) = (get_byte(m + 1), get_byte(m + 2).to_u64())
-    Numbers { idle, busy: all - idle, memory, memory_free, disk_free, disk, battery: if flag & 128u8 == 0u8 && percent <= 100 { .Some(percent) } else { .None }, own }
+    let plugged = get_byte(m) == 1u8
+    Numbers { idle, busy: all - idle, memory, memory_free, disk_free, disk, battery: if flag & 128u8 == 0u8 && percent <= 100 { .Some(percent) } else { .None }, plugged, own }
 }
 /// The day and the time, and whether it is told as 7:21 PM. `how` is 0 for the way Windows is set, 1 for 12 hours, 2 for 24.
 pub fn clock_now(s: Screen, how: u64) -> (str, str, bool) needs { Shell, std.Unsafe } {

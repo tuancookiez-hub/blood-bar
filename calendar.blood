@@ -54,7 +54,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     let hour = get(b.s.m + 8) & 0xFFFFu32
     let hello = if hour < 5u32 { "Good night" } else if hour < 12u32 { "Good morning" } else if hour < 18u32 { "Good afternoon" } else { "Good evening" }
     let (_, _, day) = today(b.s)
-    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: hello, note: "$day ${MONTHS[(month - 1i64).to_u64()]} $year", on: false }]
+    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: "$hello${op_name(b)}", note: "$day ${MONTHS[(month - 1i64).to_u64()]} $year", on: false }]
     let runs = b.timer_ends > 0.0
     if b.conf.see_timer || runs { for r in timer_rows(b) { rows.push(r.clone()) } }
     let n = b.inbox.list.len()

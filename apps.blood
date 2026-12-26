@@ -12,6 +12,8 @@ pub struct App {
     calls: bool, grow: Spring, hop: f64
     // How far it still is from its place, after others moved.
     slide: Spring
+    // Pinned in Start, which may be all that keeps it here.
+    start: bool = false
 }
 
 priv const EXPLORER: str = "c:\\windows\\explorer.exe"
@@ -96,7 +98,7 @@ pub fn update_apps(mut apps: Vec<App>, windows: str) {
     }
     let i: u64 = 0
     while i < apps.len() {
-        if apps[i].windows.len() == 0 && !apps[i].pinned && apps[i].hop <= 0.0 { let _ = apps.remove(i) catch { _ => { break } } } else { i = i + 1 }
+        if apps[i].windows.len() == 0 && !apps[i].pinned && !apps[i].start && apps[i].hop <= 0.0 { let _ = apps.remove(i) catch { _ => { break } } } else { i = i + 1 }
     }
 }
 

@@ -146,9 +146,7 @@ priv fn start_grid(b: Bar) -> bool { b.start.query.trim() == "" && b.start.progr
 /// How many programs show at once, and how many make a row.
 priv fn start_page(b: Bar) -> (u64, u64) { if start_grid(b) { (ACROSS * st_deep(b), ACROSS) } else { (START_ROWS, 1) } }
 priv fn start_pins(b: Bar) -> Vec<u64> {
-    let out: Vec<u64> = []
-    for i in 0..b.apps.len() { if b.apps[i].pinned && out.len() < ACROSS * 2 { out.push(i) } }
-    out
+    op_start_pins(b, ACROSS * 2)
 }
 priv fn tiles(id: u64) -> Row { Row { kind: .Tiles, id, text: "", note: "", on: false } }
 priv fn grid_sheet(b: Bar) -> Sheet {
@@ -157,8 +155,8 @@ priv fn grid_sheet(b: Bar) -> Sheet {
     if pins > 0 { rows.push(Row.title("Pinned")) }
     for k in 0..(pins + ACROSS - 1) / ACROSS { rows.push(tiles(TILE_PINS + k)) }
     for r in st_recent_rows(b) { rows.push(r.clone()) }
-    rows.push(Row.title("All apps"))
-    for k in 0..st_deep(b) { rows.push(tiles(TILE_ALL + k)) }
+    if b.op.all_apps { rows.push(Row.title("All apps")) }
+    for k in 0..if b.op.all_apps { st_deep(b) } else { 0 } { rows.push(tiles(TILE_ALL + k)) }
     let ask = if b.start.sure > 0 { "Press again to ${POWERS[b.start.sure - 1].1}" } else { "" }
     rows.push(Row { kind: .Power, id: POWER, text: ask, note: "", on: false, slot: b.start.sure })
     Sheet { which: .Start, rows, wide: 620.0, from: start_x(b) }
@@ -220,10 +218,11 @@ priv fn start_find(mut b: Bar) {
     // Its menu goes with the list.
     if has_side(b) { b.goo.side.to = 0.0 }
     let (first, last) = answers_for(b.start.query)
+    for a in op_focus(b) { first.push(a.clone()) }
     let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
     for i in find(b.start.programs, b.start.query) { all.push(i) }
     for a in st_files(b, b.start.query) { all.push(ANSWER + first.len()); first.push(a.clone()) }
-    for a in last { all.push(ANSWER + first.len()); first.push(a.clone()) }
+    for a in last { all.push(ANSWER + first.len()); first.push(op_search(b, a)) }
     b.start.answers = first
     b.start.found = all
     b.start.chosen = 0
@@ -256,7 +255,7 @@ priv fn start_run(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe, Look, 
 }
 priv fn start_move(mut b: Bar, by: i64) {
     let n = b.start.found.len().to_i64()
-    if n == 0i64 { return }
+    if n == 0i64 || (start_grid(b) && !b.op.all_apps) { return }
     let to = b.start.chosen.to_i64() + by
     b.start.chosen = (if to < 0i64 { 0i64 } else if to >= n { n - 1i64 } else { to }).to_u64()
     b.start.moved = true
@@ -277,6 +276,7 @@ priv fn start_wheel(mut b: Bar, turned: f64) {
 priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look, CoOs } {
     if !start_open(b) { return }
     if c == 27u32 { shut(mut b); return }
+    if c == 13u32 && start_grid(b) && !b.op.all_apps { return }
     if c == 13u32 { if b.start.chosen < b.start.found.len() { let i = b.start.found[b.start.chosen]; start_run(mut b, i) }; return }
     // Control and Enter: as administrator.
     if c == 10u32 {

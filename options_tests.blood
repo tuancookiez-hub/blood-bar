@@ -1,0 +1,21 @@
+namespace bloodbar
+
+test "a colour of one's own" {
+    assert op_hex("#0a1B2c") == .Some(0xff0a1b2cu32) && op_hex("#12345") is .None && op_hex("#12345g") is .None && op_hex("") is .None
+    let (r, g, c) = op_dye(0xff0000ffu32)
+    assert r == 0.0 && g == 0.0 && c > 1.1
+    assert op_bright(0xff000000u32) == 0xff5c5c5cu32 && op_bright(0xff800000u32) == 0xffff5c5cu32
+}
+test "pins of Start keep an app without a window" {
+    let apps: Vec<App> = [new_app("c:\\a.exe", "", "A", "c:\\a.exe", true)]
+    op_starts_put(mut apps, ["own list", "c:\\b.exe\t\tB\tc:\\b.exe"])
+    update_apps(mut apps, "")
+    assert apps.len() == 2 && !apps[0].start && apps[1].start && !apps[1].pinned
+    op_starts_put(mut apps, ["own list"])
+    update_apps(mut apps, "")
+    assert apps.len() == 1
+}
+test "a low battery is told twice" {
+    assert op_low(60, false, 100) == 100 && op_low(20, false, 100) == 20 && op_low(18, false, 20) == 20 && op_low(9, false, 20) == 10
+    assert op_low(18, false, 10) == 10 && op_low(9, true, 10) == 100
+}

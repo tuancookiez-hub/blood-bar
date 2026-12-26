@@ -123,6 +123,7 @@ priv fn co_pick_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Look, CoOs, s
         let l = (told & 0xFFFFFFFFi64).to_u64()
         let c = co_hex(co_colour_at(signed(l & 0xFFFF).to_i32(), signed(l >> 16).to_i32()) ?? b.co.rgb)
         co_pick_end(mut b)
+        if op_took(mut b, c) { return }
         if copy_text(b.s, c) { b.notices.push(Notice { title: c, text: "Copied" }) }
         return
     }

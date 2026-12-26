@@ -65,7 +65,7 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
     }
     if c >= 620u32 && c < 629u32 {
         let k: u64 = 0
-        for i in 0..b.apps.len() { if apart(b, i) { continue }; if k == (c - 620u32).to_u64() { use_app(mut b, i, 1i32); return }; k = k + 1 }
+        for i in 0..b.apps.len() { if apart(b, i) || op_off(b, i) { continue }; if k == (c - 620u32).to_u64() { use_app(mut b, i, 1i32); return }; k = k + 1 }
         return
     }
     if c > 512u32 { app_by_number(mut b, (c - 513u32).to_u64()); return }
@@ -102,7 +102,7 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
 priv fn app_by_number(mut b: Bar, n: u64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
     let k: u64 = 0
     for i in 0..b.apps.len() {
-        if apart(b, i) { continue }
+        if apart(b, i) || op_off(b, i) { continue }
         if k == n { if b.apps[i].click() is .Show(w) { raise(b, w); b.rescan = b.s.now() + 0.1 } else { use_app(mut b, i, 0i32) }; return }
         k = k + 1
     }

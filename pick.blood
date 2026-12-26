@@ -15,6 +15,7 @@ priv const P_FOLDER: u64 = 3
 priv const P_PIN: u64 = 4
 priv const P_UNPIN: u64 = 5
 priv const P_REMOVE: u64 = 6
+priv const P_START: u64 = 7
 
 /// The program file behind an entry of Start, or nothing.
 priv fn program_target(s: Screen, id: str) -> str needs { Os, Com, std.Unsafe } {
@@ -70,6 +71,7 @@ priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
     if p.program && p.file != "" { rows.push(Row.button(P_ADMIN, "Run as administrator")) }
     if p.file != "" { rows.push(Row.button(P_FOLDER, "Show its file")) }
     if p.program && p.key != "" { rows.push(if is_pinned(b, p.key) { Row.button(P_UNPIN, "Unpin from this bar") } else { Row.button(P_PIN, "Pin to this bar") }) }
+    if p.program && p.key != "" { rows.push(Row.button(P_START, if op_in_start(b, p.key) { "Unpin from Start" } else { "Pin to Start" })) }
     if p.program { rows.push(Row.button(P_REMOVE, st_label(b))) }
     b.picked = p
     let from = b.sheet.from
@@ -77,8 +79,8 @@ priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
 }
 priv fn choose_pick(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
     let p = b.picked.clone()
-    if id == P_PIN || id == P_UNPIN {
-        if id == P_PIN { pin_app(mut b, p.key, p.id, p.name, p.launch) } else { unpin_app(mut b, p.key) }
+    if id == P_PIN || id == P_UNPIN || id == P_START {
+        if id == P_START { op_start_flip(mut b, p) } else if id == P_PIN { pin_app(mut b, p.key, p.id, p.name, p.launch) } else { unpin_app(mut b, p.key) }
         b.goo.side.to = 0.0
         start_show(mut b)
         arrange(mut b)
@@ -133,7 +135,7 @@ priv fn unpin_app(mut b: Bar, key: str) needs { Os, std.Unsafe } {
 // ---- the colour ----
 /// The name in the file, in the settings, and the bright form of it for words and marks. The liquid itself is coloured in win/blood.hlsl.
 pub const COLOURS: Vec<(str, str, u32)> = [("blood", "Blood", 0xffff5a5cu32), ("ink", "Ink", 0xff6fa8ffu32), ("venom", "Venom", 0xff86dd5cu32), ("violet", "Violet", 0xffc48affu32)]
-priv fn accent(b: Bar, glass: bool) -> u32 { if glass { 0xff8fc7ffu32 } else { COLOURS[b.conf.colour].2 } }
+priv fn accent(b: Bar, glass: bool) -> u32 { if b.op.bright != 0u32 { b.op.bright } else if glass { 0xff8fc7ffu32 } else { COLOURS[b.conf.colour].2 } }
 
 // ---- the network ----
 /// Windows' own counters. The bar itself has no part in what goes over the line.
