@@ -235,7 +235,8 @@ priv fn look_at_numbers(mut b: Bar) needs { Shell, std.Unsafe, Care, Os } {
     let light = b.conf.shade == 1 || (b.conf.shade == 2 && !is_dark(b.s))
     b.s.light = light
     edge_look(mut b)
-    let (day, time) = clock_now(b.s)
+    let (day, time, twelve) = clock_now(b.s, dy_choice(b.conf, "clock", 0, 3))
+    b.dy.twelve = twelve
     b.disk = "${gigabytes(n.disk_free)} GB"
     b.memory = percent(b.full)
     b.cpu = percent(load)

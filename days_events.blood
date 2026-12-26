@@ -1,0 +1,170 @@
+/// Appointments of the user's own: typed under Day in the clock's panel and kept in one plain file. And reminders before any appointment.
+namespace bloodbar
+
+priv const DY_FILE: str = "events.txt"
+priv const DY_TOLD: str = "reminded.txt"
+priv const DY_FOCUS: str = "focus.txt"
+priv const DY_MOST: u64 = 300
+priv const DY_EVERY: Vec<str> = ["", "day", "week", "month", "year"]
+/// So many minutes after it began an appointment is still told, for example when the PC was asleep.
+priv const DY_LATE: i64 = 15i64
+
+// ---- reading what was typed ----
+priv fn dy_digit(w: str) -> bool { w.len() > 0 && w.byte(0).to_u32() >= 48u32 && w.byte(0).to_u32() <= 57u32 }
+priv fn dy_half(w: str) -> str { if w.ends_with("am") { "am" } else if w.ends_with("pm") { "pm" } else { "" } }
+/// `15:00`, `9.30` or `3pm` as a minute of the day, or -1. With `bare` also an hour alone.
+priv fn dy_clock(w: str, bare: bool) -> i64 {
+    if !dy_digit(w) { return -1i64 }
+    let at = clock_of(w.replace(".", ":"))
+    if at >= 0i64 || !bare { return at }
+    let h = std.text.parse_i64(w) ?? -1i64
+    if h >= 0i64 && h <= 23i64 { h * 60i64 } else { -1i64 }
+}
+/// A time, or two with a line between them: when it begins and ends, -1 for what is not there.
+pub fn dy_span(word: str) -> (i64, i64) {
+    let f = word.lower().replace(",", "").replace("\u{2013}", "-").split("-")
+    if f.len() == 1 { return (dy_clock(f[0], false), -1i64) }
+    if f.len() != 2 { return (-1i64, -1i64) }
+    let (a, c) = (f[0].clone(), f[1].clone())
+    let (ha, hc) = (dy_half(a), dy_half(c))
+    // Two bare numbers can be anything.
+    if dy_clock(a, false) < 0i64 && dy_clock(c, false) < 0i64 { return (-1i64, -1i64) }
+    let (from, to) = (dy_clock(a, true), dy_clock(c, true))
+    // "3-4pm" and "3pm-4": am or pm holds for both, unless that would turn them round.
+    if ha == "" && hc != "" { let n = dy_clock("$a$hc", false); if n >= 0i64 { from = if n > to { (n + 720i64) % 1440i64 } else { n } } }
+    if hc == "" && ha != "" { let n = dy_clock("$c$ha", false); if n >= 0i64 { to = if n < from { (n + 720i64) % 1440i64 } else { n } } }
+    if from < 0i64 || to < 0i64 { (-1i64, -1i64) } else { (from, to) }
+}
+/// Puts together what belongs together: `3 pm`, `15:00 - 16:30`, `3 to 4pm`.
+priv fn dy_words(t: str) -> Vec<str> {
+    let (near, out): (Vec<str>, Vec<str>) = ([], [])
+    for w in t.split(" ") {
+        if w == "" { continue }
+        let (l, n) = (w.lower(), near.len())
+        if (l == "am" || l == "pm") && n > 0 && dy_clock("${near[n - 1]}$l", false) >= 0i64 { near[n - 1] = "${near[n - 1]}$l" } else { near.push(w.clone()) }
+    }
+    let i: u64 = 0
+    while i < near.len() {
+        let (l, n) = (near[i].lower(), out.len())
+        if n > 0 && i + 1 < near.len() && (l == "-" || l == "\u{2013}" || l == "to" || l == "until") {
+            let both = "${out[n - 1]}-${near[i + 1]}"
+            if dy_span(both).0 >= 0i64 { out[n - 1] = both; i = i + 2; continue }
+        }
+        out.push(near[i].clone())
+        i = i + 1
+    }
+    out
+}
+/// `15:00-16:30 team call every week`, `all day trip`. The day is given to it afterwards.
+pub fn dy_read(t: str) -> Event {
+    let (w, e) = (dy_words(t), Event {})
+    let n = w.len()
+    if n >= 2 && w[n - 2].lower() == "every" { for k in 1..5u64 { if w[n - 1].lower() == DY_EVERY[k] { e.every = k } }; if e.every > 0 { n = n - 2 } }
+    let first: u64 = 0
+    let whole = false
+    if n >= 2 && w[0].lower() == "all" && w[1].lower() == "day" { first = 2; whole = true }
+    else if n >= 2 && w[n - 2].lower() == "all" && w[n - 1].lower() == "day" { n = n - 2; whole = true }
+    let words: Vec<str> = []
+    for i in first..n {
+        if !whole && e.at < 0i64 {
+            let (from, to) = dy_span(w[i])
+            if from >= 0i64 {
+                e.at = from
+                e.ends = to
+                // "at 15:00", "from 3 to 4pm"
+                let k = words.len()
+                if k > 0 && (words[k - 1].lower() == "at" || words[k - 1].lower() == "from") { words.truncate(k - 1) }
+                continue
+            }
+        }
+        words.push(w[i].clone())
+    }
+    for x in words { if e.text != "" { e.text.push(" ") }; e.text.push(x) }
+    if e.text == "" { e.text = "Appointment" }
+    e
+}
+
+// ---- keeping them ----
+pub fn dy_line(e: Event) -> str { "${e.day}\t${e.at}\t${e.ends}\t${e.every}\t${e.text}" }
+/// Lines that make no sense are passed over.
+pub fn dy_events(lines: Vec<str>) -> Vec<Event> {
+    let out: Vec<Event> = []
+    for l in lines {
+        let f = l.split("\t")
+        if f.len() != 5 || out.len() >= DY_MOST { continue }
+        let (day, at, ends, every) = (std.text.parse_i64(f[0]) ?? -1i64, std.text.parse_i64(f[1]) ?? -1i64, std.text.parse_i64(f[2]) ?? -1i64, std.text.parse_u64(f[3]) ?? 0)
+        if day < 0i64 || at < -1i64 || at > 1439i64 || ends < -1i64 || ends > 1439i64 || every > 4 { continue }
+        out.push(Event { text: f[4].clone(), day, at, ends, every })
+    }
+    out
+}
+/// Puts the user's own ones among those from the files, each with its place in the list.
+priv fn dy_merge(mut b: Bar) {
+    b.events.list.retain(|e| e.mine < 0i64)
+    for i in 0..b.dy.own.len() { let e = b.dy.own[i].clone(); e.mine = i.to_i64(); b.events.list.push(e) }
+    b.events.next = 0.0
+}
+priv fn dy_save(mut b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, DY_FILE, [dy_line(e) for e in b.dy.own]); dy_merge(mut b) }
+/// Enter in the field under Day.
+priv fn dy_add(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {
+    if b.todo.draft.trim() == "" || b.dy.own.len() >= DY_MOST { return }
+    let e = dy_read(b.todo.draft)
+    e.day = b.picked_day
+    // What has begun already is only written down.
+    let start = e.day * 1440i64 + e.at
+    if e.at >= 0i64 && start <= day_today(b.s) * 1440i64 + minute_now(b.s) { b.dy.told.push("$start\t${e.text}"); let _ = lines_write(b.s, b.home, DY_TOLD, b.dy.told) }
+    b.dy.own.push(e)
+    b.todo.draft = ""
+    dy_save(mut b)
+    calendar_again(mut b)
+}
+priv fn dy_drop(mut b: Bar, i: u64) needs { Os, std.Unsafe } {
+    if i >= b.dy.own.len() { return }
+    let _ = b.dy.own.remove(i) catch { _ => { return } }
+    dy_save(mut b)
+}
+
+// ---- showing them ----
+priv fn dy_when(e: Event, twelve: bool) -> str {
+    let t = if e.at < 0i64 { "all day" } else if e.ends < 0i64 { clock_words(e.at, twelve) } else { "${clock_words(e.at, twelve)} \u{2013} ${clock_words(e.ends, twelve)}" }
+    if e.mine >= 0i64 && e.every > 0 { "$t, every ${DY_EVERY[e.every]}" } else { t }
+}
+/// One of the user's own: like a task, without the box before it.
+priv fn dy_draw_own(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    let wide = std.f64.min(b.s.width(12.0, 400i32, r.note) + 6.0, w - 130.0)
+    b.s.write(x, y, w - wide - 36.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+    b.s.write(x + w - 28.0 - wide, y, wide, h, 12.0, 400i32, 2i32, fade(DIM, k), r.note)
+    b.s.sign(x + w - 16.0, y + h / 2.0 - 7.0, 10.0, fade(DIM, k), 0xE8BBu32)
+}
+
+// ---- reminding ----
+/// The minute at which `e` begins when it is to be told now, `lead` minutes before or a little late, or -1. Minutes count from 1970.
+pub fn dy_due(e: Event, now: i64, lead: i64) -> i64 {
+    if e.at < 0i64 { return -1i64 }
+    for day in [now / 1440i64, (now + lead) / 1440i64] {
+        let start = day * 1440i64 + e.at
+        if now >= start - lead && now <= start + DY_LATE && begins(e, day) { return start }
+    }
+    -1i64
+}
+priv fn dy_remind(mut b: Bar) needs { Os, Look, std.Unsafe } {
+    let k = dy_choice(b.conf, "remind", 1, 4)
+    if k == 0 { return }
+    let lead = if k == 1 { 10i64 } else if k == 2 { 30i64 } else { 60i64 }
+    let now = day_today(b.s) * 1440i64 + minute_now(b.s)
+    let new: Vec<str> = []
+    for e in b.events.list {
+        let start = dy_due(e, now, lead)
+        if start < 0i64 || b.notices.len() >= 20 { continue }
+        let key = "$start\t${e.text}"
+        if b.dy.told.contains(key) || new.contains(key) { continue }
+        new.push(key)
+        let clock = clock_words(e.at, b.dy.twelve)
+        b.notices.push(Notice { title: if e.text == "" { "Appointment" } else { e.text.clone() }, text: if start > now { "In ${start - now} min, at $clock" } else if start == now { "Now, at $clock" } else { "Since $clock" }, from: "day:" })
+    }
+    if new.len() == 0 { return }
+    for key in new { b.dy.told.push(key.clone()) }
+    // What is long over need not be remembered.
+    b.dy.told.retain(|t| (std.text.parse_i64(t.split("\t")[0]) ?? 0i64) > now - 1440i64)
+    let _ = lines_write(b.s, b.home, DY_TOLD, b.dy.told)
+}

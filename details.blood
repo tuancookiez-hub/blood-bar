@@ -130,7 +130,7 @@ priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe
         if b.sheet.which is .Calendar && still { return }
         b.month = 0i64
         b.picked_day = day_today(b.s)
-        b.week_from = first_weekday(b.s)
+        b.week_from = dy_week(b, first_weekday(b.s))
         let s = calendar_sheet(b, from)
         show_sheet(mut b, move s)
     }

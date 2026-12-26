@@ -1,0 +1,38 @@
+namespace bloodbar
+
+test "typed appointments" {
+    for (t, text, at, ends, every) in [
+        ("dentist 15:00", "dentist", 900i64, -1i64, 0u64), ("dentist at 3pm", "dentist", 900i64, -1i64, 0), ("9.30 standup every week", "standup", 570i64, -1i64, 2),
+        ("15:00-16:30 team call", "team call", 900i64, 990i64, 0), ("call 15:00 - 16:30", "call", 900i64, 990i64, 0), ("lunch from 12 to 1pm", "lunch", 720i64, 780i64, 0),
+        ("3.30-4pm tea", "tea", 930i64, 960i64, 0), ("11-1pm walk", "walk", 660i64, 780i64, 0), ("11am-1 walk", "walk", 660i64, 780i64, 0), ("gym 3 PM every day", "gym", 900i64, -1i64, 1),
+        ("all day trip", "trip", -1i64, -1i64, 0), ("birthday all day every year", "birthday", -1i64, -1i64, 4), ("rent every month", "rent", -1i64, -1i64, 3),
+        ("read pages 10-12", "read pages 10-12", -1i64, -1i64, 0), ("9 to 5 job", "9 to 5 job", -1i64, -1i64, 0), ("buy 3 trees", "buy 3 trees", -1i64, -1i64, 0), ("every week", "Appointment", -1i64, -1i64, 2), ("15:00", "Appointment", 900i64, -1i64, 0)] {
+        let e = dy_read(t)
+        assert e.text == text && e.at == at && e.ends == ends && e.every == every
+    }
+}
+test "own appointments are kept" {
+    let e = Event { text: "team call", day: 20813i64, at: 900i64, ends: 990i64, every: 2 }
+    let l = dy_events([dy_line(e), "broken", "5\t9999\t-1\t0\tx", "5\t-1\t-1\t9\tx"])
+    assert l.len() == 1 && dy_line(l[0]) == dy_line(e) && l[0].mine == -1i64
+    assert event_on(l[0], 20820i64) && !event_on(l[0], 20814i64)
+}
+test "when to remind" {
+    let day = 20813i64
+    let e = Event { text: "a", day, at: 5i64 }
+    let start = day * 1440i64 + 5i64
+    // Also the evening before.
+    assert dy_due(e, start - 10i64, 10i64) == start && dy_due(e, start - 11i64, 10i64) == -1i64
+    assert dy_due(e, start + 15i64, 10i64) == start && dy_due(e, start + 16i64, 10i64) == -1i64
+    assert dy_due(e, start + 1440i64, 10i64) == -1i64 && dy_due(Event { text: "a", day }, start, 10i64) == -1i64
+}
+test "the time in words" {
+    for (at, a, c) in [(0i64, "0:00", "12:00 AM"), (725i64, "12:05", "12:05 PM"), (1161i64, "19:21", "7:21 PM"), (545i64, "9:05", "9:05 AM")] { assert clock_words(at, false) == a && clock_words(at, true) == c }
+}
+test "what waits while a timer runs" {
+    for f in ["claude:", "say:", "t3:7"] { assert dy_foreign(f) }
+    for f in ["", "clock:", "todo:", "day:", "inbox:", "code:123", "Some.App"] { assert !dy_foreign(f) }
+}
+test "a timer from Start" {
+    assert answers_for("focus 25").0[0].act == "focus:1500" && answers_for("timer 10").0[0].act == "timer:600" && answers_for("focus group").0.len() == 0
+}

@@ -288,13 +288,24 @@ pub fn numbers_now(s: Screen) -> Numbers needs { Shell, std.Unsafe } {
     let (flag, percent) = (get_byte(m + 1), get_byte(m + 2).to_u64())
     Numbers { idle, busy: all - idle, memory, memory_free, disk_free, disk, battery: if flag & 128u8 == 0u8 && percent <= 100 { .Some(percent) } else { .None }, own }
 }
-/// The day and the time, the way Windows is set to write them.
-pub fn clock_now(s: Screen) -> (str, str) needs { Shell, std.Unsafe } {
+/// The day and the time, and whether it is told as 7:21 PM. `how` is 0 for the way Windows is set, 1 for 12 hours, 2 for 24.
+pub fn clock_now(s: Screen, how: u64) -> (str, str, bool) needs { Shell, std.Unsafe } {
     let m = s.m
     put(m + 1024, 0u32)
     put(m + 2048, 0u32)
     let _ = put_text(m + 4096, 20, "ddd d")
-    let _ = Shell.time_text(0, 2u32, 0, 0, m + 1024, 80i32)
+    // How one in the afternoon is written tells which way Windows is set.
+    wipe(m + 4160, 16)
+    put(m + 4168, 13u32)
+    let _ = Shell.time_text(0, 2u32, m + 4160, 0, m + 1024, 80i32)
+    let twelve = how == 1 || (how == 0 && !get_text(m + 1024, 80).contains("13"))
+    if how == 0 { let _ = Shell.time_text(0, 2u32, 0, 0, m + 1024, 80i32) }
+    else {
+        // In English, for not every language has a word for AM and PM.
+        let _ = put_text(m + 4200, 20, "en-US")
+        let _ = put_text(m + 4260, 20, if twelve { "h:mm tt" } else { "H:mm" })
+        let _ = Shell.time_text(m + 4200, 0u32, 0, m + 4260, m + 1024, 80i32)
+    }
     let _ = Shell.date_text(0, 0u32, 0, m + 4096, m + 2048, 80i32, 0)
-    (get_text(m + 2048, 80), get_text(m + 1024, 80))
+    (get_text(m + 2048, 80), get_text(m + 1024, 80), twelve)
 }

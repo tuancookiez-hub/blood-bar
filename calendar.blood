@@ -59,15 +59,19 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     if b.s.side == "" && b.conf.see_tabs {
         let open: u64 = 0
         for t in b.todo.list { if !t.done { open = open + 1 } }
-        rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n > 0 { "$n waiting" } else { "" } } else if open > 0 { "$open open" } else { "" }, note: "Messages|To do|Day", on: false, slot: b.todo.tab })
+        rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n + b.dy.held.len() > 0 { "${n + b.dy.held.len()} waiting" } else { "" } } else if open > 0 { "$open open" } else { "" }, note: "Messages|To do|Day", on: false, slot: b.todo.tab })
+        let room: u64 = if runs || b.dial_open { 2 } else { 3 }
+        // What waited while a timer kept it quiet and is in no list of Windows.
+        let held = if b.todo.tab == 0 { dy_held_rows(b, room) } else { [] }
+        for r in held { rows.push(r.clone()) }
         if b.todo.tab == 2 { for r in day_rows(b) { rows.push(r.clone()) } }
         else if b.todo.tab == 1 { for r in task_rows(b) { rows.push(r.clone()) } }
         else if !b.conf.notes { rows.push(Row.button(TURN_ON, "Show notifications here")) }
         else if b.inbox.denied { rows.push(Row.button(HOW, "Windows does not share them. Open its settings")) }
-        else if n == 0 { rows.push(Row.text("Nothing new", "")) }
+        else if n + held.len() == 0 { rows.push(Row.text("Nothing new", "")) }
         else {
             let now = date_now(b.s)
-            for i in 0..std.num.min(n, if runs || b.dial_open { 2 } else { 3 }) {
+            for i in 0..std.num.min(n, room - held.len()) {
                 let l = b.inbox.list[i].clone()
                 rows.push(Row { kind: .Letter, id: LETTER + l.id, text: if l.title == "" { l.app.clone() } else { l.title.clone() }, note: if l.text == "" { l.app.clone() } else { l.text.clone() }, on: false, level: now - l.at })
             }
@@ -106,7 +110,7 @@ priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.U
     if id >= TASK && id < TASK + TASKS_MOST { choose_task(mut b, id - TASK, b.px >= x + w - 26.0); return }
     if id == TURN_ON { b.conf.notes = true; b.inbox.next = 0.0; b.inbox.asked = false; save(b); calendar_again(mut b); return }
     if id == HOW { shut(mut b); let _ = open_as(b.s, "", "ms-settings:privacy-notifications", ""); return }
-    if id == CLEAR_ALL { inbox_clear(mut b); calendar_again(mut b); return }
+    if id == CLEAR_ALL { inbox_clear(mut b); b.dy.held.clear(); calendar_again(mut b); return }
     if id >= LETTER {
         if b.px < x + w - 26.0 {
             // The program that sent it.
@@ -133,7 +137,7 @@ priv fn timer_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
     if b.timer_ends <= 0.0 || b.timer_held > 0.0 { return }
     if now >= b.timer_ends {
         b.timer_ends = 0.0
-        b.notices.push(Notice { title: "Time is up", text: "${span_words(b.timer_for)} are over", from: "clock:" })
+        b.notices.push(Notice { title: if b.dy.focus { "Focus is over" } else { "Time is up" }, text: "${span_words(b.timer_for)} are over", from: "clock:" })
         let _ = Look.beep(0x40u32)
     } else {
         let left = std.f64.ceil(b.timer_ends - now).to_u64()
