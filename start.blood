@@ -180,7 +180,7 @@ priv fn draw_tiles(mut b: Bar, r: Row, x: f64, y: f64, w: f64, k: f64) needs { C
         b.s.write(tx + 6.0, y + 52.0, each - 12.0, 24.0, 12.0, 400i32, 1i32, fade(BONE, k), name)
     }
 }
-priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Look, Inside, Keys } {
+priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Look, Inside, Keys, CoOs } {
     let c = tile_column(b)
     if id < TILE_ALL {
         let (pins, i) = (start_pins(b), (id - TILE_PINS) * ACROSS + c)
@@ -246,7 +246,7 @@ priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside
     // Only now the bar takes the keyboard, and gives it back afterwards.
     give_keyboard(b.s, b.s.input)
 }
-priv fn start_run(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe, Look } {
+priv fn start_run(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe, Look, CoOs } {
     if i >= ANSWER { if i - ANSWER < b.start.answers.len() { let a = b.start.answers[i - ANSWER].clone(); use_answer(mut b, a) }; return }
     if i >= b.start.programs.len() { return }
     b.start.ran = open_file(b.s, program_file(b.start.programs[i]))
@@ -272,7 +272,7 @@ priv fn start_wheel(mut b: Bar, turned: f64) {
     start_show(mut b)
 }
 /// A sign was typed.
-priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look } {
+priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look, CoOs } {
     if !start_open(b) { return }
     if c == 27u32 { shut(mut b); return }
     if c == 13u32 { if b.start.chosen < b.start.found.len() { let i = b.start.found[b.start.chosen]; start_run(mut b, i) }; return }

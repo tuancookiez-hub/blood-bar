@@ -26,6 +26,7 @@ Package {
             // days.blood
             // music.blood
             // copies.blood
+            "bb_pick", "DragQueryFileW", "EnumClipboardFormats", "GetPixel", "GetSystemMetrics", "GlobalFree", "KillTimer", "RegisterHotKey", "SetCursor", "SetTimer", "SetWindowDisplayAffinity", "UnregisterHotKey", "memcmp",
             // looks.blood
             // extras.blood
         ]

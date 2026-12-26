@@ -1,0 +1,147 @@
+/// The kinds of copies beside plain text: how a picture lies in the clipboard, and what the list says of pictures and files.
+namespace bloodbar
+
+pub const CO_TEXT: u64 = 0
+pub const CO_PICTURE: u64 = 1
+pub const CO_FILES: u64 = 2
+/// So many pictures, and so many bytes for all of them.
+priv const CO_MOST: u64 = 20
+priv const CO_ROOM: u64 = 209715200
+/// Larger pictures are left alone.
+priv const CO_LARGEST: u64 = 62914560
+/// With more files than this at once the list would not have them all, and then it had better have none.
+priv const CO_FILES_MOST: u64 = 500
+/// As much of a block as `co_dib` looks at.
+priv const CO_HEAD: u64 = 300
+
+/// A picture as Windows hands it round (a DIB). `up`: its lowest line comes first. `from` is where the lines begin, each `row` bytes long,
+/// and `bytes` how much of the block belongs to it. The colours are given by which bits they have.
+pub struct CoDib { wide: u64, tall: u64, up: bool, bits: u64, from: u64, row: u64, bytes: u64, red: u32, green: u32, blue: u32 }
+/// Reads the beginning of a block of `size` bytes. Nothing when it is of another kind, or when anything in it leads out of the block.
+pub fn co_dib(head: Vec<u8>, size: u64) -> Option<CoDib> {
+    if head.len() < 40 || size < 40 { return .None }
+    let (h, wide, high) = (four(head, 0).to_u64(), four(head, 4).to_u64(), four(head, 8).to_u64())
+    if h < 40 || h > 256 || h % 4 != 0 || h > size { return .None }
+    // Below 0 the uppermost line comes first.
+    let up = high < 0x80000000
+    let tall = if up { high } else { 0x100000000 - high }
+    if wide == 0 || wide > 32767 || tall == 0 || tall > 32767 { return .None }
+    let (bits, packed) = ((four(head, 12) >> 16u32).to_u64(), four(head, 16))
+    if bits != 24 && bits != 32 { return .None }
+    let row = (wide * bits + 31) / 32 * 4
+    let from = h + four(head, 32).to_u64() * 4
+    let (red, green, blue) = (0xFF0000u32, 0xFF00u32, 0xFFu32)
+    if packed == 3u32 {
+        // The short header has the bits of the colours behind it, the longer ones have them inside.
+        let at: u64 = if h < 52 { h } else { 40 }
+        if bits != 32 || head.len() < at + 12 { return .None }
+        red = four(head, at)
+        green = four(head, at + 4)
+        blue = four(head, at + 8)
+        if red == 0u32 || green == 0u32 || blue == 0u32 { return .None }
+        // Windows itself repeats them behind a long header at times.
+        if h < 52 { from = from + 12 }
+        else if size >= from + 12 + row * tall && head.len() >= h + 12 && four(head, h) == red && four(head, h + 4) == green && four(head, h + 8) == blue { from = from + 12 }
+    } else if packed != 0u32 { return .None }
+    let bytes = from + row * tall
+    if bytes > size { return .None }
+    .Some(CoDib { wide, tall, up, bits, from, row, bytes, red, green, blue })
+}
+/// How far down the bits of a colour lie, and the most they can say.
+pub fn co_channel(mask: u32) -> (u32, u32) {
+    if mask == 0u32 { return (0u32, 0u32) }
+    let (m, down) = (mask, 0u32)
+    while m & 1u32 == 0u32 { m = m >> 1u32; down = down + 1u32 }
+    (down, m)
+}
+/// One colour of a point, from 0 to 255.
+pub fn co_part(point: u32, c: (u32, u32)) -> u64 {
+    let v = ((point >> c.0) & c.1).to_u64()
+    if c.1 == 255u32 { v } else if c.1 == 0u32 { 0 } else { v * 255 / c.1.to_u64() }
+}
+/// The size of a small copy that fits into this room and is not larger than the picture.
+pub fn co_fit(wide: u64, tall: u64, room_x: u64, room_y: u64) -> (u64, u64) {
+    let k = std.f64.min(std.f64.min(room_x.to_f64() / wide.to_f64(), room_y.to_f64() / tall.to_f64()), 1.0)
+    (std.num.clamp((wide.to_f64() * k + 0.5).to_u64(), 1, room_x), std.num.clamp((tall.to_f64() * k + 0.5).to_u64(), 1, room_y))
+}
+/// Draws the small copy to `to`, four bytes a point. Each of its points is the middle of nine of the picture.
+priv fn co_shrink(at: u64, d: CoDib, wide: u64, tall: u64, to: u64) needs { std.Unsafe } {
+    let (red, green, blue, each) = (co_channel(d.red), co_channel(d.green), co_channel(d.blue), d.bits / 8)
+    for y in 0..tall { for x in 0..wide {
+        let (r, g, b) = (0u64, 0u64, 0u64)
+        for j in 0..3u64 {
+            let line = ((y * 3 + j) * 2 + 1) * d.tall / (tall * 6)
+            let start = at + d.from + (if d.up { d.tall - 1 - line } else { line }) * d.row
+            for i in 0..3u64 {
+                let p = start + ((x * 3 + i) * 2 + 1) * d.wide / (wide * 6) * each
+                if each == 4 { let c = get(p); r = r + co_part(c, red); g = g + co_part(c, green); b = b + co_part(c, blue) }
+                else { b = b + get_byte(p).to_u64(); g = g + get_byte(p + 1).to_u64(); r = r + get_byte(p + 2).to_u64() }
+            }
+        }
+        put(to + (y * wide + x) * 4, 0xFF000000u32 | ((r / 9) << 16).to_u32() | ((g / 9) << 8).to_u32() | (b / 9).to_u32())
+    } }
+}
+
+// ---- what the list says ----
+/// The last part of a path, and the folder before it.
+pub fn co_name(path: str) -> (str, str) {
+    let parts = path.split("\\")
+    let n = parts.len()
+    if n < 2 || parts[n - 1] == "" { return (path.clone(), "") }
+    let folder = parts[0].clone()
+    for i in 1..n - 1 { folder.push("\\"); folder.push(parts[i]) }
+    (parts[n - 1].clone(), if n == 2 { "$folder\\" } else { folder })
+}
+/// An entry for files that were copied together.
+pub fn co_files_of(paths: Vec<str>) -> Copied {
+    let all = ""
+    for p in paths { if all != "" { all.push("\n") }; all.push(p) }
+    let (name, folder) = co_name(if paths.len() > 0 { paths[0].clone() } else { "" })
+    Copied { text: all, line: if paths.len() > 1 { "$name + ${paths.len() - 1} more" } else { name }, kept: false, what: CO_FILES, note: folder }
+}
+pub fn co_size(bytes: u64) -> str {
+    if bytes < 1048576 { return "${std.num.max(bytes / 1024, 1)} KB" }
+    "${std.text.fmt_f64_fixed(bytes.to_f64() / 1048576.0, if bytes < 10485760 { 1 } else { 0 })} MB"
+}
+/// What a search looks through.
+pub fn co_words(c: Copied) -> str {
+    if c.what == CO_TEXT { return c.text.lower() }
+    if c.what == CO_PICTURE { return "picture ${c.line}".lower() }
+    let out = "file files"
+    for p in c.text.split("\n") { out.push("\n"); out.push(co_name(p).0) }
+    out.lower()
+}
+/// Lets the oldest pictures go that are not kept, until the others have room.
+pub fn co_trim(mut list: Vec<Copied>) {
+    while true {
+        let (n, bytes, last) = (0u64, 0u64, list.len())
+        for i in 0..list.len() { if list[i].what == CO_PICTURE { n = n + 1; bytes = bytes + list[i].bytes; if !list[i].kept { last = i } } }
+        if (n <= CO_MOST && bytes <= CO_ROOM) || last == list.len() { return }
+        let _ = list.remove(last) catch { _ => { return } }
+    }
+}
+/// How many plain rows an entry is tall.
+pub fn co_units(c: Copied) -> u64 { if c.what == CO_PICTURE { 2 } else { 1 } }
+/// Where the page has to begin so that the chosen one is on it.
+pub fn co_first(units: Vec<u64>, first: u64, chosen: u64) -> u64 {
+    if chosen < first || chosen >= units.len() { return std.num.min(first, chosen) }
+    let (at, all) = (first, 0u64)
+    for i in first..chosen + 1 { all = all + units[i] }
+    while at < chosen && all > CLIPS_ROWS { all = all - units[at]; at = at + 1 }
+    at
+}
+
+// ---- colours ----
+/// `#A1B2C3`
+pub fn co_hex(rgb: u32) -> str {
+    let out = "#"
+    for shift in [20u32, 16u32, 12u32, 8u32, 4u32, 0u32] { let d = (rgb >> shift) & 15u32; out.push_scalar(if d < 10u32 { 48u32 + d } else { 55u32 + d }) }
+    out
+}
+/// Windows has red and blue the other way round.
+pub fn co_turn(bgr: u32) -> u32 { ((bgr & 255u32) << 16u32) | (bgr & 0xFF00u32) | ((bgr >> 16u32) & 255u32) }
+/// Does somebody who types this in Start want to pick a colour?
+pub fn co_asked(query: str) -> bool {
+    let q = query.trim().lower()
+    q == "colour" || q == "color" || q == "pick a colour" || q == "pick a color" || q == "colour picker" || q == "color picker"
+}

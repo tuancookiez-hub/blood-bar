@@ -1,20 +1,301 @@
-/// More that was copied: pictures and files. And the colour of any place on the screen.
+/// More that was copied: pictures and files. And the colour of any place on the screen (copies_pick.blood).
+/// Pictures lie in this program's memory as they came and nowhere else. Of files only their places are kept.
 namespace bloodbar
 
 /// What only this part needs of Windows.
 pub shareable extern service CoOs {
-    priv fn ticks() -> u32 = "GetTickCount";
+    priv fn formats(after: u32) -> u32 = "EnumClipboardFormats";
+    priv fn file(list: u64, i: u32, to: u64, room: u32) -> u32 = "DragQueryFileW";
+    priv fn copy(to: u64, from: u64, n: u64) -> u64 = "memmove";
+    priv fn differ(a: u64, b: u64, n: u64) -> i32 = "memcmp";
+    priv fn global_free(h: u64) -> u64 = "GlobalFree";
+    priv fn pixel(dc: u64, x: i32, y: i32) -> u32 = "GetPixel";
+    priv fn metric(n: i32) -> i32 = "GetSystemMetrics";
+    priv fn unseen(h: u64, how: u32) -> i32 = "SetWindowDisplayAffinity";
+    priv fn hot(h: u64, id: i32, with: u32, key: u32) -> i32 = "RegisterHotKey";
+    priv fn hot_end(h: u64, id: i32) -> i32 = "UnregisterHotKey";
+    priv fn timer(h: u64, id: u64, ms: u32, call: u64) -> u64 = "SetTimer";
+    priv fn timer_end(h: u64, id: u64) -> i32 = "KillTimer";
+    priv fn number(h: u64, n: i32) -> i64 = "GetWindowLongPtrW";
+    priv fn number_put(h: u64, n: i32, v: i64) -> i64 = "SetWindowLongPtrW";
+    priv fn cursor(module: u64, name: u64) -> u64 = "LoadCursorW";
+    priv fn cursor_put(c: u64) -> u64 = "SetCursor";
+    priv fn show(h: u64, how: i32) -> i32 = "ShowWindow";
+    @c_symbol("bb_pick") priv fn procedure() -> std.ffi.CFn<fn(u64, u32, u64, i64) -> i64>;
 }
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const CO: u64 = 5004000
-pub struct CoState { next: f64 }
-pub fn CoState.new() -> CoState { CoState { next: 0.0 } }
+priv const CO_PICTURES_ON: u64 = CO + 1
+priv const CO_FILES_ON: u64 = CO + 2
+/// Places for small pictures at the end of the icons.
+priv const CO_SLOT: u64 = 192
+priv const CO_SLOTS: u64 = 12
+/// Room for the small copy of a picture, in points, and on the screen.
+priv const CO_FACE_WIDE: u64 = 208
+priv const CO_FACE_TALL: u64 = 116
+/// Where paths lie while Windows writes or reads them, and how long one can be.
+priv const CO_PATHS: u64 = 65536
+priv const CO_PATH: u64 = 32768
+
+/// The bytes of a picture, at an address of this program.
+pub struct CoBlock { id: u64, at: u64, bytes: u64 }
+/// What lies in a place for small pictures, and when it was last wanted.
+pub struct CoFace { key: str, used: f64, good: bool }
+pub struct CoState {
+    next: f64, blocks: Vec<CoBlock>, last: u64, faces: Vec<CoFace>
+    // The unseen window while a colour is picked, since when, when to look again, and whether it can be looked through exactly.
+    window: u64, since: f64, again: f64, exact: bool, hot: bool, wait: f64, closed: f64, rgb: u32
+}
+pub fn CoState.new() -> CoState { CoState { next: 0.0, blocks: [], last: 0, faces: Vec.filled<CoFace>(CO_SLOTS, CoFace { key: "", used: 0.0, good: false }), window: 0, since: 0.0, again: 0.0, exact: false, hot: false, wait: 0.0, closed: 0.0, rgb: 0u32 } }
 
 /// Once, when the bar starts.
 priv fn co_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.co.next = 0.0 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn co_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { if now < b.co.next { return }; b.co.next = now + 1.0 }
+priv fn co_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if b.co.window != 0 { co_pick_look(mut b, now) }
+    if b.co.blocks.len() > 0 { co_sweep(mut b) }
+    if clips_open(b) { co_faces(mut b, now) }
+    if now < b.co.next { return }
+    b.co.next = now + 1.0
+    co_settle(mut b)
+}
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
-priv fn co_rows(_b: Bar, _page: u64) -> Vec<Row> needs { Shell, std.Unsafe } { [] }
+priv fn co_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    if page != PAGE_PRIVACY || b.s.side != "" { return [] }
+    let first = "Needs \u{201C}Remember what I copy\u{201D}"
+    [with_note(Row.switch(CO_PICTURES_ON, "Pictures too", b.conf.is_on("copied pictures", false)), if b.conf.clips { "Kept in memory only, up to 20" } else { first }),
+     with_note(Row.switch(CO_FILES_ON, "Files too", b.conf.is_on("copied files", false)), if b.conf.clips { "Reads where they are, not what is in them" } else { first })]
+}
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn co_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { let _ = (id, k); b.stale = true }
+priv fn co_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if id == CO_PICTURES_ON { b.conf.flip("copied pictures", false) } else if id == CO_FILES_ON { b.conf.flip("copied files", false) }
+    b.co.next = 0.0
+}
+
+// ---- what is kept ----
+/// What is switched off is forgotten, also what was kept.
+priv fn co_settle(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (pictures, files, n) = (b.conf.is_on("copied pictures", false), b.conf.is_on("copied files", false), b.clips.list.len())
+    if n == 0 || (pictures && files) { return }
+    b.clips.list.retain(|c| (pictures || c.what != CO_PICTURE) && (files || c.what != CO_FILES))
+    if b.clips.list.len() != n && clips_open(b) { clips_find(mut b) }
+}
+/// The only place where pictures are freed: those that are in the list no more, however they left it.
+priv fn co_sweep(mut b: Bar) needs { Os } {
+    let left: Vec<CoBlock> = []
+    for p in b.co.blocks { if (b.clips.list.any { c => c.what == CO_PICTURE && c.id == p.id }) { left.push(p.clone()) } else { Os.memory_free(p.at) } }
+    if left.len() != b.co.blocks.len() { b.co.blocks = left }
+}
+priv fn co_block(b: Bar, id: u64) -> u64 { for p in b.co.blocks { if p.id == id { return p.at } }; 0 }
+priv fn co_head(at: u64, size: u64) -> Vec<u8> needs { std.Unsafe } { [get_byte(at + i) for i in 0..std.num.min(size, CO_HEAD)] }
+
+/// What lies in the clipboard, which is open, and is not private. Text comes before a picture: a table brings a picture of itself along.
+/// Files that bring a picture along are a picture, when these are wanted.
+priv fn co_read(mut b: Bar) -> Option<Copied> needs { Clip, Look, Os, CoOs, std.Unsafe } {
+    let (pictures, files) = (b.conf.is_on("copied pictures", false), b.conf.is_on("copied files", false))
+    let drawn = pictures && Clip.has(8u32) != 0i32
+    if files && !drawn && Clip.has(15u32) != 0i32 { return co_read_files(b.s.m) }
+    if Clip.has(13u32) != 0i32 {
+        let t = clip_text()
+        return if t.trim() == "" { .None } else { .Some(Copied { text: t, line: one_line(t), kept: false }) }
+    }
+    if drawn { co_read_picture(mut b) } else { .None }
+}
+priv fn co_read_files(m: u64) -> Option<Copied> needs { Clip, CoOs, std.Unsafe } {
+    let h = Clip.data(15u32)
+    if h == 0 { return .None }
+    let n = CoOs.file(h, 0xFFFFFFFFu32, 0, 0u32).to_u64()
+    if n == 0 || n > CO_FILES_MOST { return .None }
+    let paths: Vec<str> = []
+    for i in 0..n { if CoOs.file(h, i.to_u32(), m + CO_PATHS, CO_PATH.to_u32()) != 0u32 { paths.push(get_text(m + CO_PATHS, CO_PATH)) } }
+    if paths.len() == n { .Some(co_files_of(paths)) } else { .None }
+}
+priv fn co_read_picture(mut b: Bar) -> Option<Copied> needs { Clip, Look, Os, CoOs, std.Unsafe } {
+    // The one the program gave comes first. Windows makes the other out of it, at times with less in it.
+    let format = 0u32
+    for _ in 0..200u64 { format = CoOs.formats(format); if format == 0u32 || format == 8u32 || format == 17u32 { break } }
+    if format == 0u32 { return .None }
+    let h = Clip.data(format)
+    if h == 0 { return .None }
+    let size = Clip.size(h)
+    if size < 40 || size > CO_LARGEST { return .None }
+    let p = Look.global_lock(h)
+    if p == 0 { return .None }
+    let out: Option<Copied> = .None
+    if co_dib(co_head(p, size), size) is .Some(d) {
+        let id: u64 = 0
+        // The same picture again only moves up. That is also how one comes back that was just pasted from here.
+        for c in b.clips.list { if id == 0 && c.what == CO_PICTURE && c.bytes == d.bytes && c.format == format { let at = co_block(b, c.id); if at != 0 && CoOs.differ(at, p, d.bytes) == 0i32 { id = c.id } } }
+        if id == 0 {
+            let at = Os.memory(d.bytes)
+            if at != 0 {
+                let _ = CoOs.copy(at, p, d.bytes)
+                b.co.last = b.co.last + 1
+                id = b.co.last
+                b.co.blocks.push(CoBlock { id, at, bytes: d.bytes })
+            }
+        }
+        if id != 0 { out = .Some(Copied { text: "$id", line: "${d.wide} x ${d.tall} picture", kept: false, what: CO_PICTURE, note: co_size(d.bytes), id, format, wide: d.wide, tall: d.tall, bytes: d.bytes }) }
+    }
+    let _ = Look.global_unlock(h)
+    out
+}
+
+// ---- giving it back ----
+/// Can this place be asked without waiting? A network drive that is away takes seconds to say so.
+priv fn co_near(m: u64, path: str) -> bool needs { Look, std.Unsafe } {
+    if path.starts_with("\\\\") { return false }
+    let _ = put_text(m + 1024, 20, "${path.split("\\")[0]}\\")
+    Look.drive_kind(m + 1024) != 4u32
+}
+/// Those of the files that are still there. Far away ones count as being there.
+priv fn co_left(m: u64, c: Copied) -> Vec<str> needs { Look, Peek, std.Unsafe } {
+    let out: Vec<str> = []
+    for p in c.text.split("\n") {
+        let near = co_near(m, p)
+        if near { let _ = put_text(m + CO_PATHS, CO_PATH, p) }
+        if !near || Peek.file(m + CO_PATHS, 0i32, m + 512) != 0i32 { out.push(p.clone()) }
+    }
+    out
+}
+/// Can entry `k` of the list still be used? If not, its row says so from now on.
+priv fn co_there(mut b: Bar, k: u64) -> bool needs { Look, Peek, std.Unsafe } {
+    let c = b.clips.list[k].clone()
+    if c.what != CO_FILES { return true }
+    let there = co_left(b.s.m, c).len() > 0
+    b.clips.list[k].gone = !there
+    there
+}
+/// A block of Windows' memory with the text, the picture or the list of files in it, and its format. 0 when that failed.
+priv fn co_handle(b: Bar, c: Copied) -> (u32, u64) needs { Look, Peek, CoOs, std.Unsafe } {
+    if c.what == CO_PICTURE {
+        let from = co_block(b, c.id)
+        if from == 0 { return (c.format, 0) }
+        let h = Look.global(2u32, c.bytes)
+        let p = Look.global_lock(h)
+        if p == 0 { return (c.format, 0) }
+        let _ = CoOs.copy(p, from, c.bytes)
+        let _ = Look.global_unlock(h)
+        return (c.format, h)
+    }
+    if c.what == CO_FILES {
+        let paths = co_left(b.s.m, c)
+        if paths.len() == 0 { return (15u32, 0) }
+        let n: u64 = 40
+        for t in paths { n = n + (t.len() + 1) * 2 }
+        // All 0 at first, so that the list ends with an empty name.
+        let h = Look.global(0x42u32, n)
+        let p = Look.global_lock(h)
+        if p == 0 { return (15u32, 0) }
+        put(p, 20u32)
+        put(p + 16, 1u32)
+        let at = p + 20
+        for t in paths { at = at + (put_text(at, t.len() + 4, t) + 1) * 2 }
+        let _ = Look.global_unlock(h)
+        return (15u32, h)
+    }
+    let h = Look.global(2u32, c.text.len() * 2 + 16)
+    let p = Look.global_lock(h)
+    if p == 0 { return (13u32, 0) }
+    let _ = put_text(p, c.text.len() + 4, c.text)
+    let _ = Look.global_unlock(h)
+    (13u32, h)
+}
+/// Puts a picture or files on the clipboard. What lay there stays when that is not possible.
+priv fn co_give(b: Bar, c: Copied) -> bool needs { Clip, Look, Peek, CoOs, std.Unsafe } {
+    let (format, h) = co_handle(b, c)
+    if h == 0 { return false }
+    if Look.clip_open(b.s.input) == 0i32 { let _ = CoOs.global_free(h); return false }
+    let _ = Look.clip_empty()
+    let good = Look.clip_set(format, h) != 0
+    if !good { let _ = CoOs.global_free(h) }
+    // The files are to be copied where they are pasted, not moved.
+    if good && c.what == CO_FILES {
+        let e = Look.global(0x42u32, 4)
+        let p = Look.global_lock(e)
+        if p != 0 {
+            put(p, 1u32)
+            let _ = Look.global_unlock(e)
+            if Look.clip_set(clip_kind(b.s.m, "Preferred DropEffect"), e) == 0 { let _ = CoOs.global_free(e) }
+        }
+    }
+    let _ = Look.clip_close()
+    good
+}
+
+// ---- the rows ----
+priv fn co_key(c: Copied) -> str { if c.what == CO_PICTURE { "picture ${c.id}" } else { "file ${c.text.split("\n")[0]}" } }
+priv fn co_slot(b: Bar, key: str) -> u64 { for i in 0..CO_SLOTS { if b.co.faces[i].key == key && b.co.faces[i].good { return CO_SLOT + i } }; 0 }
+/// `level` is how much wider than tall a picture is, and 0 for files.
+priv fn co_entry(b: Bar, c: Copied, id: u64, on: bool) -> Row {
+    let level = if c.what == CO_PICTURE { c.wide.to_f64() / c.tall.to_f64() } else { 0.0 }
+    Row { kind: .CoRow, id, text: c.line.clone(), note: if c.gone { "Not there any more" } else { c.note.clone() }, on, slot: co_slot(b, co_key(c)), level, sign: if c.kept { 0xE718u32 } else { 0u32 } }
+}
+/// A picture is as tall as two others. Below 0 it is the colour under the pointer, which also fits into the bar itself.
+priv fn co_tall(r: Row) -> f64 { if r.level > 0.0 { 68.0 } else if r.level < 0.0 { HALF * 2.0 - RIM * 2.0 } else { 34.0 } }
+priv fn co_face(s: Screen, slot: u64, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    if slot >= ICONS || s.icons[slot] == 0 || s.pen == 0 { return }
+    put_box(s.m, x, y, w, h)
+    let _ = Com.picture(at(s.pen, 85), s.pen, s.icons[slot], s.m, k.to_f32(), 5, 0, 0)
+}
+priv fn co_row(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    if r.level < 0.0 { co_draw_colour(mut b, r, x, y, w, h, k); return }
+    if r.on { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
+    if r.sign != 0u32 { b.s.sign(x + w - 14.0, y + h / 2.0 - 8.0, 12.0, fade(red, k), r.sign) }
+    let right = if r.sign != 0u32 { 24.0 } else { 0.0 }
+    let there = r.slot != 0 && b.s.icons[r.slot] != 0
+    if r.level > 0.0 {
+        let (room_x, room_y) = (CO_FACE_WIDE.to_f64() / 2.0, CO_FACE_TALL.to_f64() / 2.0)
+        let fw = std.f64.min(room_x, room_y * r.level)
+        let fh = std.f64.max(fw / r.level, 1.0)
+        if there { co_face(b.s, r.slot, x + (room_x - fw) / 2.0, y + (h - fh) / 2.0, fw, fh, k) }
+        else { b.s.sign(x + room_x / 2.0 - 10.0, y + h / 2.0 - 10.0, 16.0, fade(red, k), 0xE8B9u32) }
+        let tx = x + room_x + 16.0
+        b.s.write(tx, y + 13.0, w - room_x - 16.0 - right, 22.0, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+        b.s.write(tx, y + 34.0, w - room_x - 16.0 - right, 20.0, 12.0, 400i32, 0i32, fade(DIM, k), r.note)
+        return
+    }
+    if there { co_face(b.s, r.slot, x - 1.0, y + h / 2.0 - 10.0, 20.0, 20.0, k) } else { b.s.sign(x - 1.0, y + h / 2.0 - 10.0, 16.0, fade(red, k), 0xE8A5u32) }
+    b.s.write(x + 28.0, y, w * 0.56 - 28.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+    b.s.write(x + w * 0.58, y, w * 0.42 - right, h, 12.0, 400i32, 2i32, fade(DIM, k), r.note)
+}
+/// Loads one missing small picture of those that show, in the place that was not wanted for the longest time.
+priv fn co_faces(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
+    let (i, left) = (b.clips.first, CLIPS_ROWS)
+    while i < b.clips.found.len() {
+        let c = b.clips.list[b.clips.found[i]].clone()
+        i = i + 1
+        if co_units(c) > left { return }
+        left = left - co_units(c)
+        if c.what == CO_TEXT { continue }
+        let (key, to, old) = (co_key(c), CO_SLOTS, 0u64)
+        for j in 0..CO_SLOTS {
+            if b.co.faces[j].key == key { to = j }
+            if b.co.faces[j].used < b.co.faces[old].used { old = j }
+        }
+        // When the graphics card was changed all of them are empty, and are made again.
+        if to < CO_SLOTS && (!b.co.faces[to].good || b.s.icons[CO_SLOT + to] != 0) { b.co.faces[to].used = now; continue }
+        if to == CO_SLOTS { to = old }
+        let slot = CO_SLOT + to
+        b.s.icon_clear(slot)
+        let good = if c.what == CO_PICTURE { co_picture_face(mut b, c, slot) } else {
+            let first = c.text.split("\n")[0].clone()
+            first.len() < 990 && co_near(b.s.m, first) && b.s.shell_picture(slot, first, 48, 0x4)
+        }
+        b.co.faces[to] = CoFace { key, used: now, good }
+        clips_show(mut b)
+        return
+    }
+}
+priv fn co_picture_face(mut b: Bar, c: Copied, slot: u64) -> bool needs { Os, Com, std.Unsafe } {
+    let at = co_block(b, c.id)
+    if at == 0 || b.s.pen == 0 { return false }
+    let .Some(d) = co_dib(co_head(at, c.bytes), c.bytes) else { return false }
+    let (w, h) = co_fit(d.wide, d.tall, CO_FACE_WIDE, CO_FACE_TALL)
+    let to = Os.memory(w * h * 4)
+    if to == 0 { return false }
+    co_shrink(at, d, w, h, to)
+    let good = b.s.icon_pixels(slot, to, w, h)
+    Os.memory_free(to)
+    good
+}

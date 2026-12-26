@@ -1,0 +1,144 @@
+/// Picks a colour from the screen: the bar shows what is under the pointer, a click copies it. The click must not reach what lies below, so an
+/// unseen window lies over all screens meanwhile. It puts itself away on a click, on Escape and after 30 seconds, whatever the bar does.
+namespace bloodbar
+
+/// Seconds until it ends by itself.
+priv const CO_PICKS: f64 = 30.0
+/// What the window has written down about itself: 1 the button is down, 2 taken, 3 the right button is down, 4 given up.
+priv const CO_HELD: i64 = 1i64
+priv const CO_TAKEN: i64 = 2i64
+priv const CO_RIGHT: i64 = 3i64
+priv const CO_ENDED: i64 = 4i64
+
+/// Notes what happened and where, beside the window itself, where the bar looks for it.
+priv fn co_note(h: u64, state: i64, l: i64) needs { CoOs } { let _ = CoOs.number_put(h, -21i32, state * 0x100000000i64 + (l & 0xFFFFFFFFi64)) }
+priv fn co_note_end(h: u64, state: i64, l: i64) needs { CoOs } {
+    co_note(h, state, l)
+    let _ = CoOs.hot_end(h, 1i32)
+    let _ = CoOs.timer_end(h, 1)
+    let _ = CoOs.show(h, 0i32)
+}
+/// All of the window counts as its frame. Clicks there are other messages than those the bar listens to, so it does not take them for its own.
+@c_fn("bb_pick")
+pub fn co_window(h: u64, m: u32, w: u64, l: i64) -> i64 {
+    provide { CoOs, Inside } {
+        let state = CoOs.number(h, -21i32) / 0x100000000i64
+        if m == 0x84u32 { return 18i64 }
+        // It never takes the keyboard.
+        if m == 0x21u32 { return 3i64 }
+        if m == 0x20u32 { let _ = CoOs.cursor_put(CoOs.cursor(0, 32515)); return 1i64 }
+        if m >= 0xA0u32 && m <= 0xA9u32 {
+            if state >= CO_ENDED || state == CO_TAKEN { return 0i64 }
+            // It ends when the button is let go, or that would reach the window below.
+            if m == 0xA1u32 || m == 0xA3u32 { co_note(h, CO_HELD, l) }
+            else if m == 0xA4u32 || m == 0xA6u32 { co_note(h, CO_RIGHT, l) }
+            else if m == 0xA2u32 && state == CO_HELD { co_note_end(h, CO_TAKEN, l) }
+            else if m == 0xA5u32 && state == CO_RIGHT { co_note_end(h, CO_ENDED, l) }
+            return 0i64
+        }
+        // Escape, or its time is up.
+        if m == 0x312u32 || m == 0x113u32 { if state != CO_TAKEN { co_note_end(h, CO_ENDED, 0i64) }; return 0i64 }
+        // Another size of text on another screen is nothing to it.
+        if m == 0x2E0u32 { return 0i64 }
+        Inside.plain(h, m, w, l)
+    }
+}
+
+/// The colour at a place of the whole desktop, in real points. Takes about as long as one picture of the screen.
+priv fn co_colour_at(x: i32, y: i32) -> Option<u32> needs { Os, CoOs } {
+    let dc = Os.dc(0)
+    if dc == 0 { return .None }
+    let c = CoOs.pixel(dc, x, y)
+    let _ = Os.dc_free(0, dc)
+    if c == 0xFFFFFFFFu32 { .None } else { .Some(co_turn(c)) }
+}
+priv fn co_colour_here(b: Bar) -> u32 needs { Os, CoOs, std.Unsafe } {
+    if Os.pointer(b.s.m + 512) == 0i32 { return b.co.rgb }
+    co_colour_at(get_i(b.s.m + 512), get_i(b.s.m + 516)) ?? b.co.rgb
+}
+priv fn co_colour_row(rgb: u32) -> Row { Row { kind: .CoRow, id: 0, text: co_hex(rgb), note: "Click takes it", on: false, slot: rgb.to_u64(), level: -1.0 } }
+priv fn co_draw_colour(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
+    let side = h - 6.0
+    b.s.block(x - 4.0, y + 2.0, side + 2.0, side + 2.0, 7.0, fade(0x80b9a7a0u32, k))
+    // The light look turns some colours into others. This one has to stay what it is.
+    let light = b.s.light
+    b.s.light = false
+    b.s.block(x - 3.0, y + 3.0, side, side, 6.0, fade(0xff000000u32 | r.slot.to_u32(), k))
+    b.s.light = light
+    b.s.write(x + side + 9.0, y, 90.0, h, 14.0, 600i32, 0i32, fade(BONE, k), r.text)
+    b.s.write(x + side + 99.0, y, w - side - 99.0, h, 12.0, 400i32, 2i32, fade(DIM, k), r.note)
+}
+
+priv fn co_picking(b: Bar) -> bool { is_open(b) && b.sheet.which is .Colour }
+priv fn co_pick_begin(mut b: Bar) needs { Os, Com, Shell, CoOs, std.Unsafe } {
+    if b.co.window != 0 { return }
+    let m = b.s.m
+    let name = m + 2048
+    let _ = put_text(name, 60, "BloodBarPick")
+    let module = Os.module(0)
+    wipe(m, 80)
+    put(m, 80u32)
+    put_long(m + 8, CoOs.procedure().raw())
+    put_long(m + 24, module)
+    put_long(m + 48, Os.stock(4i32))
+    put_long(m + 64, name)
+    // The second time Windows says that it has this kind already, which is as good.
+    let _ = Os.class(m)
+    let h = Os.window(0x08080088u32, name, name, 0x80000000u32, CoOs.metric(76i32), CoOs.metric(77i32), CoOs.metric(78i32), CoOs.metric(79i32), 0, 0, module, 0)
+    if h == 0 { shut(mut b); return }
+    // Without the clock that puts it away it is never shown.
+    if Os.see_through(h, 0u32, 1u8, 2u32) == 0i32 || CoOs.timer(h, 1, (CO_PICKS * 1000.0).to_u32(), 0) == 0 { let _ = Os.destroy(h); shut(mut b); return }
+    // Even one part of black in 255 would darken what lies below. Kept out of copies of the screen, it is not in what GetPixel sees.
+    b.co.exact = CoOs.unseen(h, 0x11u32) != 0i32
+    // Escape is meant for this alone, and not for the program in front.
+    b.co.hot = CoOs.hot(h, 1i32, 0x4000u32, 27u32) != 0i32
+    let now = b.s.now()
+    b.co.window = h
+    b.co.since = now
+    b.co.again = 0.0
+    b.co.wait = 0.0
+    b.co.closed = 0.0
+    b.co.rgb = co_colour_here(b)
+    let _ = Os.place(h, -1i64, 0i32, 0i32, 0i32, 0i32, 0x53u32)
+    // In the bar itself if there is room, for a panel above it would cover what may be wanted.
+    let wide = 270.0
+    let at = if b.conf.inside { split_place(b.parts, b.s.wide(), wide) } else { 0 }
+    if at > 0 { b.split = at; b.split_wide = wide }
+    let row = co_colour_row(b.co.rgb)
+    show_sheet(mut b, Sheet { which: .Colour, rows: [row], wide, from: b.s.wide() / 2.0, flat: at > 0 })
+}
+priv fn co_pick_end(mut b: Bar) needs { Os, Com, CoOs, std.Unsafe } {
+    let _ = CoOs.hot_end(b.co.window, 1i32)
+    let _ = Os.destroy(b.co.window)
+    b.co.window = 0
+    if co_picking(b) { shut(mut b) }
+}
+priv fn co_pick_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Look, CoOs, std.Unsafe } {
+    let told = CoOs.number(b.co.window, -21i32)
+    let state = told / 0x100000000i64
+    if state == CO_TAKEN && now - b.co.since < CO_PICKS + 5.0 {
+        // If it could be seen after all, the screen first has to be drawn without it.
+        if !b.co.exact && b.co.wait == 0.0 { b.co.wait = now + 0.06 }
+        if now < b.co.wait { return }
+        let l = (told & 0xFFFFFFFFi64).to_u64()
+        let c = co_hex(co_colour_at(signed(l & 0xFFFF).to_i32(), signed(l >> 16).to_i32()) ?? b.co.rgb)
+        co_pick_end(mut b)
+        if copy_text(b.s, c) { b.notices.push(Notice { title: c, text: "Copied" }) }
+        return
+    }
+    if state >= CO_TAKEN && state != CO_RIGHT { co_pick_end(mut b); return }
+    if now - b.co.since > CO_PICKS + 1.0 || (!b.co.hot && Shell.key(27i32) < 0i16) { co_pick_end(mut b); return }
+    if !co_picking(b) {
+        // Another panel was opened. When there is none, the press that closed it may still be on its way here.
+        if is_open(b) { co_pick_end(mut b); return }
+        if state == 0i64 { if b.co.closed == 0.0 { b.co.closed = now } else if now - b.co.closed > 0.3 { co_pick_end(mut b) } }
+        return
+    }
+    if now < b.co.again { return }
+    // Asking takes a while, so the bar asks less often while it moves.
+    b.co.again = now + if moving(b) { 0.12 } else { 0.05 }
+    // The bar lifts itself up at times, and this has to stay above it.
+    let _ = Os.place(b.co.window, -1i64, 0i32, 0i32, 0i32, 0i32, 0x13u32)
+    let c = co_colour_here(b)
+    if c != b.co.rgb { b.co.rgb = c; b.sheet.rows[0] = co_colour_row(c); b.stale = true }
+}

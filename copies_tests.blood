@@ -1,0 +1,70 @@
+namespace bloodbar
+
+priv fn co_block_of(numbers: Vec<u32>, room: u64) -> Vec<u8> {
+    let b = Vec.filled<u8>(room, 0u8)
+    for i in 0..numbers.len() { for k in 0..4u64 { b[i * 4 + k] = ((numbers[i] >> (k * 8).to_u32()) & 255u32).to_u8() } }
+    b
+}
+/// The beginning of a picture: header, width, height, bits and how it is packed.
+priv fn co_begin(h: u32, wide: u32, tall: u32, bits: u32, packed: u32) -> Vec<u32> { [h, wide, tall, 1u32 | (bits << 16u32), packed, 0u32, 0u32, 0u32, 0u32, 0u32] }
+
+test "copied pictures are measured before they are used" {
+    let plain = co_block_of(co_begin(40u32, 3u32, 2u32, 24u32, 0u32), 64)
+    let .Some(d) = co_dib(plain, 64) else { assert false; return }
+    // Three points of three bytes take twelve.
+    assert d.up && d.from == 40 && d.row == 12 && d.bytes == 64
+    assert co_dib(plain, 63) is .None && co_dib([], 0) is .None && co_dib(co_block_of([40u32], 20), 20) is .None
+    // The uppermost line first.
+    let .Some(down) = co_dib(co_block_of(co_begin(40u32, 2u32, 0xFFFFFFFEu32, 32u32, 0u32), 56), 56) else { assert false; return }
+    assert !down.up && down.tall == 2 && down.bytes == 56
+    // Sizes that lead out of the block, or make no sense.
+    for (h, wide, tall, bits, packed) in [(40u32, 32000u32, 32000u32, 32u32, 0u32), (40u32, 0u32, 2u32, 32u32, 0u32), (40u32, 0xFFFFFFFFu32, 2u32, 32u32, 0u32), (40u32, 2u32, 0x80000000u32, 32u32, 0u32), (12u32, 1u32, 1u32, 24u32, 0u32), (0xFFFFFFF0u32, 1u32, 1u32, 32u32, 0u32), (40u32, 1u32, 1u32, 8u32, 0u32), (40u32, 1u32, 1u32, 32u32, 1u32), (40u32, 1u32, 1u32, 24u32, 3u32), (40u32, 1u32, 1u32, 32u32, 3u32)] {
+        assert co_dib(co_block_of(co_begin(h, wide, tall, bits, packed), 200), 200) is .None
+    }
+    // A list of colours that would be longer than the block.
+    let many = co_begin(40u32, 1u32, 1u32, 32u32, 0u32)
+    many[8] = 0xFFFFFFFFu32
+    assert co_dib(co_block_of(many, 200), 200) is .None
+}
+test "copied pictures say which bits are which colour" {
+    let short = co_begin(40u32, 1u32, 1u32, 32u32, 3u32)
+    for c in [0xFFu32, 0xFF00u32, 0xFF0000u32] { short.push(c) }
+    let .Some(d) = co_dib(co_block_of(short, 56), 56) else { assert false; return }
+    assert d.from == 52 && d.red == 0xFFu32 && d.blue == 0xFF0000u32
+    // The long header has them inside, and Windows at times also behind it.
+    let long = co_begin(124u32, 1u32, 1u32, 32u32, 3u32)
+    for c in [0xFF0000u32, 0xFF00u32, 0xFFu32] { long.push(c) }
+    let .Some(v) = co_dib(co_block_of(long, 140), 128) else { assert false; return }
+    assert v.from == 124 && v.bytes == 128
+    while long.len() < 31 { long.push(0u32) }
+    for c in [0xFF0000u32, 0xFF00u32, 0xFFu32] { long.push(c) }
+    let .Some(twice) = co_dib(co_block_of(long, 140), 140) else { assert false; return }
+    assert twice.from == 136 && twice.bytes == 140
+    assert co_part(0x00A1B2C3u32, co_channel(0xFF0000u32)) == 0xA1 && co_part(0xFFFFFFFFu32, co_channel(0x3FF00000u32)) == 255 && co_part(5u32, co_channel(0u32)) == 0
+    assert co_part(0xFFFFFFFFu32, co_channel(0xFFFFFFFFu32)) == 255
+    assert co_fit(1920, 1080, 208, 116) == (206, 116) && co_fit(10, 5, 208, 116) == (10, 5) && co_fit(30000, 1, 208, 116) == (208, 1)
+}
+test "pictures and files in the list" {
+    let l: Vec<Copied> = []
+    for i in 0..25u64 { clip_put(mut l, Copied { text: "$i", line: "1920 x 1080 picture", kept: i == 0, what: CO_PICTURE, id: i, bytes: 1000 }) }
+    // The kept one stays, and the oldest of the others went.
+    assert l.len() == 20 && l[19].id == 0 && l[18].id == 6
+    clip_put(mut l, Copied { text: "x", line: "", kept: false, what: CO_PICTURE, id: 90, bytes: 209714000 })
+    assert l.len() == 2 && l[0].id == 90
+    clip_add(mut l, "x")
+    assert l.len() == 3 && l[0].what == CO_TEXT
+    clip_put(mut l, co_files_of(["C:\\Users\\me\\Plan.docx", "C:\\Users\\me\\b.txt", "C:\\c.txt"]))
+    assert l[0].line == "Plan.docx + 2 more" && l[0].note == "C:\\Users\\me"
+    assert clip_find(l, "PLAN").len() == 1 && clip_find(l, "c.txt").len() == 1 && clip_find(l, "file").len() == 1 && clip_find(l, "picture").len() == 2 && clip_find(l, "users").len() == 0
+    let (name, folder) = co_name("C:\\a.txt")
+    assert name == "a.txt" && folder == "C:\\"
+    assert co_size(100) == "1 KB" && co_size(8294440) == "7.9 MB" && co_size(33177640) == "32 MB"
+}
+test "the page follows the chosen one" {
+    let two: Vec<u64> = [2, 2, 2, 2, 2, 1, 1]
+    assert co_first(two, 0, 3) == 0 && co_first(two, 0, 4) == 1 && co_first(two, 0, 6) == 2 && co_first(two, 3, 1) == 1 && co_first([], 0, 0) == 0
+}
+test "colours in words" {
+    assert co_hex(0xA1B2C3u32) == "#A1B2C3" && co_hex(0u32) == "#000000" && co_turn(0xC3B2A1u32) == 0xA1B2C3u32
+    assert co_asked(" Colour ") && co_asked("color") && !co_asked("colours of") && !co_asked("")
+}

@@ -11,21 +11,21 @@ priv const ID_DATA: (u64, u64) = (0x000000000000010Eu64, 0x46000000000000C0u64)
 /// So far the pointer goes before it counts as pulling.
 priv const PULLS: f64 = 10.0
 
-/// `window` is the one on its way, `text` one that waits until its panel has gone.
-pub struct Load_ { held: bool, x: f64, y: f64, window: i64, text: str, ready: bool }
-pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64, text: "", ready: false } }
+/// `window` is the one on its way, `what` something copied that waits until its panel has gone.
+pub struct Load_ { held: bool, x: f64, y: f64, window: i64, what: Option<Copied>, ready: bool }
+pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64, what: .None, ready: false } }
 
 /// Is the left button still down?
 priv fn holds(b: Bar) -> bool needs { Shell } { b.carry.held && (b.s.pretend is .Some(_) || Shell.key(1i32) < 0i16) }
-priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys } {
+priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys, Peek, CoOs } {
     if b.carry.window != 0i64 { carry_window(mut b); return }
-    if b.carry.text != "" {
-        if !holds(b) { b.carry.text = ""; return }
+    if b.carry.what is .Some(c) {
+        if !holds(b) { b.carry.what = .None; return }
         if b.goo.open.x > 0.04 { return }
-        let t = b.carry.text.clone()
-        b.carry.text = ""
+        let one = c.clone()
+        b.carry.what = .None
         b.carry.held = false
-        carry_text(mut b, t)
+        carry_copy(mut b, one)
         return
     }
     if !b.carry.held || !is_open(b) || b.press < ON_ROW { return }
@@ -42,8 +42,10 @@ priv fn carry_look(mut b: Bar) needs { Os, Com, Shell, Look, Carry, std.Unsafe, 
         raise(b, w)
     }
     else if b.sheet.which is .Clips && id >= CLIP && id - CLIP < b.clips.found.len() {
-        b.carry.text = b.clips.list[b.clips.found[id - CLIP]].text.clone()
+        let k = b.clips.found[id - CLIP]
         b.press = -1i64
+        if !co_there(mut b, k) { clips_find(mut b); return }
+        b.carry.what = .Some(b.clips.list[k].clone())
         shut(mut b)
     }
 }
@@ -56,8 +58,8 @@ priv fn carry_window(mut b: Bar) needs { Os, Shell, std.Unsafe } {
     // Not waiting for a program that is busy.
     if x != get_i(m) || y != get_i(m + 4) { let _ = Os.place(h, 0i64, x, y, 0i32, 0i32, 0x4015u32) }
 }
-/// Windows does the rest, and comes back when the text was dropped. Until then the bar stands still.
-priv fn carry_text(mut b: Bar, text: str) needs { Os, Com, Look, Carry, std.Unsafe } {
+/// Windows does the rest, and comes back when it was dropped. Until then the bar stands still.
+priv fn carry_copy(mut b: Bar, c: Copied) needs { Os, Com, Look, Carry, std.Unsafe, CoOs, Peek } {
     let m = b.s.m
     if !b.carry.ready { b.carry.ready = Carry.begin(0) >= 0i32 }
     if !b.carry.ready { return }
@@ -65,14 +67,11 @@ priv fn carry_text(mut b: Bar, text: str) needs { Os, Com, Look, Carry, std.Unsa
     if Carry.wrap(0, 0u32, 0, 0, put_id(m, ID_DATA), m + 512) < 0i32 { return }
     let what = get_long(m + 512)
     defer let_go(what)
-    let h = Look.global(2u32, text.len() * 2 + 16)
-    let p = Look.global_lock(h)
-    if p == 0 { return }
-    let _ = put_text(p, text.len() + 4, text)
-    let _ = Look.global_unlock(h)
-    // What kind it is (text in 16 bits, all of it, in memory), and where it lies.
+    let (format, h) = co_handle(b, c)
+    if h == 0 { return }
+    // What kind it is (all of it, in memory), and where it lies.
     wipe(m, 128)
-    put(m + 16, 13u32)
+    put(m + 16, format)
     put(m + 32, 1u32)
     put_i(m + 36, -1i32)
     put(m + 40, 1u32)
