@@ -56,7 +56,7 @@ takes 20 to 30% of one core for a second or two.
 
 ## Build
 
-There is no download yet. You need Windows 11, Blood 0.0.22, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC;
+There is no download yet. You need Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC;
 change them to yours.
 
 ```
