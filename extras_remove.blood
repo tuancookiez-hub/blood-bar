@@ -1,0 +1,230 @@
+/// Removing a program from its menu in Start. Windows keeps a list of uninstallers, and nothing that ties it to the programs in Start.
+/// A wrong guess would remove the wrong program, so in doubt there is none.
+namespace bloodbar
+
+/// One line of the list, and where it stands. `plain`, `place`, `icon` and `folder` (that of the uninstaller) are ready to be compared.
+pub struct StEntry { root: i64, key: str, name: str, command: str, plain: str, place: str, icon: str, folder: str }
+priv const ST_UNINSTALL: str = "Microsoft\\Windows\\CurrentVersion\\Uninstall"
+
+/// Part of a text, by bytes.
+priv fn st_cut(t: str, from: u64, to: u64) -> str {
+    let (out, i): (str, u64) = ("", from)
+    while i < to && i < t.len() { let d = std.text.decode_char(t, i); i = i + d.len; out.push_scalar(d.c) }
+    out
+}
+pub fn st_path(t: str) -> str {
+    let p = t.trim().replace("\"", "").replace("/", "\\").lower()
+    while p.ends_with("\\") { p = shorter(p) }
+    p
+}
+/// `C:\Mail\mail.exe,0` without the number of the picture.
+priv fn st_icon(t: str) -> str {
+    let f = t.split(",")
+    let last = f[f.len() - 1].trim()
+    if f.len() < 2 || (std.text.parse_i64(last) catch { _ => { return st_path(t) } }) > 100000i64 { return st_path(t) }
+    st_path(st_cut(t, 0, t.len() - f[f.len() - 1].len() - 1))
+}
+priv fn st_folder(path: str) -> str { let i = path.rfind("\\") catch { _ => { return "" } }; st_cut(path, 0, i) }
+priv fn st_inside(file: str, folder: str) -> bool { folder != "" && file.starts_with("$folder\\") }
+/// A folder many programs share says nothing about one of them.
+priv fn st_shared(folder: str) -> bool {
+    let p = folder.split("\\")
+    if p.len() < 2 || p[1] == "windows" || (p.len() == 3 && p[1] == "users") { return true }
+    let all: Vec<str> = ["program files", "program files (x86)", "programs", "programdata", "common files", "users", "appdata", "local", "roaming", "games", "package cache"]
+    all.contains(p[p.len() - 1])
+}
+priv fn st_is_version(word: str) -> bool {
+    let (dot, digit) = (false, false)
+    for c in signs(word) { if c == 46u32 { dot = true } else if c >= 48u32 && c <= 57u32 { digit = true } else if c != 118u32 { return false } }
+    dot && digit
+}
+/// The name without what changes from version to version: `7-Zip 24.08 (x64)` is `7-zip`.
+pub fn st_plain(name: str) -> str {
+    let (t, deep) = ("", 0u64)
+    for c in signs(name) { if c == 40u32 { deep = deep + 1 } else if c == 41u32 && deep > 0 { deep = deep - 1 } else if deep == 0 { t.push_scalar(c) } }
+    let extra: Vec<str> = ["x64", "x86", "64-bit", "32-bit", "version", "-", ""]
+    let out = ""
+    for word in t.lower().split(" ") { if extra.contains(word) || st_is_version(word) { continue }; if out != "" { out.push(" ") }; out.push(word) }
+    if out.starts_with("microsoft ") { out.replace("microsoft ", "") } else { out }
+}
+/// A command as the program and the rest. Without quotes the path ends where a program's name does, never at `C:\Program`.
+pub fn st_split(line: str) -> (str, str) {
+    let l = line.trim()
+    if l.starts_with("\"") {
+        let rest = st_cut(l, 1, l.len())
+        let end = rest.find("\"") catch { _ => { return (rest, "") } }
+        return (st_cut(rest, 0, end), st_cut(rest, end + 1, rest.len()).trim())
+    }
+    let (low, space) = (std.text.ascii_lower_str(l), l.len())
+    let ends: Vec<str> = [".exe", ".cmd", ".bat", ".com"]
+    for i in 0..l.len() + 1 {
+        if i < l.len() && l.byte(i) != 32u8 { continue }
+        if space == l.len() { space = i }
+        let head = st_cut(low, 0, i)
+        if ends.any({ e => head.ends_with(e) }) { return (st_cut(l, 0, i), st_cut(l, i, l.len()).trim()) }
+    }
+    (st_cut(l, 0, space), st_cut(l, space, l.len()).trim())
+}
+/// Windows Installer writes down how to change a program. This is how to remove it.
+pub fn st_msi(line: str) -> str {
+    let low = std.text.ascii_lower_str(line)
+    if !low.contains("msiexec") { return line.clone() }
+    let i = low.find("/i{") catch { _ => { let j = low.find("/i {") catch { _ => { return line.clone() } }; j } }
+    "${st_cut(line, 0, i)}/X${st_cut(line, i + 2, line.len())}"
+}
+/// Would it remove without asking? Then it is left to the settings of Windows.
+pub fn st_quiet(line: str) -> bool {
+    let quiet: Vec<str> = ["/s", "-s", "/silent", "-silent", "--silent", "/verysilent", "/quiet", "-quiet", "--quiet", "/q", "-q", "/qn", "/qb", "/passive"]
+    st_split(line).1.lower().replace("\"", "").split(" ").any({ w => quiet.contains(w) })
+}
+pub fn st_entry(root: i64, key: str, name: str, place: str, icon: str, command: str) -> StEntry {
+    // What Steam or a system tool removes does not live in their folder.
+    let by = st_path(st_split(command).0)
+    StEntry { root, key: key.clone(), name: name.trim(), command: st_msi(command), plain: st_plain(name), place: st_path(place), icon: st_icon(icon), folder: if command.contains("steam://") { "" } else { st_folder(by) } }
+}
+/// Which entry belongs to a program of this name with this file, if one surely does.
+pub fn st_match(list: Vec<StEntry>, name: str, program: str) -> Option<u64> {
+    let (n, file) = (st_plain(name), st_path(program))
+    // An app from a web page starts a helper of the browser, and must not remove the browser.
+    if file.ends_with("_proxy.exe") { file = "" }
+    let (best, second, at): (u64, u64, u64) = (0, 0, 0)
+    for i in 0..list.len() {
+        let e = list[i].clone()
+        let s: u64 = if n != "" && e.plain == n { 1000 } else { 0 }
+        if file != "" {
+            if e.icon == file { s = s + 500 }
+            if e.place != "" {
+                // Unless other programs live in that folder too. The deepest folder is the closest one.
+                if st_inside(file, e.place) && !st_shared(e.place) && !list.any({ o => st_inside(o.place, e.place) }) { s = s + 200 + std.num.min(e.place.len(), 250) }
+            } else if st_inside(file, e.folder) && !st_shared(e.folder) { s = s + 200 }
+        }
+        if s == 0 || (s == best && e.command == list[at].command) { continue }
+        if s > best { second = best; best = s; at = i } else if s > second { second = s }
+    }
+    // Two fit alike, or it has the name while its file lies with another program.
+    if best == 0 || best == second || (best == 1000 && second > 0) { .None } else { .Some(at) }
+}
+
+// ---- reading the list ----
+priv fn st_value(root: i64, key: str, name: str, m: u64) -> str needs { Shell, std.Unsafe } {
+    let _ = put_text(m + 1024, 500, key)
+    let _ = put_text(m + 2048, 60, name)
+    put(m, 4000u32)
+    if Shell.registry(root, m + 1024, m + 2048, 2u32, 0, m + 4096, m) != 0i32 { "" } else { get_text(m + 4096, 1990) }
+}
+priv fn st_is_one(root: i64, key: str, name: str, m: u64) -> bool needs { Shell, std.Unsafe } {
+    let _ = put_text(m + 1024, 500, key)
+    let _ = put_text(m + 2048, 60, name)
+    put(m, 4u32)
+    Shell.registry(root, m + 1024, m + 2048, 16u32, 0, m + 512, m) == 0i32 && get(m + 512) == 1u32
+}
+/// The three places of the list: for everybody, the same for 32 bits, and this user's own.
+priv fn st_place(n: u64) -> (i64, str) { if n == 0 { (-2147483646i64, "Software\\$ST_UNINSTALL") } else if n == 1 { (-2147483646i64, "Software\\WOW6432Node\\$ST_UNINSTALL") } else { (-2147483647i64, "Software\\$ST_UNINSTALL") } }
+priv fn st_keys(root: i64, path: str, m: u64) -> Vec<str> needs { Peek, std.Unsafe } {
+    let out: Vec<str> = []
+    let _ = put_text(m + 1024, 500, path)
+    put_long(m + 512, 0)
+    if Peek.open(root, m + 1024, 0u32, 0x20019u32, m + 512) != 0i32 { return out }
+    let k = get_long(m + 512)
+    for i in 0..4000u64 {
+        put(m, 256u32)
+        if Peek.each(k, i.to_u32(), m + 8192, m, 0, 0, 0, 0) != 0i32 { break }
+        out.push(get_text(m + 8192, 256))
+    }
+    let _ = Peek.shut(k)
+    out
+}
+/// While Start is open the list is read a few at a time, once a minute at most.
+priv fn st_list_look(mut b: Bar, now: f64) needs { Os, Shell, Peek, std.Unsafe } {
+    if b.st.sure > 0.0 && now > b.st.sure { b.st.sure = 0.0; st_label_again(mut b) }
+    let m = b.s.m
+    if !b.st.listing {
+        if !start_open(b) || now < b.st.list_next { return }
+        b.st.listing = true
+        b.st.coming.clear()
+        b.st.keys.clear()
+        b.st.key_at = 0
+        b.st.list_at = 0
+        return
+    }
+    // All of it takes about a tenth of a second. While something moves the pieces are smaller.
+    let until = now + if moving(b) { 0.001 } else { 0.003 }
+    while b.s.now() < until {
+        if b.st.key_at >= b.st.keys.len() {
+            if b.st.list_at == 3 {
+                b.st.listing = false
+                b.st.list_next = now + 60.0
+                b.st.entries = b.st.coming.clone()
+                b.st.coming.clear()
+                b.st.keys.clear()
+                // A menu may be open that could not know yet.
+                if start_open(b) && has_side(b) && b.picked.program && b.st.sure <= 0.0 { let p = b.picked.clone(); st_pick(mut b, p); st_label_again(mut b) }
+                return
+            }
+            let (root, path) = st_place(b.st.list_at)
+            b.st.keys = st_keys(root, path, m)
+            b.st.key_at = 0
+            b.st.list_at = b.st.list_at + 1
+            continue
+        }
+        let (root, path) = st_place(b.st.list_at - 1)
+        let key = "$path\\${b.st.keys[b.st.key_at]}"
+        b.st.key_at = b.st.key_at + 1
+        let name = st_value(root, key, "DisplayName", m)
+        if name == "" { continue }
+        let command = st_value(root, key, "UninstallString", m)
+        if command == "" || st_quiet(command) || st_is_one(root, key, "SystemComponent", m) || st_is_one(root, key, "NoRemove", m) || st_value(root, key, "ParentKeyName", m) != "" { continue }
+        let (place, icon) = (st_value(root, key, "InstallLocation", m), st_value(root, key, "DisplayIcon", m))
+        b.st.coming.push(st_entry(root, key, name, place, icon, command))
+    }
+}
+
+// ---- the menu ----
+/// Finds out what the menu for `p` would remove.
+priv fn st_pick(mut b: Bar, p: Picked) {
+    b.st.gone = .None
+    b.st.gone_name = ""
+    b.st.sure = 0.0
+    // Apps from the Store have no entry.
+    if !p.program || p.id.contains("!") { return }
+    if steam_number(p.id) != "" { b.st.gone_name = p.name.clone(); return }
+    if st_match(b.st.entries, p.name, if p.id.contains("_crx_") { "" } else { p.file.clone() }) is .Some(i) {
+        let e = b.st.entries[i].clone()
+        // What goes with it can have another name. The question has the name of what really goes.
+        b.st.gone_name = if e.plain == st_plain(p.name) { p.name.clone() } else { e.name.clone() }
+        b.st.gone = .Some(e)
+    }
+}
+priv fn st_label(b: Bar) -> str {
+    if b.st.gone_name == "" { "Uninstall in Windows settings" }
+    else if b.st.sure > 0.0 { "Press again to uninstall ${short_text(b.st.gone_name, 22)}" }
+    else { "Uninstall ${short_text(b.st.gone_name, 34)}" }
+}
+priv fn st_label_again(mut b: Bar) { let t = st_label(b); if start_open(b) { for i in 0..b.child.rows.len() { if b.child.rows[i].id == P_REMOVE { b.child.rows[i].text = t.clone(); b.stale = true } } } }
+/// The row was pressed. False when it is for the settings of Windows. The uninstaller asks its own questions, and Windows for the administrator.
+priv fn st_remove(mut b: Bar) -> bool needs { Os, Com, Shell, std.Unsafe } {
+    if b.st.gone_name == "" { return false }
+    let now = b.s.now()
+    if b.st.sure <= now { b.st.sure = now + 5.0; st_label_again(mut b); return true }
+    // A double click is not an answer to the question.
+    if b.st.sure - now > 4.5 { return true }
+    b.st.sure = 0.0
+    let game = steam_number(b.picked.id)
+    let (file, args) = if game != "" { ("steam://uninstall/$game", "") } else {
+        let .Some(e) = b.st.gone.clone() else { return false }
+        // The list is some moments old. Only what still stands there is run.
+        if st_msi(st_value(e.root, e.key, "UninstallString", b.s.m)) != e.command { return false }
+        st_split(e.command)
+    }
+    b.start.ran = true
+    shut(mut b)
+    b.st.list_next = 0.0
+    b.start.next = std.f64.min(b.start.next, now + 60.0)
+    let m = b.s.m
+    let _ = put_text(m + 2048, 1000, file)
+    let _ = put_text(m + 4096, 2000, args)
+    let answer = Shell.run(0, 0, m + 2048, if args == "" { 0 } else { m + 4096 }, 0, 1i32)
+    // It is not there any more. A user who says no to Windows' question is left alone.
+    if answer == 2i64 || answer == 3i64 { let _ = open_as(b.s, "", "ms-settings:appsfeatures", "") }
+    true
+}

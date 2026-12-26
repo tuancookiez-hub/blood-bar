@@ -307,6 +307,7 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let music = song + if players > 0 { APP * players.to_f64() + 10.0 } else if song > 0.0 { 7.0 } else if b.dragging { APP + 10.0 } else { 0.0 }
     let claude = PAD * 2.0 - 6.0
     for (word, _, bold) in b.plan { claude = claude + b.s.width(if bold { 13.0 } else { 12.5 }, if bold { 600i32 } else { 400i32 }, word) + if bold { 9.0 } else { 4.0 } }
+    if st_as(b) > 0 { claude = st_plan(mut b, PAD * 2.0 - 6.0, 0u32) }
     b.pins = tray_pins(b).len()
     let clock = (if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 }) + (if b.sound.any() { TRAY_WIDE } else { 0.0 }) + PAD * 2.0 + b.s.width(13.0, 400i32, b.day) + 7.0 + b.s.width(13.5, 600i32, b.time)
     let sizes: Vec<f64> = [disk, memory, cpu, apps, music, claude, clock]
@@ -631,7 +632,9 @@ priv fn write_sheet(mut b: Bar) needs { Com, std.Unsafe } {
 
     x = b.parts[5].0 + PAD
     x = x - 9.0
+    if st_as(b) > 0 { let _ = st_plan(mut b, x, red) }
     for (word, c, bold) in b.plan {
+        if st_as(b) > 0 { break }
         let (size, weight) = if bold { (13.0f64, 600i32) } else { (12.5f64, 400i32) }
         x = x + if bold { 9.0 } else { 4.0 }
         b.s.write(x, row, 140.0, high, size, weight, 0i32, if c == 0u32 { red } else { c }, word)

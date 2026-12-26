@@ -37,7 +37,11 @@ priv fn is_pinned(b: Bar, key: str) -> bool { b.apps.any({ a => a.pinned && a.ke
 priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
     let r = row_of(b, i)
     let (p, n) = (Picked.new(), b.start.programs.len())
-    if r.kind is .Tiles && r.id < TILE_ALL {
+    if r.id == ST_RECENT {
+        let path = st_recent_at(b)
+        if path == "" { return }
+        p = st_picked_file(path)
+    } else if r.kind is .Tiles && r.id < TILE_ALL {
         let (pins, k) = (start_pins(b), (r.id - TILE_PINS) * ACROSS + tile_column(b))
         if k >= pins.len() { return }
         let a = b.apps[pins[k]].clone()
@@ -61,14 +65,15 @@ priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
             p = Picked { name: g.name.clone(), id: g.id.clone(), key: if game { "${steam_folder(g.id).lower()}\\*" } else { key_of(file, g.id) }, launch: program_file(g), file, program: true }
         }
     }
+    st_pick(mut b, p)
     let rows: Vec<Row> = [Row.title(short_text(p.name, 28)), Row.button(P_OPEN, "Open")]
     if p.program && p.file != "" { rows.push(Row.button(P_ADMIN, "Run as administrator")) }
     if p.file != "" { rows.push(Row.button(P_FOLDER, "Show its file")) }
     if p.program && p.key != "" { rows.push(if is_pinned(b, p.key) { Row.button(P_UNPIN, "Unpin from this bar") } else { Row.button(P_PIN, "Pin to this bar") }) }
-    if p.program { rows.push(Row.button(P_REMOVE, "Uninstall in Windows settings")) }
+    if p.program { rows.push(Row.button(P_REMOVE, st_label(b))) }
     b.picked = p
     let from = b.sheet.from
-    grow_side(mut b, Sheet { which: .AppMenu, rows, wide: 250.0, from })
+    grow_side(mut b, Sheet { which: .AppMenu, rows, wide: 320.0, from })
 }
 priv fn choose_pick(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
     let p = b.picked.clone()
@@ -80,6 +85,7 @@ priv fn choose_pick(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
         return
     }
     if id != P_OPEN && id != P_ADMIN && id != P_FOLDER && id != P_REMOVE { return }
+    if id == P_REMOVE && st_remove(mut b) { return }
     b.start.ran = true
     shut(mut b)
     if id == P_OPEN { let _ = open_file(b.s, p.launch) }

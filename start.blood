@@ -144,7 +144,7 @@ priv const TILE_ALL: u64 = 820
 /// Nothing typed: the grid.
 priv fn start_grid(b: Bar) -> bool { b.start.query.trim() == "" && b.start.programs.len() > 0 }
 /// How many programs show at once, and how many make a row.
-priv fn start_page(b: Bar) -> (u64, u64) { if start_grid(b) { (ACROSS * DEEP, ACROSS) } else { (START_ROWS, 1) } }
+priv fn start_page(b: Bar) -> (u64, u64) { if start_grid(b) { (ACROSS * st_deep(b), ACROSS) } else { (START_ROWS, 1) } }
 priv fn start_pins(b: Bar) -> Vec<u64> {
     let out: Vec<u64> = []
     for i in 0..b.apps.len() { if b.apps[i].pinned && out.len() < ACROSS * 2 { out.push(i) } }
@@ -156,8 +156,9 @@ priv fn grid_sheet(b: Bar) -> Sheet {
     let pins = start_pins(b).len()
     if pins > 0 { rows.push(Row.title("Pinned")) }
     for k in 0..(pins + ACROSS - 1) / ACROSS { rows.push(tiles(TILE_PINS + k)) }
+    for r in st_recent_rows(b) { rows.push(r.clone()) }
     rows.push(Row.title("All apps"))
-    for k in 0..DEEP { rows.push(tiles(TILE_ALL + k)) }
+    for k in 0..st_deep(b) { rows.push(tiles(TILE_ALL + k)) }
     let ask = if b.start.sure > 0 { "Press again to ${POWERS[b.start.sure - 1].1}" } else { "" }
     rows.push(Row { kind: .Power, id: POWER, text: ask, note: "", on: false, slot: b.start.sure })
     Sheet { which: .Start, rows, wide: 620.0, from: start_x(b) }
@@ -165,6 +166,7 @@ priv fn grid_sheet(b: Bar) -> Sheet {
 /// Column of the grid under the pointer.
 priv fn tile_column(b: Bar) -> u64 { let p = panel_now(b); std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / ACROSS.to_f64()), 0.0, ACROSS.to_f64() - 1.0).to_u64() }
 priv fn draw_tiles(mut b: Bar, r: Row, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    if r.id == ST_RECENT { st_draw_recent(mut b, x, y, w, k); return }
     let (each, pinned) = (w / ACROSS.to_f64(), r.id < TILE_ALL)
     let pins = start_pins(b)
     let over = tile_column(b)
@@ -220,7 +222,7 @@ priv fn start_find(mut b: Bar) {
     let (first, last) = answers_for(b.start.query)
     let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
     for i in find(b.start.programs, b.start.query) { all.push(i) }
-    for a in files_find(b, b.start.query) { all.push(ANSWER + first.len()); first.push(a.clone()) }
+    for a in st_files(b, b.start.query) { all.push(ANSWER + first.len()); first.push(a.clone()) }
     for a in last { all.push(ANSWER + first.len()); first.push(a.clone()) }
     b.start.answers = first
     b.start.found = all

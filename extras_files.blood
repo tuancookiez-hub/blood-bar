@@ -1,0 +1,138 @@
+/// Recent files in Start. Windows keeps a shortcut for each document that was opened; nothing is read before the user wants it.
+namespace bloodbar
+
+/// Where the shortcut `file` led when it was last written at `stamp`.
+pub struct StLink { file: str, stamp: u64, to: str }
+priv const ST_FILES: u64 = 6
+/// So many shortcuts are looked through at most.
+priv const ST_LINKS: u64 = 60
+
+priv fn st_file_name(path: str) -> str { let p = path.split("\\"); p[p.len() - 1].clone() }
+/// Something one reads or edits, and no program or shortcut.
+pub fn st_document(path: str) -> bool {
+    let l = path.lower()
+    let not: Vec<str> = [".exe", ".lnk", ".msi", ".bat", ".cmd", ".com", ".scr", ".url", ".ps1", ".appref-ms"]
+    l.contains(":\\") && !not.any({ e => l.ends_with(e) })
+}
+/// How many rows of all programs still fit under `pins` rows of pinned ones and the recent files, on a surface this tall.
+/// 0 means that there is no room for the recent files.
+pub fn st_deep_of(tall: f64, pins: u64) -> u64 {
+    // The search field, two titles, the power buttons, the files with theirs; and the bar below with the gaps around it.
+    let left = tall - 76.0 - (RIM * 2.0 + 44.0 + 30.0 + 40.0 + 30.0 + TILE) - (if pins > 0 { 30.0 + pins.to_f64() * TILE } else { 0.0 })
+    if left < TILE { 0 } else { std.num.min((left / TILE).to_u64(), DEEP) }
+}
+priv fn st_deep_here(b: Bar) -> u64 { st_deep_of(b.s.tall(), (start_pins(b).len() + ACROSS - 1) / ACROSS) }
+priv fn st_recent_shows(b: Bar) -> bool { b.st.recent.len() > 0 && st_deep_here(b) > 0 }
+/// How many rows of all programs Start shows now.
+priv fn st_deep(b: Bar) -> u64 { if st_recent_shows(b) { st_deep_here(b) } else { DEEP } }
+priv fn st_recent_rows(b: Bar) -> Vec<Row> { if st_recent_shows(b) { [Row.title("Recent files"), Row { kind: .Tiles, id: ST_RECENT, text: st_file_name(b.st.recent[0]), note: "", on: false }] } else { [] } }
+/// The file under the pointer, or nothing.
+priv fn st_recent_at(b: Bar) -> str { let c = tile_column(b); if c < b.st.recent.len() { b.st.recent[c].clone() } else { "" } }
+priv fn st_picked_file(path: str) -> Picked { Picked { name: st_file_name(path), id: "", key: "", launch: path.clone(), file: path.clone(), program: false } }
+priv fn st_draw_recent(mut b: Bar, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    let (each, over) = (w / ACROSS.to_f64(), tile_column(b))
+    let here = b.hover is .Some(n) && n < b.sheet.rows.len() && b.sheet.rows[n].id == ST_RECENT
+    for c in 0..b.st.recent.len() {
+        let (tx, path) = (x + each * c.to_f64(), b.st.recent[c].clone())
+        if here && over == c { b.s.block(tx + 3.0, y + 2.0, each - 6.0, TILE - 4.0, inner_round(b.goo.round, INSET), fade(0x20ffffffu32, k)) }
+        if k > 0.3 { b.s.icon(picture_slot(b, "file:$path"), tx + each / 2.0 - 18.0, y + 10.0, 36.0, k) }
+        b.s.write(tx + 6.0, y + 52.0, each - 12.0, 24.0, 12.0, 400i32, 1i32, fade(BONE, k), short_text(st_file_name(path), 14))
+    }
+}
+/// What typing finds among files: the recent ones first, then those of the user's folders.
+priv fn st_files(b: Bar, query: str) -> Vec<Answer> {
+    let (out, words): (Vec<Answer>, Vec<str>) = ([], [])
+    let q = query.trim().lower()
+    if q.len() > 1 {
+        for w in q.split(" ") { if w != "" { words.push(w.clone()) } }
+        for path in b.st.recent { if file_score(words, st_file_name(path)) > 0 { out.push(Answer { text: "${st_file_name(path)}     opened lately", sign: 0xE8A5u32, act: "open:$path" }) } }
+    }
+    for a in files_find(b, query) { if !out.any({ o => o.act.lower() == a.act.lower() }) { out.push(a.clone()) } }
+    out
+}
+
+/// The shortcuts Windows keeps, the newest first.
+priv fn st_shortcuts(dir: str, m: u64) -> Vec<(u64, str)> needs { Shell, std.Unsafe } {
+    let all: Vec<(u64, str)> = []
+    let _ = put_text(m + 1024, 1000, "$dir\\*.lnk")
+    let f = Shell.find(m + 1024, m + 8192)
+    if f == -1i64 { return all }
+    let more = 1i32
+    while more != 0i32 {
+        all.push((get(m + 8192 + 20).to_u64() | (get(m + 8192 + 24).to_u64() << 32), get_text(m + 8192 + 44, 260)))
+        more = Shell.find_more(f, m + 8192)
+    }
+    let _ = Shell.find_end(f)
+    all.sort_by { (a: (u64, str), c: (u64, str)) -> Ordering => if a.0 > c.0 { .Less } else if a.0 < c.0 { .Greater } else { .Equal } }
+    if all.len() > ST_LINKS { all.truncate(ST_LINKS) }
+    all
+}
+priv fn st_recent_dir(b: Bar) -> str needs { Shell, std.Unsafe } {
+    let own = st_value(-2147483647i64, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders", "Recent", b.s.m)
+    if own.contains(":\\") { own } else { "${b.home.split("\\AppData\\")[0]}\\AppData\\Roaming\\Microsoft\\Windows\\Recent" }
+}
+/// Is it a file on a disk of this PC? A sleeping network drive is not woken for it.
+priv fn st_is_file(path: str, m: u64) -> bool needs { Look, Peek, std.Unsafe } {
+    let _ = put_text(m + 1024, 10, "${path.split("\\")[0]}\\")
+    let kind = Look.drive_kind(m + 1024)
+    if kind != 2u32 && kind != 3u32 { return false }
+    let _ = put_text(m + 1024, 1000, path)
+    Peek.file(m + 1024, 0i32, m) != 0i32 && get(m) & 16u32 == 0u32
+}
+/// Reads the list each time Start opens, and at most one shortcut in a round.
+priv fn st_recent_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Look, Peek, std.Unsafe } {
+    if !b.conf.is_on("recent files", false) {
+        if b.st.recent.len() > 0 || b.st.links.len() > 0 || b.st.reads { b.st.recent.clear(); b.st.links.clear(); b.st.queue.clear(); b.st.reads = false }
+        return
+    }
+    let m = b.s.m
+    if b.start.on && !b.st.was_open { b.st.wants = true }
+    b.st.was_open = b.start.on
+    if !b.st.reads {
+        if b.st.wants {
+            b.st.wants = false
+            b.st.reads = true
+            b.st.at = 0
+            b.st.found.clear()
+            b.st.queue = st_shortcuts(st_recent_dir(b), m)
+        } else { st_recent_icons(mut b, now) }
+        return
+    }
+    let until = now + 0.002
+    while b.s.now() < until {
+        if b.st.at >= b.st.queue.len() || b.st.found.len() >= ST_FILES {
+            b.st.reads = false
+            if b.st.links.len() > 300 { b.st.links.clear() }
+            if b.st.found == b.st.recent { return }
+            b.st.recent = b.st.found.clone()
+            if start_open(b) && start_grid(b) { start_show(mut b); arrange(mut b) }
+            return
+        }
+        let (stamp, file) = b.st.queue[b.st.at].clone()
+        b.st.at = b.st.at + 1
+        let (to, known) = ("", false)
+        for l in b.st.links { if l.stamp == stamp && l.file == file { to = l.to.clone(); known = true; break } }
+        if !known {
+            to = read_link("${st_recent_dir(b)}\\$file", m).0
+            b.st.links.retain(|l| l.file != file)
+            b.st.links.push(StLink { file, stamp, to: to.clone() })
+        }
+        if st_document(to) && st_is_file(to, m) && !b.st.found.any({ f => f.lower() == to.lower() }) { b.st.found.push(to) }
+        if !known { return }
+    }
+}
+/// Loads one missing picture at a time, in the place that was not wanted for the longest time.
+priv fn st_recent_icons(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    if !start_open(b) || !start_grid(b) || !st_recent_shows(b) { return }
+    for path in b.st.recent.clone() {
+        let slot = picture_slot(b, "file:$path")
+        if slot != 0 { b.start.pictures[slot - ICONS_START].1 = now; continue }
+        let old: u64 = 0
+        for j in 0..PICTURES { if b.start.pictures[j].1 < b.start.pictures[old].1 { old = j } }
+        b.start.pictures[old] = ("file:$path", now)
+        // Only the picture of its kind: a preview of a long film would take too long.
+        if !b.s.shell_picture(ICONS_START + old, path, 64, 0x104) { b.s.icon_clear(ICONS_START + old) }
+        b.stale = true
+        return
+    }
+}
