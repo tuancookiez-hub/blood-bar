@@ -201,7 +201,8 @@ pub struct Screen {
 }
 /// How tall the surface is: room for the bar and the panels above it.
 priv const TALL: f64 = 692.0
-priv const ICONS: u64 = 192
+/// The last 12 are for what was copied, see copies.blood.
+priv const ICONS: u64 = 204
 /// From here on the pictures in Start.
 priv const ICONS_START: u64 = 128
 priv const BIG: u64 = 262144

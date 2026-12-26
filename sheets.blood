@@ -352,6 +352,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             .Icons => {}
             .Dial => draw_dial(mut b, red, x, y, w, k)
             .Level => draw_level(mut b, red, r, x, y, w, h, k)
+            .CoRow => co_row(mut b, red, r, x, y, w, h, k)
             .Walls => draw_walls(mut b, red, r, x, y, w, k)
             .Task => draw_task(mut b, red, r, x, y, w, h, k)
             .Note => {

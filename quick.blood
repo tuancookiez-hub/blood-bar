@@ -107,8 +107,8 @@ priv fn quick_sheet(b: Bar, from: f64) -> Sheet {
     if b.s.side == "" { rows.push(Row { note: "\u{203A}", ..Row.button(CLIPS_OPEN, "What I copied") }) }
     if b.ear != "" { rows.push(Row.text("Uses the microphone", b.ear)) }
     if b.eye != "" { rows.push(Row.text("Uses the camera", b.eye)) }
-    rows.push(chips(NIGHT, "Night light|Cast|Access|Network|Wallpaper"))
-    Sheet { which: .Quick, rows, wide: 410.0, from }
+    rows.push(chips(NIGHT, "Night light|Cast|Access|Network|Wallpaper|Colour"))
+    Sheet { which: .Quick, rows, wide: 452.0, from }
 }
 priv fn quick_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
     if !quick_open(b) { return }
@@ -124,7 +124,7 @@ priv fn quick_begin(mut b: Bar) needs { Os, Com, Shell, Dials, std.Unsafe } {
     let s = quick_sheet(b, sound_x(b))
     show_sheet(mut b, move s)
 }
-priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, std.Unsafe, Keys, Inside, Late } {
+priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, std.Unsafe, Keys, Inside, Late, CoOs } {
     if id == MUTE { b.sound.mute(!b.sound.muted); sound_show(mut b); return }
     if id == DARK { let on = !b.quick.dark; if spawn(b.s, "--dark ${word(on)}") { b.quick.dark = on } }
     else if id == HUSH { b.conf.quiet = !b.conf.quiet; save(b) }
@@ -139,7 +139,8 @@ priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, s
     }
     else if id == NIGHT {
         let p = panel_now(b)
-        let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 5.0), 0.0, 4.0).to_u64()
+        let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 6.0), 0.0, 5.0).to_u64()
+        if k == 5 { co_pick_begin(mut b); return }
         if k == 3 && wifi_begin(mut b) { return }
         if k == 4 { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return }
         shut(mut b)

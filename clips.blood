@@ -1,4 +1,5 @@
-/// What was copied: a list of texts to paste again. Off until the user wants it. It lives in memory only and is gone when the bar ends.
+/// What was copied: a list of texts, pictures and files to paste again (the last two: copies.blood). Off until the user wants it. It lives
+/// in memory only and is gone when the bar ends.
 /// What a password manager marks as private is never read.
 namespace bloodbar
 
@@ -11,7 +12,9 @@ pub shareable extern service Clip {
     priv fn send(n: u32, what: u64, size: i32) -> u32 = "SendInput";
 }
 
-pub struct Copied { text: str, line: str, kept: bool }
+/// `what` is CO_TEXT, CO_PICTURE or CO_FILES. Files have their paths in `text`, one a line. A picture has only its number there, and `id`
+/// leads to its bytes in `b.co.blocks`. `gone`: the files were not there when they were wanted.
+pub struct Copied { text: str, line: str, kept: bool, what: u64 = 0, note: str = "", id: u64 = 0, format: u32 = 0u32, wide: u64 = 0, tall: u64 = 0, bytes: u64 = 0, gone: bool = false }
 pub struct Clips {
     list: Vec<Copied>, turn: u32, next: f64
     query: str, found: Vec<u64>, chosen: u64, first: u64
@@ -45,22 +48,24 @@ pub fn one_line(t: str) -> str {
     out
 }
 /// Puts a text on top. One that is there already moves up and stays kept. The oldest that is not kept goes when there are too many.
-pub fn clip_add(mut list: Vec<Copied>, text: str) {
-    let kept = false
-    for c in list { if c.text == text && c.kept { kept = true } }
-    let out: Vec<Copied> = [Copied { text: text.clone(), line: one_line(text), kept }]
-    for c in list { if c.text != text { out.push(c.clone()) } }
+pub fn clip_add(mut list: Vec<Copied>, text: str) { clip_put(mut list, Copied { text: text.clone(), line: one_line(text), kept: false }) }
+pub fn clip_put(mut list: Vec<Copied>, one: Copied) {
+    let kept = one.kept
+    for c in list { if c.what == one.what && c.text == one.text && c.kept { kept = true } }
+    let out: Vec<Copied> = [Copied { kept, ..one.clone() }]
+    for c in list { if c.what != one.what || c.text != one.text { out.push(c.clone()) } }
     if out.len() > CLIPS_MOST {
         let last = out.len()
         for i in 1..out.len() { if !out[i].kept { last = i } }
         if last < out.len() { let _ = out.remove(last) catch { _ => { return } } }
     }
+    co_trim(mut out)
     list = out
 }
 /// The places of those that fit: the kept ones first, then the newest.
 pub fn clip_find(list: Vec<Copied>, query: str) -> Vec<u64> {
     let (out, q): (Vec<u64>, str) = ([], query.trim().lower())
-    for kept in [true, false] { for i in 0..list.len() { if list[i].kept == kept && (q == "" || list[i].text.lower().contains(q)) { out.push(i) } } }
+    for kept in [true, false] { for i in 0..list.len() { if list[i].kept == kept && (q == "" || co_words(list[i]).contains(q)) { out.push(i) } } }
     out
 }
 
@@ -80,19 +85,23 @@ priv fn whole_text(at: u64, units: u64) -> str needs { std.Unsafe } {
     s
 }
 priv fn clip_kind(m: u64, name: str) -> u32 needs { Clip, std.Unsafe } { let _ = put_text(m + 1024, 100, name); Clip.kind(m + 1024) }
-/// The text that lies there, or nothing when it is private, too long or no text. The clipboard is open.
-priv fn clip_read(m: u64) -> str needs { Clip, Look, std.Unsafe } {
-    for name in ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"] { if Clip.has(clip_kind(m, name)) != 0i32 { return "" } }
+/// Does what lies there want to be left alone? Asked before anything else of it is read. The clipboard is open.
+priv fn clip_private(m: u64) -> bool needs { Clip, Look, std.Unsafe } {
+    for name in ["ExcludeClipboardContentFromMonitorProcessing", "Clipboard Viewer Ignore"] { if Clip.has(clip_kind(m, name)) != 0i32 { return true } }
     let history = clip_kind(m, "CanIncludeInClipboardHistory")
     if Clip.has(history) != 0i32 {
         let h = Clip.data(history)
         let p = if h == 0 { 0u64 } else { Look.global_lock(h) }
         // When it cannot be told, it counts as private.
-        if p == 0 { return "" }
+        if p == 0 { return true }
         let no = Clip.size(h) < 4 || get(p) == 0u32
         let _ = Look.global_unlock(h)
-        if no { return "" }
+        if no { return true }
     }
+    false
+}
+/// The text that lies there, or nothing when it is too long or no text. The clipboard is open.
+priv fn clip_text() -> str needs { Clip, Look, std.Unsafe } {
     if Clip.has(13u32) == 0i32 { return "" }
     let h = Clip.data(13u32)
     if h == 0 { return "" }
@@ -105,7 +114,7 @@ priv fn clip_read(m: u64) -> str needs { Clip, Look, std.Unsafe } {
     t
 }
 /// Has something been copied? While this is switched off the clipboard is not opened at all.
-priv fn clip_look(mut b: Bar, now: f64) needs { Clip, Look, Os, Com, std.Unsafe } {
+priv fn clip_look(mut b: Bar, now: f64) needs { Clip, Look, Os, Com, std.Unsafe, CoOs } {
     if b.s.side != "" { return }
     if !b.conf.clips { if b.clips.list.len() > 0 { b.clips = Clips.new() }; b.clips.turn = 0u32; return }
     let turn = Clip.turn()
@@ -114,12 +123,10 @@ priv fn clip_look(mut b: Bar, now: f64) needs { Clip, Look, Os, Com, std.Unsafe 
     if turn == b.clips.turn || now < b.clips.next { return }
     // Another program may hold it for a moment.
     if Look.clip_open(b.s.input) == 0i32 { b.clips.next = now + 0.1; return }
-    let t = clip_read(b.s.m)
+    let got: Option<Copied> = if clip_private(b.s.m) { .None } else { co_read(mut b) }
     let _ = Look.clip_close()
     b.clips.turn = Clip.turn()
-    if t.trim() == "" { return }
-    clip_add(mut b.clips.list, t)
-    if clips_open(b) { clips_find(mut b) }
+    if got is .Some(c) { clip_put(mut b.clips.list, c); if clips_open(b) { clips_find(mut b) } }
 }
 
 // ---- the panel ----
@@ -135,11 +142,19 @@ priv fn clips_sheet(b: Bar) -> Sheet {
     let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.clips.query.clone(), note: "Search what you copied", on: false }]
     if !b.conf.clips { rows.push(Row.text("What you copy is not remembered", "")); rows.push(Row.button(CLIPS_ON, "Remember it from now on")) }
     else {
-        for k in 0..CLIPS_ROWS {
-            let i = b.clips.first + k
-            if i >= b.clips.found.len() { rows.push(Row { kind: .Picture, id: 0, text: if k > 0 { "" } else if b.clips.query == "" { "Copy some text and it waits here" } else { "Nothing found" }, note: "", on: false }); continue }
+        // The panel is always as tall, whatever is in it. A picture takes the room of two.
+        let (i, left) = (b.clips.first, CLIPS_ROWS)
+        while left > 0 {
+            if i >= b.clips.found.len() || co_units(b.clips.list[b.clips.found[i]]) > left {
+                rows.push(Row { kind: .Picture, id: 0, text: if left < CLIPS_ROWS { "" } else if b.clips.query == "" { "What you copy waits here" } else { "Nothing found" }, note: "", on: false })
+                i = b.clips.found.len()
+                left = left - 1
+                continue
+            }
             let c = b.clips.list[b.clips.found[i]].clone()
-            rows.push(Row { on: i == b.clips.chosen, sign: clip_sign(c), ..Row.picture(CLIP + i, c.line, 0) })
+            rows.push(if c.what == CO_TEXT { Row { on: i == b.clips.chosen, sign: clip_sign(c), ..Row.picture(CLIP + i, c.line, 0) } } else { co_entry(b, c, CLIP + i, i == b.clips.chosen) })
+            left = left - co_units(c)
+            i = i + 1
         }
         rows.push(Row.text("Enter pastes, Ctrl+Enter copies, Ctrl+P keeps, Del deletes", ""))
         rows.push(Row.button(CLIPS_CLEAR, "Clear all but the kept ones"))
@@ -155,8 +170,7 @@ priv fn clips_find(mut b: Bar) needs { Os, Com, std.Unsafe } {
 priv fn clips_move(mut b: Bar, by: i64) needs { Os, Com, std.Unsafe } {
     let n = b.clips.found.len().to_i64()
     if n > 0i64 { b.clips.chosen = std.num.clamp(b.clips.chosen.to_i64() + by, 0i64, n - 1i64).to_u64() }
-    if b.clips.chosen < b.clips.first { b.clips.first = b.clips.chosen }
-    if b.clips.chosen >= b.clips.first + CLIPS_ROWS { b.clips.first = b.clips.chosen + 1 - CLIPS_ROWS }
+    b.clips.first = co_first([co_units(b.clips.list[i]) for i in b.clips.found], b.clips.first, b.clips.chosen)
     clips_show(mut b)
 }
 priv fn clips_begin(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
@@ -175,19 +189,22 @@ priv fn clips_begin(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe
     give_keyboard(b.s, b.s.input)
 }
 /// Puts it on the clipboard, and into the program where the user was typing.
-priv fn clip_use(mut b: Bar, i: u64, paste: bool) needs { Os, Com, Look, std.Unsafe } {
+priv fn clip_use(mut b: Bar, i: u64, paste: bool) needs { Os, Com, Look, std.Unsafe, Peek, CoOs, Clip } {
     if i >= b.clips.found.len() { return }
-    let t = b.clips.list[b.clips.found[i]].text.clone()
-    let good = copy_text(b.s, t)
+    let k = b.clips.found[i]
+    // Its row says that the files are gone.
+    if !co_there(mut b, k) { clips_find(mut b); return }
+    let c = b.clips.list[k].clone()
+    let good = if c.what == CO_TEXT { copy_text(b.s, c.text) } else { co_give(b, c) }
     if good && paste { b.clips.paste = b.s.now() + 2.0 }
     shut(mut b)
 }
-priv fn choose_clip(mut b: Bar, id: u64) needs { Os, Com, Look, std.Unsafe } {
+priv fn choose_clip(mut b: Bar, id: u64) needs { Os, Com, Look, std.Unsafe, Peek, CoOs, Clip } {
     if id == CLIPS_ON { b.conf.clips = true; save(b); clips_find(mut b) }
     else if id == CLIPS_CLEAR { b.clips.list.retain(|c| c.kept); clips_find(mut b) }
     else if id >= CLIP { clip_use(mut b, id - CLIP, true) }
 }
-priv fn clips_type(mut b: Bar, c: u32) needs { Os, Com, Look, std.Unsafe } {
+priv fn clips_type(mut b: Bar, c: u32) needs { Os, Com, Look, std.Unsafe, Peek, CoOs, Clip } {
     let i = b.clips.chosen
     if c == 27u32 { shut(mut b); return }
     if c == 13u32 || c == 10u32 { clip_use(mut b, i, c == 13u32); return }

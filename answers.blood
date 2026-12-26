@@ -110,6 +110,7 @@ priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
         if n > 0.0 { first.push(Answer { text: "Focus for ${span_words(n)}, messages wait", sign: 0xE916u32, act: "focus:${n.to_u64()}" }) }
     }
     if sum_of(q) is .Some(v) { first.push(Answer { text: "= $v     Enter copies it", sign: 0xE8EFu32, act: "copy:$v" }) }
+    if co_asked(q) { first.push(Answer { text: "Pick a colour from the screen", sign: 0xEF3Cu32, act: "colour:" }) }
     if is_address(q) { first.push(Answer { text: "Open $q", sign: 0xE774u32, act: if q.contains("://") { "open:$q" } else { "open:https://$q" } }) }
     for (key, name, base) in PLACES {
         if q.lower().starts_with("$key ") {
@@ -124,7 +125,8 @@ priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
     last.push(Answer { text: "Search the web for $q", sign: 0xE721u32, act: "open:https://www.google.com/search?q=${web_text(q)}" })
     (first, last)
 }
-priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsafe } {
+priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsafe, CoOs } {
+    if a.act == "colour:" { co_pick_begin(mut b); return }
     if a.act.starts_with("open:") { b.start.ran = open_as(b.s, "", a.act.strip_prefix("open:") catch { _ => "" }, "") }
     else if a.act.starts_with("copy:") {
         let t = a.act.replace("copy:", "")
