@@ -50,7 +50,7 @@ priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, 
     // Installing began in the welcome, which goes on in the installed copy.
     // The same when it was cut short.
     let was = b.conf.get("welcome", "")
-    if was != "" && b.s.side == "" { b.op.welcome = b.s.now() + 2.0; b.br.step = if was == "last" { 3 } else { 0 }; b.br.fresh = was == "again" }
+    if was != "" && b.s.side == "" { b.op.welcome = b.s.now() + 2.0; b.br.step = if was == "last" { BR_LAST } else { 0 }; b.br.fresh = was == "again" }
 }
 priv fn op_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
     if b.op.welcome > 0.0 && now >= b.op.welcome && !is_open(b) && b.goo.open.x < 0.05 { b.op.welcome = 0.0; let fresh = b.br.fresh; br_open(mut b, fresh) }

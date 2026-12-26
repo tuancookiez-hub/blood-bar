@@ -317,6 +317,7 @@ priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look, Os } {
     if b.sheet.which is .Preview { shown = std.f64.min(shown, std.f64.clamp(b.glide.seen.x, 0.0, 1.0)) }
     let first = b.sheet.clone()
     draw_rows(mut b, red, first, p, shown, 0)
+    pl_draw_held(mut b, red, std.f64.clamp(shown, 0.0, 1.0))
     if b.goo.side.x > 0.4 && b.child.rows.len() > 0 {
         let second = b.child.clone()
         let q = side_place(b)
@@ -358,7 +359,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Shelf) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Homes) && !(r.kind is .Shelf) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -369,6 +370,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             .Shelf => shelf_draw(mut b, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Tune => hm_draw(mut b, red, x, y, w, k, b.hover is .Some(n) && n == i + base)
             .Wide | .Small | .Fat => qk_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
+            .Homes => pl_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Dial => draw_dial(mut b, red, x, y, w, k)
             .Level => draw_level(mut b, red, r, x, y, w, h, k)
             .CoRow => co_row(mut b, red, r, x, y, w, h, k)

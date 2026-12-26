@@ -70,6 +70,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
     } else if b.page == 2 {
         rows.push(pick(HIDE_BAR, "Hide by itself", "Never|If in the way|Always", c.hide))
         rows.push(Row.text("Touch the edge of the screen to bring it back", ""))
+        if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(BR_QUICK, "Choose your quick settings") })) }
         rows.push(Row.title("Islands"))
         for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
     } else if b.page == 3 {

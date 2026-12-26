@@ -55,7 +55,7 @@ priv struct Bar {
     co: CoState
     lo: LoState
     st: StState
-    br: BrState, op: OpState
+    br: BrState, pl: PlState, op: OpState
     walls: Vec<str>, walls_first: u64, run_at: u64, run_next: f64
     // Who uses the microphone and the camera.
     ear: str, eye: str, use_next: f64
@@ -179,7 +179,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), br: BrState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), br: BrState.new(), pl: PlState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -442,7 +442,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
-        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small) { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }
@@ -580,12 +580,13 @@ priv fn press(mut b: Bar, x: f64) {
     if b.goo.glass.to < 0.5 && lo_lively(b) { b.fluid.splash(x, b.goo.y - HALF, 26) }
 }
 
-priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || br_moving(b) || switch_moves(b) }
+priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || br_moving(b) || pl_moving(b) || switch_moves(b) }
 priv fn step(mut b: Bar, dt: f64, vx: f64) {
     if b.lo.still { lo_settle(mut b) }
     sink_step(mut b, dt)
     ba_step(mut b, dt)
     br_step(mut b, dt)
+    pl_step(mut b, dt)
     // It drains first, then the islands close.
     if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = if b.goo.open.x > 0.4 { 1.0 } else { 0.0 } }
     for _ in 0..4u64 { b.parting.step(dt / 4.0, lo_speed(b)) }
@@ -764,8 +765,9 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             // Whoever uses the bar can see it, and gets more time to answer.
             if b.ask_until > 0.0 { b.ask_until = b.s.now() + ASKS }
             
-            if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
+            if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch || b.sheet.which is .Build) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
+            if e[3] == 0i32 { pl_grab(mut b) }
             if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && (row_of(b, i).kind is .Slider || row_of(b, i).kind is .Fat) { b.sliding = true; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
             else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; ba_grab(mut b, e[3]); press(mut b, x) }
             else { b.press = -1i64 }
@@ -781,6 +783,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 { b.carry.held = false; if b.carry.window == 0i64 { let _ = Cargo.uncatch() } }
             if b.carry.window != 0i64 { continue }
             if b.sliding { slide_along(mut b); slide_end(mut b); continue }
+            if e[3] == 0i32 && pl_drop(mut b) { continue }
             let held = b.tray_drag
             if e[3] == 0i32 && held != 0 { let moved = b.tray_moves; tray_drop(mut b); if moved { continue } }
             if e[3] == 0i32 && b.drag != "" { let moved = b.dragging; drop_app(mut b); if moved { continue } }
@@ -877,6 +880,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
         drag_along(mut b)
         ba_along(mut b, now)
         slide_along(mut b)
+        pl_along(mut b)
         start_load(mut b, now)
         start_watch(mut b, now)
         tray_return(mut b, now)

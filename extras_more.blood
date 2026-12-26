@@ -17,7 +17,8 @@ priv fn st_tooth_in(b: Bar, rows: Vec<Row>) -> Vec<Row> {
     let out: Vec<Row> = []
     for r in rows {
         out.push(r.clone())
-        if r.id != QK { continue }
+        // Under the row with the tile of Bluetooth, wherever that was put.
+        if !(r.kind is .Wide) || !qk_tiles(b, r.id).any({ t => t.more == QK_TOOTH_SET }) { continue }
         for i in 0..b.st.paired.len() {
             left = left - 34.0
             if left < 0.0 { break }

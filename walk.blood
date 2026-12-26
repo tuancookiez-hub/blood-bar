@@ -55,6 +55,7 @@ priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
                 if t.more != 0 { out.push(Stop { name: "${t.title}: more", x: x + each * (i.to_f64() + 1.0) - QK_GAP - 20.0, y: mid }) }
             }
         }
+        else if r.kind is .Homes { for o in pl_items(b, r.id) { for i in 0..b.apps.len() { if b.apps[i].key == o.key { out.push(Stop { name: "${b.apps[i].name}, ${if apart(b, i) { "with the music" } else { "with the apps" }}", x: o.x + o.w / 2.0, y: o.y + o.h / 2.0 + down }) } } } }
         else if r.kind is .Chips { let names = r.note.split("|"); for i in 0..names.len() { out.push(Stop { name: names[i].clone(), x: x + w / names.len().to_f64() * (i.to_f64() + 0.5), y: mid }) } }
         else if r.kind is .Pick { let names = r.note.split("|"); for i in 0..names.len() { out.push(Stop { name: both_words("${r.text}: ${names[i]}", if i == r.slot { "\u{2713}" } else { "" }), x: x + w - CHOICE * ((names.len() - i).to_f64() - 0.5), y: mid }) } }
         else if r.kind is .Power { for i in 0..5u64 { out.push(Stop { name: POWERS[i].1.clone(), x: x + w - POWER_WIDE * (4.5 - i.to_f64()), y: mid }) } }

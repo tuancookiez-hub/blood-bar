@@ -37,54 +37,49 @@ pub fn qk_place(at: f64, w: f64, n: u64) -> u64 { std.f64.clamp(at / w * n.to_f6
 pub fn fat_at(p: Panel, x: f64) -> f64 { std.f64.clamp((x - (p.x - p.half + 18.0)) / (p.half * 2.0 - 36.0), 0.0, 1.0) }
 priv fn qk_focused(b: Bar) -> bool { b.timer_ends > 0.0 && b.dy.focus }
 
-priv fn qk_tiles(b: Bar, id: u64) -> Vec<QkTile> {
-    if id == BR_TILES { return br_tiles(b) }
-    if id == QK {
+priv fn qk_tile(b: Bar, n: u64) -> QkTile {
+    if n == QK_NET { return QkTile { sign: 0xE701u32, title: "Network", sub: "Choose a network", act: QK_NET } }
+    if n == QK_TOOTH {
         let device = ""
         for d in b.st.paired { if d.1 && device == "" { device = d.0.clone() } }
         let tooth = if b.quick.tooth == 0 { "Not available" } else if !b.quick.tooth_on { "Off" } else if device != "" { device } else { "On" }
-        return [
-            QkTile { sign: 0xE701u32, title: "Network", sub: "Choose a network", act: QK_NET }
-            QkTile { sign: 0xE702u32, title: "Bluetooth", sub: tooth, on: b.quick.tooth != 0 && b.quick.tooth_on, act: if b.quick.tooth == 0 { QK_TOOTH_SET } else { QK_TOOTH }, more: QK_TOOTH_SET }
-        ]
+        return QkTile { sign: 0xE702u32, title: "Bluetooth", sub: tooth, on: b.quick.tooth != 0 && b.quick.tooth_on, act: if b.quick.tooth == 0 { QK_TOOTH_SET } else { QK_TOOTH }, more: QK_TOOTH_SET }
     }
-    if id == QK + 1 {
+    if n == QK_MUTE {
         let out = "No output"
         for o in b.sound.outputs { if o.id == b.sound.device { out = o.name.clone() } }
+        return QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { "Muted" } else { out }, on: !b.sound.muted, act: QK_MUTE, more: QK_SOUND }
+    }
+    if n == QK_PLAN {
         let plan = if b.quick.plan < 3 { ["Saver", "Balanced", "Fast"][b.quick.plan].clone() } else { "Your own" }
-        return [
-            QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { "Muted" } else { out }, on: !b.sound.muted, act: QK_MUTE, more: QK_SOUND }
-            QkTile { sign: 0xEC4Au32, title: "Power", sub: plan, on: b.quick.plan == 2, act: QK_PLAN, more: QK_PLAN_SET }
-        ]
+        return QkTile { sign: 0xEC4Au32, title: "Power", sub: plan, on: b.quick.plan == 2, act: QK_PLAN, more: QK_PLAN_SET }
     }
-    if id == QK_SMALL {
-        return [
-            QkTile { sign: 0xEA8Fu32, title: "Quiet", on: b.conf.quiet, act: QK_HUSH }
-            QkTile { sign: 0xE916u32, title: "Focus", on: qk_focused(b), act: QK_FOCUS }
-            QkTile { sign: 0xE793u32, title: "Dark", on: b.quick.dark, act: QK_DARK }
-            QkTile { sign: 0xE720u32, title: "Microphone", on: b.mu.mic == 1, act: QK_MIC }
-        ]
-    }
-    if id == QK_SMALL + 1 {
-        return [
-            QkTile { sign: 0xEF3Cu32, title: "Pick a colour", act: QK_COLOUR }
-            QkTile { sign: 0xE77Fu32, title: "Copied", act: QK_CLIPS }
-            QkTile { sign: 0xE91Bu32, title: "Wallpaper", act: QK_WALLS }
-            QkTile { sign: 0xE708u32, title: "Night light", act: QK_NIGHT }
-        ]
-    }
-    [
-        QkTile { sign: 0xEC15u32, title: "Cast", act: QK_CAST }
-        QkTile { sign: 0xE776u32, title: "Accessibility", act: QK_ACCESS }
-        QkTile { sign: 0xE713u32, title: "Settings", act: QK_SET }
-        QkTile { sign: 0xE72Eu32, title: "Lock", act: QK_LOCK }
-    ]
+    if n == QK_HUSH { return QkTile { sign: 0xEA8Fu32, title: "Quiet", on: b.conf.quiet, act: n } }
+    if n == QK_FOCUS { return QkTile { sign: 0xE916u32, title: "Focus", on: qk_focused(b), act: n } }
+    if n == QK_DARK { return QkTile { sign: 0xE793u32, title: "Dark", on: b.quick.dark, act: n } }
+    if n == QK_MIC { return QkTile { sign: 0xE720u32, title: "Microphone", on: b.mu.mic == 1, act: n } }
+    if n == QK_COLOUR { return QkTile { sign: 0xEF3Cu32, title: "Pick a colour", act: n } }
+    if n == QK_CLIPS { return QkTile { sign: 0xE77Fu32, title: "Copied", act: n } }
+    if n == QK_WALLS { return QkTile { sign: 0xE91Bu32, title: "Wallpaper", act: n } }
+    if n == QK_NIGHT { return QkTile { sign: 0xE708u32, title: "Night light", act: n } }
+    if n == QK_CAST { return QkTile { sign: 0xEC15u32, title: "Cast", act: n } }
+    if n == QK_ACCESS { return QkTile { sign: 0xE776u32, title: "Accessibility", act: n } }
+    if n == QK_SET { return QkTile { sign: 0xE713u32, title: "Settings", act: n } }
+    QkTile { sign: 0xE72Eu32, title: "Lock", act: QK_LOCK }
+}
+/// The tiles of one row. Which there are and in what order is chosen in the welcome.
+priv fn qk_tiles(b: Bar, id: u64) -> Vec<QkTile> {
+    if pl_is(id) { return pl_tiles(b, id) }
+    let wide = id < QK_SMALL
+    let (rows, at) = (pl_shown(b, wide), if wide { id - QK } else { id - QK_SMALL })
+    if at >= rows.len() { return [] }
+    [qk_tile(b, n) for n in rows[at]]
 }
 priv fn qk_rows(b: Bar) -> Vec<Row> {
-    let rows: Vec<Row> = [Row { kind: .Wide, id: QK, text: "", note: "", on: false }, Row { kind: .Wide, id: QK + 1, text: "", note: "", on: false }]
+    let rows: Vec<Row> = [Row { kind: .Wide, id: QK + i, text: "", note: "", on: false } for i in 0..pl_shown(b, true).len()]
     if b.quick.bright >= 0.0 { rows.push(Row { kind: .Fat, id: BRIGHT, text: "Brightness", note: "", on: false, level: b.quick.bright, sign: 0xE706u32 }) }
     rows.push(Row { kind: .Fat, id: VOLUME, text: "Volume", note: "", on: false, level: if b.sound.muted { 0.0 } else { b.sound.level }, sign: b.sound.sign() })
-    for i in 0..3u64 { rows.push(Row { kind: .Small, id: QK_SMALL + i, text: "", note: "", on: false }) }
+    for i in 0..pl_shown(b, false).len() { rows.push(Row { kind: .Small, id: QK_SMALL + i, text: "", note: "", on: false }) }
     rows
 }
 
@@ -120,12 +115,19 @@ priv fn qk_do(mut b: Bar, act: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, 
 priv fn qk_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
     let p = b.sheet.part(panel_now(b), i)
     let (x, w, all) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0, qk_tiles(b, id))
+    if all.len() == 0 { return }
     let at = qk_place(b.px - x, w, all.len())
     let each = w / all.len().to_f64()
     let t = all[at].clone()
     qk_do(mut b, if t.more != 0 && b.px > x + each * (at.to_f64() + 1.0) - 40.0 { t.more } else { t.act })
 }
 
+priv fn qk_small(mut b: Bar, red: u32, t: QkTile, x: f64, y: f64, w: f64, h: f64, lit: bool, k: f64) needs { Com, std.Unsafe } {
+    let ink = if t.on { 0xff1a0305u32 } else { BONE }
+    b.s.block(x, y, w, h, inner_round(b.goo.round, INSET), fade(if t.on { red } else if lit { 0x30ffffffu32 } else { 0x1cffffffu32 }, k))
+    b.s.sign(x + w / 2.0 - 10.0, y + 12.0, 16.0, fade(ink, k), t.sign)
+    b.s.write(x + 2.0, y + h - 25.0, w - 4.0, 18.0, 11.0, 400i32, 1i32, fade(if t.on { ink } else { DIM }, k), t.title)
+}
 priv fn qk_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64, over: bool) needs { Com, std.Unsafe } {
     let round = inner_round(b.goo.round, INSET)
     if r.kind is .Fat {
@@ -139,7 +141,9 @@ priv fn qk_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k:
         b.s.write(x, y, w - 14.0, tall, 12.5, 600i32, 2i32, fade(if r.level * w > w - 14.0 { ink } else { BONE }, k), percent(r.level))
         return
     }
+    if pl_is(r.id) { pl_draw(mut b, red, r, x, y, w, h, k, over); return }
     let all = qk_tiles(b, r.id)
+    if all.len() == 0 { return }
     let each = (w + QK_GAP) / all.len().to_f64()
     let here = qk_place(b.px - x, w, all.len())
     for i in 0..all.len() {
@@ -156,10 +160,7 @@ priv fn qk_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k:
             if t.more != 0 { b.s.sign(tx + tw - 26.0, y + th / 2.0 - 7.0, 10.0, fade(if lit && b.px > tx + tw - 36.0 { red } else { DIM }, k), 0xE76Cu32) }
         }
         else {
-            let ink = if t.on { 0xff1a0305u32 } else { BONE }
-            b.s.block(tx, y, tw, th, round, fade(if t.on { red } else if lit { 0x30ffffffu32 } else { 0x1cffffffu32 }, k))
-            b.s.sign(tx + tw / 2.0 - 10.0, y + 12.0, 16.0, fade(ink, k), t.sign)
-            b.s.write(tx + 2.0, y + th - 25.0, tw - 4.0, 18.0, 11.0, 400i32, 1i32, fade(if t.on { ink } else { DIM }, k), t.title)
+            qk_small(mut b, red, t, tx, y, tw, th, lit, k)
         }
     }
 }

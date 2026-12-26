@@ -23,3 +23,15 @@ test "the chips of the memory fill one after another" {
     assert stick_chip(0.0, 0) == 0.0 && stick_chip(1.0, 3) == 1.0
     assert stick_chip(0.375, 0) == 1.0 && stick_chip(0.375, 1) == 0.5 && stick_chip(0.375, 2) == 0.0
 }
+test "one takes the place of another" {
+    let l: Vec<str> = ["a", "b", "c", "d"]
+    for (held, other, want) in [("a", "c", "bcad"), ("d", "b", "adbc"), ("b", "b", "abcd"), ("a", "x", "abcd")] { let t = ""; for k in pl_put(l, held, other) { t.push(k) }; assert t == want }
+}
+test "the quick settings that were chosen" {
+    let all: Vec<u64> = [1, 2, 3, 4]
+    assert pl_text(pl_read("", all)) == "1-2-3-4"
+    assert pl_text(pl_read("3-!1-9-3-x", all)) == "3-!1-2-4"
+}
+test "tiles share their rows evenly" {
+    for (n, most, want) in [(12u64, 4u64, "444"), (5u64, 4u64, "32"), (1u64, 4u64, "1"), (0u64, 4u64, ""), (3u64, 2u64, "21")] { let t = ""; for k in pl_split(n, most) { t.push("$k") }; assert t == want }
+}
