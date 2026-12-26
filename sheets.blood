@@ -89,10 +89,12 @@ priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
     let many = a.windows.len()
     let rows: Vec<Row> = [Row.title(a.name), Row.button(OPEN, if many > 0 { "Open another window" } else { "Open" })]
     if a.key.contains(":\\") { rows.push(Row.button(ADMIN, "Run as administrator")); rows.push(Row.button(FOLDER, "Show its file")) }
-    if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else { rows.push(Row.button(PIN, "Pin to this bar")) }
-    if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
     for r in ba_app_rows(b, i) { rows.push(r.clone()) }
     rows.push(Row.button(OP_HIDE, "Hide from this bar"))
+    // The end is as in Windows: pin, End task, and closing as the very last.
+    if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else { rows.push(Row.button(PIN, "Pin to this bar")) }
+    if a.windows.len() > 0 && ba_may_end(a.key) { rows.push(Row.button(BA_END, "End task")) }
+    if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
     Sheet { which: .AppMenu, rows, wide: 256.0, from: app_x(b, i) }
 }
 priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(TASKS, "Task Manager"), Row.button(BA_EXPLORER, "Restart Explorer"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 224.0, from } }

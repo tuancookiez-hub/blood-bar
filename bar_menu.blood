@@ -82,7 +82,6 @@ priv fn ba_end_press(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, BaOs, st
 /// What the menu of app `i` has beside the usual.
 priv fn ba_app_rows(b: Bar, i: u64) -> Vec<Row> {
     let (a, rows): (App, Vec<Row>) = (b.apps[i].clone(), [])
-    if a.windows.len() > 0 && ba_may_end(a.key) { rows.push(Row.button(BA_END, "End task")) }
     rows.push(Row { note: if ba_listed(b.ba.games, a.key) { "\u{2713}" } else { "" }, ..Row.button(BA_HIDE, "Hide the bar while this is in front") })
     rows.push(Row { note: "\u{203A}", ..Row.button(BA_ICON, "Change its icon") })
     rows
