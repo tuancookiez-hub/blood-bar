@@ -557,20 +557,22 @@ priv fn press(mut b: Bar, x: f64) {
     if opens_here(b) { b.goo.pulse(x, 0.35); return }
     b.goo.pulse(x, 1.0)
     b.goo.hit(x, 170.0)
-    if b.goo.glass.to < 0.5 && !b.conf.calm { b.fluid.splash(x, b.goo.y - HALF, 26) }
+    if b.goo.glass.to < 0.5 && lo_lively(b) { b.fluid.splash(x, b.goo.y - HALF, 26) }
 }
 
 priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) }
 priv fn step(mut b: Bar, dt: f64, vx: f64) {
+    if b.lo.still { lo_settle(mut b) }
     sink_step(mut b, dt)
     ba_step(mut b, dt)
     // It drains first, then the islands close.
     if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = if b.goo.open.x > 0.4 { 1.0 } else { 0.0 } }
-    for _ in 0..4u64 { b.parting.step(dt / 4.0, if b.conf.calm { 1.6 } else { 1.0 }) }
+    for _ in 0..4u64 { b.parting.step(dt / 4.0, lo_speed(b)) }
     if b.parting.rests() { let to = b.parting.to; b.parting.put(to) }
+    b.goo.pace = lo_pace(b)
     b.goo.step(dt)
-    b.glide.step(dt, if b.conf.calm { 1.8 } else { 1.0 })
-    if b.goo.glass.to < 0.5 && !b.conf.calm {
+    b.glide.step(dt, lo_speed(b))
+    if b.goo.glass.to < 0.5 && lo_lively(b) {
         let top = b.goo.y - HALF
         b.pace = b.pace + (vx - b.pace) * std.f64.min(1.0, dt * 30.0)
         let above = top - b.my
@@ -581,7 +583,8 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
         if speed > 260.0 && b.goo.beat_t > 0.3 { b.goo.pulse(x, 0.3); b.goo.hit(x, 70.0) }
     } else { b.fluid.drops.clear() }
     b.goo.torn = false
-    for a in mut b.apps { a.grow.step(dt, 1.0); a.slide.step(dt, 1.0); if a.hop > 0.0 { a.hop = std.f64.max(0.0, a.hop - dt) } }
+    let (pace, hold) = (lo_pace(b), lo_hold(b))
+    for a in mut b.apps { a.grow.z = hold; a.grow.step(dt, pace); a.slide.step(dt, pace); if a.hop > 0.0 { a.hop = std.f64.max(0.0, a.hop - dt) } }
 }
 
 /// The numbers on the left and the clock. They change every two seconds at most, so they are written once and copied.

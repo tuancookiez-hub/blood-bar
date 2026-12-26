@@ -1,0 +1,261 @@
+/// Blurred glass. Windows does not blur what is behind a window like this one, so the wallpaper is read once, made small and soft, and the
+/// shader draws it into the glass. Nothing is loaded while the theme is Blood.
+namespace bloodbar
+
+/// The shorter side of the screen in points of the soft picture.
+priv const LO_POINTS: f64 = 90.0
+/// How far each of the three passes reaches, in those points.
+priv const LO_REACH: u64 = 3
+/// Seconds of work in one round of the loop.
+priv const LO_SHARE: f64 = 0.0025
+
+/// `step`: 0 nothing yet, 1 the picture is read, 2 it is blurred, 3 done.
+pub struct LoGlass {
+    step: u64, next: f64, key: str
+    // Windows' list of wallpapers, the picture that is being read, and the memory for it.
+    desk: u64, source: u64, room: u64, row: u64
+    // Its size and place in points, and whether it is repeated.
+    wide: u64, tall: u64, x: i64, y: i64, tiles: bool, back: (f64, f64, f64)
+    // The soft picture.
+    across: u64, down: u64, points: Vec<f64>, pass: u64
+}
+pub fn LoGlass.new() -> LoGlass { LoGlass { step: 0, next: 0.0, key: "", desk: 0, source: 0, room: 0, row: 0, wide: 0, tall: 0, x: 0i64, y: 0i64, tiles: false, back: (0.0, 0.0, 0.0), across: 0, down: 0, points: [], pass: 0 } }
+
+/// Where a picture of `iw` by `ih` lies on a screen of `sw` by `sh`, the way Windows lays it: x, y, width and height.
+/// `kind` is Windows' number: 0 in the middle, 1 repeated, 2 stretched, 3 all of it, 4 filling, 5 over all screens.
+/// `all` is the rectangle of all screens together, seen from the corner of this one.
+pub fn lo_lay(kind: u64, iw: f64, ih: f64, sw: f64, sh: f64, all: (f64, f64, f64, f64)) -> (f64, f64, f64, f64) {
+    if kind == 1 { return (0.0, 0.0, iw, ih) }
+    if kind == 2 { return (0.0, 0.0, sw, sh) }
+    let (x, y, w, h) = if kind == 5 { all } else { (0.0f64, 0.0f64, sw, sh) }
+    let k = if kind == 0 { 1.0 } else if kind == 3 { std.f64.min(w / iw, h / ih) } else { std.f64.max(w / iw, h / ih) }
+    (x + (w - iw * k) / 2.0, y + (h - ih * k) / 2.0, iw * k, ih * k)
+}
+/// Evens out `points` (red, green, blue, row after row) along the rows or down the columns. What is beyond the edge is like the edge.
+pub fn lo_soften(points: Vec<f64>, across: u64, down: u64, reach: u64, rows: bool) -> Vec<f64> {
+    let out = Vec.filled<f64>(points.len(), 0.0)
+    let (lines, long) = if rows { (down, across) } else { (across, down) }
+    let (line_step, step) = if rows { (across * 3, 3u64) } else { (3u64, across * 3) }
+    let share = 1.0 / (reach * 2 + 1).to_f64()
+    for l in 0..lines { for c in 0..3u64 {
+        let from = l * line_step + c
+        let sum = points[from] * reach.to_f64()
+        for i in 0..=reach { sum = sum + points[from + std.num.min(i, long - 1) * step] }
+        for i in 0..long {
+            out[from + i * step] = sum * share
+            let (goes, comes) = (if i > reach { i - reach } else { 0 }, std.num.min(i + reach + 1, long - 1))
+            sum = sum + points[from + comes * step] - points[from + goes * step]
+        }
+    } }
+    out
+}
+/// Which point of the picture is seen at `i`, when its first one is at `from` and it has `long` of them.
+pub fn lo_point(i: u64, from: i64, long: u64, tiles: bool) -> Option<u64> {
+    if long == 0 { return .None }
+    let (n, at) = (long.to_i64(), i.to_i64() - from)
+    if tiles { return .Some((((at % n) + n) % n).to_u64()) }
+    if at < 0i64 || at >= n { .None } else { .Some(at.to_u64()) }
+}
+
+priv fn lo_glass_look(mut b: Bar, now: f64) needs { Os, Com, Shell, LoOs, std.Unsafe } {
+    if !(b.conf.glass || b.goo.glass.x > 0.02) || !b.conf.is_on(LO_KEY_BLUR, true) {
+        if b.lo.glass.step != 0 || b.s.wall != 0 { lo_glass_end(mut b); lo_wall_free(mut b.s); b.stale = true }
+        return
+    }
+    let step = b.lo.glass.step
+    if step == 1 { lo_read_on(mut b); return }
+    if step == 2 {
+        let n = b.lo.glass.pass
+        b.lo.glass.points = lo_soften(b.lo.glass.points, b.lo.glass.across, b.lo.glass.down, LO_REACH, n % 2 == 0)
+        b.lo.glass.pass = n + 1
+        // The new one takes the place of the old one in the same round, so no picture is without.
+        if n == 5 { b.lo.glass.step = 3; lo_wall_free(mut b.s); lo_wall_show(mut b); b.stale = true }
+        return
+    }
+    // Also after the screen or the graphics card has changed.
+    if step == 3 && b.s.wall == 0 && b.s.device != 0 && b.lo.glass.points.len() > 0 { lo_wall_show(mut b); if b.s.wall != 0 { b.stale = true } }
+    if now >= b.lo.glass.next { b.lo.glass.next = now + 5.0; lo_wall_find(mut b) }
+}
+/// Lets go of everything but the picture on the graphics card.
+priv fn lo_glass_end(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let_go(b.lo.glass.source)
+    let_go(b.lo.glass.desk)
+    if b.lo.glass.room != 0 { Os.memory_free(b.lo.glass.room) }
+    b.lo.glass = LoGlass.new()
+}
+priv fn lo_wall_free(mut s: Screen) needs { Com, std.Unsafe } { let_go(s.wall_view); let_go(s.wall); s.wall_view = 0; s.wall = 0 }
+
+/// Asks which wallpaper this screen has, and begins to read it when it is another one than before.
+priv fn lo_wall_find(mut b: Bar) needs { Os, Com, Shell, LoOs, std.Unsafe } {
+    let m = b.s.m
+    let screen = b.s.monitor()
+    if screen == 0 { return }
+    put(m, 40u32)
+    if Os.monitor_info(screen, m) == 0i32 { return }
+    let (left, top, right, bottom) = (get_i(m + 4), get_i(m + 8), get_i(m + 12), get_i(m + 16))
+    if right <= left || bottom <= top { return }
+    let (path, kind, plain) = ("", 4u32, 0u32)
+    if b.lo.glass.desk == 0 {
+        put_long(m + 512, 0)
+        if Os.com_make(put_id(m, ID_DESKTOP_CLASS), 0, 23u32, put_id(m + 16, ID_DESKTOP), m + 512) >= 0i32 { b.lo.glass.desk = get_long(m + 512) }
+    }
+    let d = b.lo.glass.desk
+    if d != 0 {
+        put(m + 512, 0u32)
+        // When Explorer has started anew this one may no longer answer.
+        if Com.c1(at(d, 6), d, m + 512) < 0i32 { let_go(d); b.lo.glass.desk = 0; return }
+        let (count, found) = (get(m + 512).to_u64(), false)
+        for i in 0..std.num.min(count, 16) {
+            put_long(m + 520, 0)
+            if Com.c2(at(d, 5), d, i, m + 520) < 0i32 { continue }
+            let name = get_long(m + 520)
+            wipe(m + 528, 16)
+            let there = Com.c2(at(d, 7), d, name, m + 528) == 0i32 && get_i(m + 528) == left && get_i(m + 532) == top
+            if there && !found { found = true; path = lo_wall_of(d, name, m) }
+            if name != 0 { Os.memory_free(name) }
+        }
+        if !found { path = lo_wall_of(d, 0, m) }
+        put(m + 560, 4u32)
+        let _ = Com.c1(at(d, 11), d, m + 560)
+        kind = get(m + 560)
+        put(m + 568, 0u32)
+        let _ = Com.c1(at(d, 9), d, m + 568)
+        plain = get(m + 568)
+    }
+    let stamp: u64 = 0
+    if path != "" {
+        let _ = put_text(m + 1024, 1000, path)
+        let f = Shell.find(m + 1024, m + 8192)
+        if f == -1i64 { path = "" } else { let _ = Shell.find_end(f); stamp = get(m + 8192 + 20).to_u64() | (get(m + 8192 + 24).to_u64() << 32) }
+    }
+    let (ax, ay, aw, ah) = (LoOs.measure(76i32), LoOs.measure(77i32), LoOs.measure(78i32), LoOs.measure(79i32))
+    let key = "$path|$stamp|$kind|$plain|$left,$top,$right,$bottom|$ax,$ay,$aw,$ah"
+    if key == b.lo.glass.key { return }
+    b.lo.glass.key = key
+    let (sw, sh) = ((right - left).to_f64(), (bottom - top).to_f64())
+    let cell = std.f64.min(sw, sh) / LO_POINTS
+    b.lo.glass.across = std.f64.max(std.f64.ceil(sw / cell), 1.0).to_u64()
+    b.lo.glass.down = std.f64.max(std.f64.ceil(sh / cell), 1.0).to_u64()
+    b.lo.glass.back = ((plain & 255u32).to_f64(), ((plain >> 8u32) & 255u32).to_f64(), ((plain >> 16u32) & 255u32).to_f64())
+    b.lo.glass.row = 0
+    b.lo.glass.wide = 0
+    b.lo.glass.tall = 0
+    b.lo.glass.step = 1
+    if path != "" { lo_open(mut b, path, kind.to_u64(), cell, sw, sh, ((ax - left).to_f64(), (ay - top).to_f64(), aw.to_f64(), ah.to_f64())) }
+}
+/// The file on the screen with this name, or on all of them.
+priv fn lo_wall_of(d: u64, screen: u64, m: u64) -> str needs { Os, Com, std.Unsafe } {
+    put_long(m + 552, 0)
+    if Com.c2(at(d, 4), d, screen, m + 552) < 0i32 { return "" }
+    let p = get_long(m + 552)
+    let path = get_text(p, 1000)
+    if p != 0 { Os.memory_free(p) }
+    path
+}
+/// Opens the picture so that it comes out small. Reading it happens row by row. When that fails only the plain colour is left.
+priv fn lo_open(mut b: Bar, path: str, kind: u64, cell: f64, sw: f64, sh: f64, all: (f64, f64, f64, f64)) needs { Os, Com, std.Unsafe } {
+    let m = b.s.m
+    if Os.com_make(put_id(m, ID_PICTURES_CLASS), 0, 1u32, put_id(m + 16, ID_PICTURES), m + 512) < 0i32 { return }
+    let make = get_long(m + 512)
+    defer let_go(make)
+    let _ = put_text(m + 1024, 1000, path)
+    if Com.c5(at(make, 3), make, m + 1024, 0, 0x80000000, 0, m + 512) < 0i32 { return }
+    let decoder = get_long(m + 512)
+    defer let_go(decoder)
+    if Com.c2(at(decoder, 13), decoder, 0, m + 512) < 0i32 { return }
+    let frame = get_long(m + 512)
+    defer let_go(frame)
+    if Com.c2(at(frame, 3), frame, m + 512, m + 516) < 0i32 { return }
+    let (iw, ih) = (get(m + 512).to_f64(), get(m + 516).to_f64())
+    if iw < 1.0 || ih < 1.0 { return }
+    let (x, y, w, h) = lo_lay(kind, iw, ih, sw, sh, all)
+    let (wide, tall) = (std.f64.clamp(w / cell + 0.5, 1.0, 4000.0).to_u64(), std.f64.clamp(h / cell + 0.5, 1.0, 4000.0).to_u64())
+    let small = ask_for(make, 11, m)
+    let colours = ask_for(make, 10, m)
+    defer let_go(small)
+    if small == 0 || colours == 0 { let_go(colours); return }
+    // Made small first: a JPEG can then be read in a part of its size.
+    if Com.c4(at(small, 8), small, frame, wide, tall, 3) < 0i32 || Com.convert(at(colours, 8), colours, small, put_id(m, ID_COLOURS), 0, 0, 0.0, 0) < 0i32 { let_go(colours); return }
+    let room = Os.memory(wide * tall * 4)
+    if room == 0 { let_go(colours); return }
+    b.lo.glass.source = colours
+    b.lo.glass.room = room
+    b.lo.glass.wide = wide
+    b.lo.glass.tall = tall
+    b.lo.glass.x = std.f64.floor(x / cell + 0.5).to_i64()
+    b.lo.glass.y = std.f64.floor(y / cell + 0.5).to_i64()
+    b.lo.glass.tiles = kind == 1
+}
+/// Some more rows. After the last one the picture is laid on the screen.
+priv fn lo_read_on(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (m, began, line) = (b.s.m, b.s.now(), b.lo.glass.wide * 4)
+    let (source, room, tall) = (b.lo.glass.source, b.lo.glass.room, b.lo.glass.tall)
+    while b.lo.glass.row < tall {
+        let row = b.lo.glass.row
+        put_i(m, 0i32)
+        put_i(m + 4, row.to_i32())
+        put_i(m + 8, b.lo.glass.wide.to_i32())
+        put_i(m + 12, 1i32)
+        // A damaged file ends here, and the plain colour stands for all of it.
+        if Com.c4(at(source, 7), source, m, line, line, room + row * line) < 0i32 { b.lo.glass.wide = 0; break }
+        b.lo.glass.row = row + 1
+        if b.s.now() - began > LO_SHARE { return }
+    }
+    let (across, down, wide, back) = (b.lo.glass.across, b.lo.glass.down, b.lo.glass.wide, b.lo.glass.back)
+    let points = Vec.filled<f64>(across * down * 3, 0.0)
+    for r in 0..down {
+        let from_row = lo_point(r, b.lo.glass.y, tall, b.lo.glass.tiles)
+        for c in 0..across {
+            let i = (r * across + c) * 3
+            points[i] = back.0
+            points[i + 1] = back.1
+            points[i + 2] = back.2
+            if from_row is .Some(py) && lo_point(c, b.lo.glass.x, wide, b.lo.glass.tiles) is .Some(px) {
+                let v = get(room + py * line + px * 4)
+                points[i] = ((v >> 16u32) & 255u32).to_f64()
+                points[i + 1] = ((v >> 8u32) & 255u32).to_f64()
+                points[i + 2] = (v & 255u32).to_f64()
+            }
+        }
+    }
+    let_go(source)
+    if room != 0 { Os.memory_free(room) }
+    b.lo.glass.source = 0
+    b.lo.glass.room = 0
+    b.lo.glass.points = points
+    b.lo.glass.pass = 0
+    b.lo.glass.step = 2
+}
+/// Gives the soft picture to the graphics card, and says which part of it lies under the bar's window.
+priv fn lo_wall_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (m, across, down) = (b.s.m, b.lo.glass.across, b.lo.glass.down)
+    if across == 0 || b.lo.glass.points.len() != across * down * 3 { return }
+    put(m, 40u32)
+    if Os.monitor_info(b.s.monitor(), m) == 0i32 { return }
+    let (left, top) = (get_i(m + 4), get_i(m + 8))
+    let (sw, sh) = ((get_i(m + 12) - left).to_f64(), (get_i(m + 16) - top).to_f64())
+    if sw < 1.0 || sh < 1.0 { return }
+    b.s.wall_x = (b.s.x - left).to_f64() / sw
+    b.s.wall_y = (b.s.y - top).to_f64() / sh
+    b.s.wall_across = 1.0 / sw
+    b.s.wall_down = 1.0 / sh
+    let room = Os.memory(across * down * 4)
+    if room == 0 { return }
+    for i in 0..across * down {
+        let (red, green, blue) = (b.lo.glass.points[i * 3], b.lo.glass.points[i * 3 + 1], b.lo.glass.points[i * 3 + 2])
+        put(room + i * 4, 0xff000000u32 | (lo_byte(red) << 16u32) | (lo_byte(green) << 8u32) | lo_byte(blue))
+    }
+    let shape: Vec<u32> = [across.to_u32(), down.to_u32(), 1u32, 1u32, 87u32, 1u32, 0u32, 0u32, 8u32, 0u32, 0u32]
+    for i in 0..11u64 { put(m + i * 4, shape[i]) }
+    put_long(m + 64, room)
+    put(m + 72, (across * 4).to_u32())
+    put(m + 76, 0u32)
+    if Com.c3(at(b.s.device, 5), b.s.device, m, m + 64, m + 512) >= 0i32 {
+        b.s.wall = get_long(m + 512)
+        if Com.c3(at(b.s.device, 7), b.s.device, b.s.wall, 0, m + 512) >= 0i32 { b.s.wall_view = get_long(m + 512) }
+    }
+    Os.memory_free(room)
+    // Not tried again until the wallpaper changes.
+    if b.s.wall_view == 0 { lo_wall_free(mut b.s); b.lo.glass.points = [] }
+}
+priv fn lo_byte(v: f64) -> u32 { std.f64.clamp(v + 0.5, 0.0, 255.0).to_u32() }

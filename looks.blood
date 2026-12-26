@@ -1,20 +1,163 @@
-/// Blurred glass, typefaces, and how fast things move.
+/// Typefaces, how fast things move, and standing still when Windows is told to. The blurred glass is in looks_glass.blood.
 namespace bloodbar
 
 /// What only this part needs of Windows.
 pub shareable extern service LoOs {
-    priv fn ticks() -> u32 = "GetTickCount";
+    priv fn ask(what: u32, n: u32, out: u64, how: u32) -> i32 = "SystemParametersInfoW";
+    priv fn measure(what: i32) -> i32 = "GetSystemMetrics";
 }
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const LO: u64 = 5005000
-pub struct LoState { next: f64 }
-pub fn LoState.new() -> LoState { LoState { next: 0.0 } }
+priv const LO_MOTION: u64 = LO + 1
+priv const LO_SPEED: u64 = LO + 2
+priv const LO_FOLLOW: u64 = LO + 3
+priv const LO_FONT: u64 = LO + 4
+priv const LO_BLUR: u64 = LO + 5
+// The settings as they are called in the file, behind `x `.
+priv const LO_KEY_MOTION: str = "motion"
+priv const LO_KEY_SPEED: str = "motion speed"
+priv const LO_KEY_FOLLOW: str = "stand still with windows"
+priv const LO_KEY_FONT: str = "font"
+priv const LO_KEY_BLUR: str = "blur behind glass"
+
+pub const LO_SPEEDS: Vec<(str, f64)> = [("slow", 0.75), ("normal", 1.0), ("fast", 1.35)]
+/// What a choice is called on its button, and the typeface behind it. The first four that are installed are offered.
+priv const LO_FACES: Vec<(str, str)> = [("Windows", "Segoe UI Variable Text"), ("Bahnschrift", "Bahnschrift"), ("Georgia", "Georgia"), ("Cascadia", "Cascadia Mono"), ("Verdana", "Verdana"), ("Trebuchet", "Trebuchet MS")]
+
+/// `motion` is 0 lively, 1 quick, 2 calm. `pace` is what the user chose as speed. `off` is whether Windows has its animations off.
+pub struct LoState { next: f64, ask_next: f64, motion: u64, pace: f64, off: bool, still: bool, font: str, faces: Vec<u64>, known: bool, glass: LoGlass }
+pub fn LoState.new() -> LoState { LoState { next: 0.0, ask_next: 0.0, motion: 0, pace: 1.0, off: false, still: false, font: "", faces: [0], known: true, glass: LoGlass.new() } }
 
 /// Once, when the bar starts.
-priv fn lo_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.lo.next = 0.0 }
+priv fn lo_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    let list = lo_fonts(b.s)
+    b.lo.faces = []
+    for i in 0..LO_FACES.len() { if b.lo.faces.len() < 4 && (i == 0 || lo_installed(b.s, list, LO_FACES[i].1)) { b.lo.faces.push(i) } }
+    // Older Windows does not have the newer one.
+    let newer = lo_installed(b.s, list, LO_FACES[0].1)
+    let_go(list)
+    if !newer { lo_face(mut b, "Segoe UI") }
+    b.lo.off = lo_asks_stillness(b.s)
+    lo_take(mut b)
+}
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn lo_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { if now < b.lo.next { return }; b.lo.next = now + 1.0 }
+priv fn lo_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    lo_glass_look(mut b, now)
+    if now < b.lo.next { return }
+    b.lo.next = now + 0.5
+    if now >= b.lo.ask_next { b.lo.ask_next = now + 2.0; b.lo.off = lo_asks_stillness(b.s) }
+    // Also when another bar or the user has changed the file.
+    lo_take(mut b)
+}
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
-priv fn lo_rows(_b: Bar, _page: u64) -> Vec<Row> needs { Shell, std.Unsafe } { [] }
+priv fn lo_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    if page != PAGE_MOTION { return [] }
+    let (names, chosen, here) = ("", b.conf.get(LO_KEY_FONT, ""), 99u64)
+    for i in 0..b.lo.faces.len() {
+        let f = LO_FACES[b.lo.faces[i]].clone()
+        if i > 0 { names.push("|") }
+        names.push(f.0)
+        if f.1 == chosen || (i == 0 && lo_plain(chosen)) { here = i }
+    }
+    let rows: Vec<Row> = [
+        pick(LO_MOTION, "Motion", "Lively|Quick|Calm", b.lo.motion),
+        pick(LO_SPEED, "Speed", "Slow|Normal|Fast", place_in(LO_SPEEDS, b.conf.get(LO_KEY_SPEED, ""), 1)),
+        with_note(Row.switch(LO_FOLLOW, "Follow Windows when animations are off", b.conf.is_on(LO_KEY_FOLLOW, true)), if b.lo.off { "They are off now: panels are there at once" } else { "Then nothing splashes, and panels are there at once" }),
+        pick(LO_FONT, "Typeface", names, here),
+    ]
+    if here == 99 { rows.push(Row.text(if b.lo.known { "From settings.txt" } else { "Not installed" }, chosen)) }
+    rows
+}
+/// Beside the choices for glass, and only while there is glass.
+priv fn lo_glass_rows(b: Bar) -> Vec<Row> { if b.conf.glass { [card(Row.switch(LO_BLUR, "Blur behind glass", b.conf.is_on(LO_KEY_BLUR, true)))] } else { [] } }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn lo_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { let _ = (id, k); b.stale = true }
+priv fn lo_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    // `calm` stays what it was in the file: on for everything without splashes.
+    if id == LO_MOTION { b.conf.calm = k > 0; b.conf.put(LO_KEY_MOTION, if k == 0 { "lively" } else if k == 1 { "quick" } else { "calm" }) }
+    else if id == LO_SPEED { b.conf.put(LO_KEY_SPEED, LO_SPEEDS[std.num.min(k, 2)].0) }
+    else if id == LO_FOLLOW { b.conf.flip(LO_KEY_FOLLOW, true) }
+    else if id == LO_FONT { if k < b.lo.faces.len() { b.conf.put(LO_KEY_FONT, if k == 0 { "Windows" } else { LO_FACES[b.lo.faces[k]].1.clone() }) } }
+    else if id == LO_BLUR { b.conf.flip(LO_KEY_BLUR, true) }
+    lo_take(mut b)
+    b.stale = true
+}
+/// Takes the settings over, so that no picture has to look them up.
+priv fn lo_take(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    b.lo.motion = lo_motion(b.conf)
+    b.lo.pace = LO_SPEEDS[place_in(LO_SPEEDS, b.conf.get(LO_KEY_SPEED, ""), 1)].1
+    b.lo.still = b.lo.off && b.conf.is_on(LO_KEY_FOLLOW, true)
+    let font = b.conf.get(LO_KEY_FONT, "")
+    if font == b.lo.font { return }
+    b.lo.font = font.clone()
+    let list = lo_fonts(b.s)
+    b.lo.known = lo_plain(font) || lo_installed(b.s, list, font)
+    let face = if !lo_plain(font) && b.lo.known { font } else if lo_installed(b.s, list, LO_FACES[0].1) { "" } else { "Segoe UI" }
+    let_go(list)
+    lo_face(mut b, face)
+}
+
+// ---- typefaces ----
+priv fn lo_plain(font: str) -> bool { font == "" || font.lower() == "windows" }
+/// The typefaces of this PC, or 0.
+priv fn lo_fonts(s: Screen) -> u64 needs { Com, std.Unsafe } { put_long(s.m + 512, 0); if s.writer == 0 || Com.c2(at(s.writer, 3), s.writer, s.m + 512, 0) < 0i32 { 0 } else { get_long(s.m + 512) } }
+priv fn lo_installed(s: Screen, list: u64, name: str) -> bool needs { Com, std.Unsafe } {
+    if list == 0 || name.len() > 90 { return false }
+    let _ = put_text(s.m + 1024, 100, name)
+    put_long(s.m + 512, 0)
+    Com.c3(at(list, 5), list, s.m + 1024, s.m + 512, s.m + 516) >= 0i32 && get(s.m + 516) != 0u32
+}
+/// Writes in another typeface from now on. Everything that was measured is measured anew.
+priv fn lo_face(mut b: Bar, face: str) needs { Os, Com, std.Unsafe } {
+    if face == b.s.face { return }
+    b.s.face = face.clone()
+    for t in b.s.styles { let_go(t.format) }
+    b.s.styles = []
+    b.run_at = 0
+    // This fits the song's title and places the islands too.
+    new_song(mut b)
+}
+
+// ---- how fast ----
+/// 0 lively, 1 quick, 2 calm. Whoever had it calm keeps it calm.
+pub fn lo_motion(c: Config) -> u64 { if !c.calm { 0 } else if c.get(LO_KEY_MOTION, "") == "quick" { 1 } else { 2 } }
+/// For what moves on the bar and between panels: islands that part, a preview that goes on, the bar that sinks.
+priv fn lo_speed(b: Bar) -> f64 { b.lo.pace * if b.lo.motion == 0 { 1.0 } else if b.lo.motion == 1 { 2.0 } else { 1.7 } }
+/// For the liquid and the panels. Without splashes their springs are faster already, see `show_sheet`.
+priv fn lo_pace(b: Bar) -> f64 { b.lo.pace * if b.lo.motion == 1 { 1.25 } else { 1.0 } }
+/// How much the icons are held back under the pointer: when calm they do not bounce.
+priv fn lo_hold(b: Bar) -> f64 { if b.lo.motion == 2 { 1.0 } else { 0.45 } }
+/// May blood splash?
+priv fn lo_lively(b: Bar) -> bool { !b.conf.calm && !b.lo.still }
+
+// ---- standing still ----
+/// Are the animations of Windows switched off? (SPI_GETCLIENTAREAANIMATION)
+priv fn lo_asks_stillness(s: Screen) -> bool needs { LoOs, std.Unsafe } { put(s.m + 512, 1u32); LoOs.ask(0x1042u32, 0u32, s.m + 512, 0u32) != 0i32 && get(s.m + 512) == 0u32 }
+priv fn lo_end(mut s: Spring) { s.x = s.to; s.v = 0.0 }
+/// The liquid is where it was going, nothing follows the pointer, and no beat runs along the bar.
+pub fn lo_stand(mut g: Goo) {
+    g.pulled = false
+    g.torn = false
+    g.beat = 0.0
+    g.ar.to = GONE
+    g.ay.to = g.y
+    g.fx.to = g.ax.to
+    g.film.to = 0.0
+    g.foot.to = g.tx.to
+    g.ty.to = g.y - HALF + 12.0
+    g.dent.to = 0.0
+    if g.alone == 0.0 { g.clot = 0.0 }
+    lo_end(mut g.ax); lo_end(mut g.ay); lo_end(mut g.ar); lo_end(mut g.fx); lo_end(mut g.film)
+    lo_end(mut g.foot); lo_end(mut g.tx); lo_end(mut g.ty); lo_end(mut g.dent)
+    lo_end(mut g.open); lo_end(mut g.side); lo_end(mut g.glass)
+}
+/// Everything is at its end at once. Called at the start of every step, so whoever waits for a movement finds it done in the next round.
+priv fn lo_settle(mut b: Bar) {
+    if !b.sink.rests() { lo_end(mut b.sink); let y = rest_y(b) + b.sink.x * SUNK; sink_to(mut b, y) }
+    // The live pictures in a preview have to be laid where it is now.
+    if !b.glide.rests() { b.laid = false }
+    lo_end(mut b.glide.from); lo_end(mut b.glide.half); lo_end(mut b.glide.tall); lo_end(mut b.glide.seen)
+    lo_stand(mut b.goo)
+    if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = 0.0 }
+    lo_end(mut b.parting)
+    for a in mut b.apps { lo_end(mut a.grow); lo_end(mut a.slide); a.hop = 0.0 }
+}

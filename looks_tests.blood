@@ -1,0 +1,81 @@
+namespace bloodbar
+
+priv fn lo_near(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.01 }
+
+test "whoever had it calm keeps it calm" {
+    assert lo_motion(Config.read(["calm = on"])) == 2 && lo_motion(Config.read(["calm = off"])) == 0
+    let c = Config.read(["calm = on", "x motion = quick", "x font = Any Name"])
+    assert lo_motion(c) == 1 && c.get("font", "") == "Any Name"
+    assert lo_motion(Config.read(["calm = off", "x motion = quick"])) == 0
+}
+test "a panel can be read within a third of a second" {
+    for (w, z) in [(13.0f64, 0.85f64), (26.0, 1.0), (17.0, 1.0)] {
+        let g = Goo.new(500.0)
+        g.open.w = w
+        g.open.z = z
+        g.open.to = 1.0
+        g.side.w = 12.0
+        g.side.to = 1.0
+        for _ in 0..60u64 { g.step(1.0 / 180.0) }
+        assert g.open.x > 0.9 && g.side.x > 0.88
+    }
+}
+test "a faster pace is faster" {
+    let slow = Goo.new(500.0)
+    let fast = Goo.new(500.0)
+    slow.pace = 0.75
+    fast.pace = 1.35
+    slow.open.to = 1.0
+    fast.open.to = 1.0
+    for _ in 0..18u64 { slow.step(1.0 / 180.0); fast.step(1.0 / 180.0) }
+    assert fast.open.x > slow.open.x + 0.15
+}
+test "a quick spring and a late picture do not make it explode" {
+    let s = Spring.at(0.0, 26.0, 1.0)
+    s.to = 1.0
+    for _ in 0..40u64 { s.step(0.05, 2.7); assert s.x > -0.5 && s.x < 1.6 }
+    assert s.rests()
+}
+test "standing still, everything is at its end at once" {
+    let g = Goo.new(500.0)
+    g.blobs = [Blob { x: 600.0, half: 150.0 }]
+    g.aim(600.0, 500.0, .Some(610.0))
+    g.pulse(600.0, 1.0)
+    g.hit(600.0, 170.0)
+    g.open.to = 1.0
+    g.side.to = 1.0
+    lo_stand(mut g)
+    assert g.rests() && g.open.x == 1.0 && g.side.x == 1.0 && g.ar.x == GONE && !g.pulled
+    g.step(0.01)
+    assert g.rests()
+}
+test "a wallpaper lies where Windows lays it" {
+    let one = (0.0f64, 0.0f64, 1920.0f64, 1080.0f64)
+    // Filling: a square picture is cut above and below.
+    let (x, y, w, h) = lo_lay(4, 1000.0, 1000.0, 1920.0, 1080.0, one)
+    assert lo_near(x, 0.0) && lo_near(y, -420.0) && lo_near(w, 1920.0) && lo_near(h, 1920.0)
+    let (fx, fy, fw, fh) = lo_lay(3, 1000.0, 1000.0, 1920.0, 1080.0, one)
+    assert lo_near(fx, 420.0) && lo_near(fy, 0.0) && lo_near(fw, 1080.0) && lo_near(fh, 1080.0)
+    // Over two screens, seen from the right one.
+    let (sx, sy, sw, sh) = lo_lay(5, 3840.0, 1080.0, 1920.0, 1080.0, (-1920.0, 0.0, 3840.0, 1080.0))
+    assert lo_near(sx, -1920.0) && lo_near(sy, 0.0) && lo_near(sw, 3840.0) && lo_near(sh, 1080.0)
+    let (mx, my, mw, _) = lo_lay(0, 100.0, 80.0, 1920.0, 1080.0, one)
+    assert lo_near(mx, 910.0) && lo_near(my, 500.0) && lo_near(mw, 100.0)
+}
+test "a repeated picture goes on, a single one ends" {
+    assert lo_point(7, 0i64, 3, true) is .Some(1)
+    assert lo_point(0, -4i64, 3, true) is .Some(1)
+    assert lo_point(2, 3i64, 5, false) is .None && lo_point(8, 3i64, 5, false) is .None
+    assert lo_point(4, 3i64, 5, false) is .Some(1) && lo_point(0, 0i64, 0, true) is .None
+}
+test "softening spreads a dot and changes nothing even" {
+    let even = lo_soften(Vec.filled<f64>(9 * 7 * 3, 40.0), 9, 7, 3, true)
+    for v in even { assert lo_near(v, 40.0) }
+    let dot = Vec.filled<f64>(9 * 7 * 3, 0.0)
+    dot[(3 * 9 + 4) * 3] = 70.0
+    let third = 70.0 / 3.0
+    let a = lo_soften(dot, 9, 7, 1, true)
+    assert lo_near(a[(3 * 9 + 3) * 3], third) && lo_near(a[(3 * 9 + 5) * 3], third) && lo_near(a[(3 * 9 + 6) * 3], 0.0) && lo_near(a[(3 * 9 + 4) * 3 + 1], 0.0)
+    let d = lo_soften(dot, 9, 7, 1, false)
+    assert lo_near(d[(2 * 9 + 4) * 3], third) && lo_near(d[(4 * 9 + 4) * 3], third) && lo_near(d[(5 * 9 + 4) * 3], 0.0)
+}

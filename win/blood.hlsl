@@ -14,8 +14,10 @@ cbuffer Bar : register(b0) {
     float4 J;                        // 1 when the first panel grows like flesh too, 2 when it is a pool above the bar, 3 when it lies between the islands, how round every corner is, the colour, and 1 when it is light
     float4 V;                        // how solid the glass is, and the colour of the album cover; below 0 when there is none
     float4 P;                        // 1 when the bar is at the top: then all of it is mirrored
+    float4 X;                        // the soft wallpaper: where the window begins on it, and how much of it a pixel is; 0 when there is none
 };
 Texture2D<float> free_blood : register(t0);
+Texture2D<float4> wall : register(t1);
 SamplerState smooth_ : register(s0);
 float4 vs(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); }
 
@@ -206,7 +208,10 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     if (J.w > 0.5) c = lerp(lerp(c * 2.3 + 0.10, float3(0.955, 0.895, 0.885) + 0.05 * pow(s, 60), smoothstep(0.5, 8, t)), c * 2.2, 0.85 * thin);
     float3 glass = lerp(float3(0.10, 0.13, 0.16), float3(0.045, 0.06, 0.075), smoothstep(0, 12, t)) + float3(0.55, 0.65, 0.72) * exp(-t * 1.1) * (0.25 + 0.4 * max(-g.y, 0));
     if (J.w > 0.5) glass = lerp(float3(0.99, 0.995, 1), float3(0.90, 0.925, 0.945), smoothstep(0, 12, t));
+    float clear = lerp(0.30, 0.985, V.x);
+    // With blur the wallpaper shines through and nothing sharp does. `at` is a place on the screen, also when the bar is at the top.
+    if (X.z > 0) { glass = lerp(wall.SampleLevel(smooth_, at.xy * X.zw + X.xy, 0).rgb, glass, clear); clear = 0.985; }
     c = lerp(c, glass, G);
-    float solid = lerp(0.985, lerp(0.30, 0.985, V.x), G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
+    float solid = lerp(0.985, clear, G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
     return float4(saturate(c) * solid * m, lerp(shade, solid, m));
 }
