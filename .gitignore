@@ -5,6 +5,8 @@
 *.lib
 *.exp
 out/
+dist/
+!design/icon/*.png
 # Pictures of a real desktop stay out until each was looked at.
 design/*.png
 notes/

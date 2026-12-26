@@ -1,0 +1,89 @@
+/// `--finish ICON OUT.EXE`: the compiler cannot give a program an icon or say in its details what it is, so the program does that to a copy of itself.
+namespace bloodbar
+
+pub shareable extern service Parts {
+    priv fn begin(file: u64, clean: i32) -> u64 = "BeginUpdateResourceW";
+    priv fn add(h: u64, kind: u64, name: u64, language: u16, @ptr data: [u8], n: u32) -> i32 = "UpdateResourceW";
+    priv fn end(h: u64, forget: i32) -> i32 = "EndUpdateResourceW";
+}
+priv fn fi_word(b: Vec<u8>, i: u64) -> u64 { b[i].to_u64() | (b[i + 1].to_u64() << 8) }
+priv fn fi_long(b: Vec<u8>, i: u64) -> u64 { fi_word(b, i) | (fi_word(b, i + 2) << 16) }
+priv fn fi_put(mut b: Vec<u8>, n: u64, bytes: u64) { for i in 0..bytes { b.push(((n >> (i * 8)) & 255).to_u8()) } }
+priv fn fi_even(mut b: Vec<u8>) { while b.len() % 4 != 0 { b.push(0u8) } }
+/// Plain letters as Windows wants them, with the zero at the end.
+priv fn fi_text(t: str) -> Vec<u8> { let b: Vec<u8> = []; for i in 0..t.len() { b.push(t.byte(i)); b.push(0u8) }; b.push(0u8); b.push(0u8); b }
+/// One part of the details: its name, its value, and the parts inside it. `count` is the length of the value as Windows counts it.
+priv fn fi_node(name: str, value: Vec<u8>, count: u64, text: bool, inner: Vec<Vec<u8>>) -> Vec<u8> {
+    let b: Vec<u8> = [0u8, 0u8]
+    fi_put(mut b, count, 2)
+    fi_put(mut b, if text { 1 } else { 0 }, 2)
+    for x in fi_text(name) { b.push(x) }
+    fi_even(mut b)
+    for x in value { b.push(x) }
+    for part in inner { fi_even(mut b); for x in part { b.push(x) } }
+    b[0] = (b.len() & 255).to_u8()
+    b[1] = (b.len() >> 8).to_u8()
+    b
+}
+/// What Explorer shows under Details.
+pub fn fi_details(version: str) -> Vec<u8> {
+    let n: Vec<u64> = [std.text.parse_u64(p) ?? 0 for p in version.split(".")]
+    while n.len() < 4 { n.push(0) }
+    let fixed: Vec<u8> = []
+    for x in [0xFEEF04BDu64, 0x10000, (n[0] << 16) | n[1], (n[2] << 16) | n[3], (n[0] << 16) | n[1], (n[2] << 16) | n[3], 0x3F, 0, 0x40004, 1, 0, 0, 0] { fi_put(mut fixed, x, 4) }
+    let words: Vec<Vec<u8>> = []
+    for (k, v) in [("CompanyName", "Blood Bar"), ("FileDescription", "Blood Bar"), ("FileVersion", version.clone()), ("InternalName", "bloodbar"), ("LegalCopyright", "GPL 3.0"), ("OriginalFilename", "bloodbar.exe"), ("ProductName", "Blood Bar"), ("ProductVersion", version.clone())] { words.push(fi_node(k, fi_text(v), v.len() + 1, true, [])) }
+    let speech: Vec<u8> = []
+    fi_put(mut speech, 0x04B00409, 4)
+    fi_node("VS_VERSION_INFO", fixed, 52, false, [fi_node("StringFileInfo", [], 0, true, [fi_node("040904B0", [], 0, true, words)]), fi_node("VarFileInfo", [], 0, true, [fi_node("Translation", speech, 4, false, [])])])
+}
+
+priv fn fi_read(m: u64, name: str) -> Vec<u8> needs { Os, std.Unsafe } {
+    let all: Vec<u8> = []
+    let _ = put_text(m + 1024, 1000, name)
+    let f = Os.file(m + 1024, 0x80000000u32, 7u32, 0, 3u32, 0u32, 0)
+    if f == -1i64 { return all }
+    let some = Os.memory(65536)
+    while Os.file_read(f, some, 65536u32, m, 0) != 0i32 && get(m) != 0u32 {
+        let n = get(m).to_u64()
+        let part = Vec.filled<u8>(n, 0u8)
+        let _ = Os.copy_out(mut part.slice_mut(0, n), some, n)
+        all.append_move(move part)
+    }
+    Os.memory_free(some)
+    let _ = Os.close_handle(f.to_u64())
+    all
+}
+/// The answer is what went wrong, or nothing.
+priv fn finish(s: Screen, icon_file: str, out: str) -> str needs { Os, Care, Parts, std.Unsafe } {
+    let m = s.m
+    let program = fi_read(m, own_file(s))
+    if program.len() < 1024 { return "The program could not read itself" }
+    // 2 instead of 3: an app of its own, without a console window.
+    let kind = fi_long(program, 0x3C) + 92
+    program[kind] = 2u8
+    let _ = put_text(m + 1024, 1000, out)
+    let f = Os.file(m + 1024, 0x40000000u32, 0u32, 0, 2u32, 0x80u32, 0)
+    if f == -1i64 { return "Could not write $out" }
+    let good = Os.file_write(f, program.view_of(), program.len().to_u32(), m, 0) != 0i32
+    let _ = Os.close_handle(f.to_u64())
+    let icon = fi_read(m, icon_file)
+    if icon.len() < 6 { return "No icon in $icon_file" }
+    let _ = put_text(m + 1024, 1000, out)
+    let h = Parts.begin(m + 1024, 0i32)
+    good = good && h != 0
+    // The list of sizes: as in the file, but with numbers instead of places.
+    let list = icon.slice(0, 6)
+    for i in 0..fi_word(icon, 4) {
+        let e = 6 + i * 16
+        let (size, from) = (fi_long(icon, e + 8), fi_long(icon, e + 12))
+        let one = icon.slice(from, from + size)
+        good = good && Parts.add(h, 3, i + 1, 1033u16, one.view_of(), size.to_u32()) != 0i32
+        list.append_move(icon.slice(e, e + 12))
+        list.push((i + 1).to_u8())
+        list.push(0u8)
+    }
+    let details = fi_details(VERSION)
+    good = good && Parts.add(h, 14, 1, 1033u16, list.view_of(), list.len().to_u32()) != 0i32 && Parts.add(h, 16, 1, 1033u16, details.view_of(), details.len().to_u32()) != 0i32
+    if good && Parts.end(h, 0i32) != 0i32 { "" } else { "Windows did not take the icon" }
+}

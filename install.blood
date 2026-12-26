@@ -48,6 +48,8 @@ priv fn entry_write(s: Screen, file: str, target: str) -> bool needs { Os, Com, 
 }
 priv fn drop_file(s: Screen, file: str) needs { Care, std.Unsafe } { let _ = put_text(s.m + 1024, 1000, file); let _ = Care.forget(s.m + 1024) }
 
+/// Nobody sees what a program without a console writes.
+priv fn complain(what: str) needs { Os, Setup, std.Unsafe } { let m = Screen.paper().m; let _ = put_text(m + 1024, 400, what); let _ = put_text(m + 2048, 60, "Blood Bar"); let _ = Setup.ask(0, m + 1024, m + 2048, 0x10030u32) }
 /// The answer is what went wrong, or nothing.
 pub fn install(local: str, roaming: str) -> str needs { Os, Com, Shell, Care, Setup, std.Unsafe } {
     let s = Screen.paper()
@@ -69,7 +71,7 @@ pub fn install(local: str, roaming: str) -> str needs { Os, Com, Shell, Care, Se
     }
     if !entry_write(s, start_entry(roaming), to) { return "The entry in Start could not be written" }
     for (name, value) in [("DisplayName", "Blood Bar"), ("DisplayVersion", VERSION), ("Publisher", "Blood Bar"), ("DisplayIcon", to.clone()), ("InstallLocation", dir.clone()), ("UninstallString", "\"$to\" --uninstall"), ("QuietUninstallString", "\"$to\" --uninstall --quiet")] { key_text(s.m, LISTED, name, value) }
-    for (name, value) in [("EstimatedSize", 1500u32), ("NoModify", 1u32), ("NoRepair", 1u32)] { key_number(s.m, LISTED, name, value) }
+    for (name, value) in [("EstimatedSize", 2100u32), ("NoModify", 1u32), ("NoRepair", 1u32)] { key_number(s.m, LISTED, name, value) }
     // Windows starts the installed copy from now on, if it did before.
     if starts_with_windows(s) { key_text(s.m, RUN, "BloodBar", "\"$to\"") }
     if new { let _ = open_as(s, "", to, "") }

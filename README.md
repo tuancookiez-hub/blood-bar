@@ -3,31 +3,36 @@
 A taskbar for Windows 11 made of liquid blood, written in [Blood](https://github.com/anomalyco/blood). It can stand beside the Windows
 taskbar or take its place. The only other language in here is the shader, `win/blood.hlsl`.
 
-**State: 0.1, early.** It has run on one computer so far. [FEATURES.md](FEATURES.md) lists what is finished, what is partly there and what is missing.
+**State: 0.2, early.** It has run on one computer so far. [FEATURES.md](FEATURES.md) lists every feature and which of them were tried.
 
 ## What it does
 
-- Islands for disks, memory, processor, apps, music, Claude limits and the clock. A click opens the details.
-- Live window previews, pinning, and dragging apps into another order.
-- Start with a grid of programs, search, your own files by name, sums (`15% of 80`), timers (`timer 10`, `timer 1h 30`) and web searches, which open in your browser.
-- Messages: the islands part, tendrils of blood reach out of them and fill the gap. A click goes to the program that sent it.
-- The clock opens a timer, your notifications, a to-do list with reminders and a calendar.
-- Appointments from `.ics` files in `%LOCALAPPDATA%\BloodBar\calendars`, the next one beside the date. Simple repeats are understood; times that
-  name a time zone are taken as local.
-- A right click in Start pins a program to the bar, runs it as administrator or shows its file.
-- At the bottom of the screen or at the top, where the blood falls instead.
-- Win+B puts the keyboard on the bar: arrows, Enter and Escape reach everything, and screen readers get names for it.
-- Pull a preview off the bar to move its window, or a copied text out of the clipboard list into another program.
-- Wi-Fi in quick settings on a PC that has it.
-- Four colours of blood, dark and light, and music in the colour of its album.
-- Limits of Claude, of Codex if you want, and of your own `limits.json`.
-- Screen time per program, a wallpaper picker, and Steam games in Start.
-- Quick settings: volume, brightness, Bluetooth, dark mode, do not disturb and power plan.
-- Clipboard history for texts, in memory only. What password managers mark as private is skipped.
-- Volume for every app, the icons of the notification area, a bar on every screen, hiding by itself, and Alt+Tab with live windows.
+**The bar**
+- Islands for disks, memory, processor, apps, music, AI limits, the tray and the clock. Drag them into any order, or switch them off.
+- At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
+- Live previews of windows. Pull one off the bar to move its window.
+- Right-click an app to pin it, end it, hide it or give it another icon. Ctrl + right-click does the same for tray icons.
 
-Reading notifications, login codes, Codex, screen time, clipboard history, the Windows key, Win+V, the volume keys, Alt+Tab and hiding are off until you switch them on.
-File names are read from your user folder while Start is open and kept in memory; that can be switched off.
+**Start and search**
+- A grid of programs with your own pins, and search through programs, Windows settings and your files by name.
+- Sums (`15% of 80`), timers (`timer 10`), quiet time (`focus 25`), a colour picker (`colour`) and web searches, which open in your browser.
+
+**Clock, messages and music**
+- A calendar with your own appointments and `.ics` files, reminders, a to-do list and timers.
+- Messages part the islands, and tendrils of blood fill the gap. Right-click a message to quiet its app.
+- The song with its place in time, a list of players, and volume for every program.
+
+**Tools**
+- Quick settings: volume, microphone, brightness, dark mode, power, Wi-Fi and Bluetooth where the PC has them.
+- Clipboard history for texts, and for pictures and files if you want.
+- Limits of Claude and Codex, and of your own `limits.json`, as numbers or rings. Screen time per program and day.
+- Alt+Tab with live windows. Win+B puts the keyboard on the bar, and screen readers get names for everything on it.
+
+**Looks**
+- Four colours of blood, one of your own, or glass over your blurred wallpaper. Dark and light, four sizes, other typefaces, three kinds of motion.
+
+These are off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time, the Windows key, Win+V, the
+volume keys, Alt+Tab and hiding. File names are read from your user folder while Start is open and kept in memory; that can be switched off.
 
 ## Your taskbar comes back
 
@@ -40,29 +45,23 @@ The bar never goes online: it has no updater and no account, and links no networ
 
 ## Size and use
 
-Measured on 26 December 2026 with two bars (3440x1440 and 1920x1080) on a 12-thread PC, with reading notifications on:
-
-| | Main bar | Second screen | Guard |
-|---|---|---|---|
-| Processor, share of one core | 0.26 to 1.04% | 0.31% | 0% |
-| Memory of its own | 77.5 MB | 71.3 MB | 6.2 MB |
-
-Main bar: five rounds of 12 seconds. The other two: one round of 20 seconds. The program is one file of 1.4 MB. While the blood moves it
-uses more: these numbers are for a bar nobody touches.
+One file of 2 MB that needs nothing besides Windows. The main bar took 1.1% of one core on average, measured on 26 December 2026 over 150 seconds with nobody
+at the PC (12 threads, two screens, two bars). While the blood moves it uses more.
 
 ## Build
 
-Blood 0.0.22, LLVM and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC; change them to yours.
+There is no download yet. You need Windows 11, Blood 0.0.22, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC;
+change them to yours.
 
 ```
-powershell -ExecutionPolicy Bypass -File b.ps1 check
-powershell -ExecutionPolicy Bypass -File b.ps1 build --release -o bloodbar.exe
+powershell -ExecutionPolicy Bypass -File b.ps1 dist
+dist\bloodbar.exe
 ```
 
-`bloodbar --install` copies it to your own programs, with an entry in Start and in Installed apps, and `--uninstall` undoes that. No
-administrator is needed.
+It is not signed, so Windows may warn about an unknown publisher when the file comes from somewhere else.
 
-`bloodbar --try` starts it beside the normal taskbar. `bloodbar --quit` ends it.
+The welcome offers to put it with your programs, and so does `bloodbar --install`: with an entry in Start and in Installed apps, where you can remove it again.
+No administrator is needed. `bloodbar --try` starts it beside the normal taskbar, and `bloodbar --quit` ends it.
 
 ## Thanks and licence
 

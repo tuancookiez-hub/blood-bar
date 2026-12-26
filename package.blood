@@ -31,6 +31,8 @@ Package {
             // looks.blood
             "GetSystemMetrics",
             // extras.blood
+            // finish.blood
+            "BeginUpdateResourceW", "UpdateResourceW", "EndUpdateResourceW",
         ]
         windows: Link { libs: ["user32", "kernel32", "gdi32", "shell32", "ole32", "advapi32", "dwmapi", "d3d11", "d2d1", "dwrite", "dcomp", "runtimeobject", "shcore", "powrprof", "dxva2", "pdh"] }
     }

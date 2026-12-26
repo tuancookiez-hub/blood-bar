@@ -1,4 +1,4 @@
-# Runs Blood 0.0.22 with this PC's compiler tools: powershell -File b.ps1 check | test | build -o bloodbar.exe
+# Runs Blood 0.0.22 with this PC's compiler tools: powershell -File b.ps1 check | test | dist
 $Words = $args
 $vs = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
 cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul 2>&1 && set" | ForEach-Object {
@@ -21,6 +21,18 @@ if (-not (Test-Path shaders.blood) -or (Get-Item shaders.blood).LastWriteTime -l
     $text += "priv const SHADER_$($s.ToUpper()): str = `"$hex`"`n"
   }
   [IO.File]::WriteAllText("$PWD\shaders.blood", $text)
+}
+# The compiler's own runtime goes into the program: VCRUNTIME140.dll is not on every PC. The rest of it is part of Windows.
+$env:CCC_OVERRIDE_OPTIONS = '# x-lvcruntime x-lmsvcrt +-Wl,/NODEFAULTLIB:msvcrt.lib +-Wl,/NODEFAULTLIB:vcruntime.lib +-Wl,/NODEFAULTLIB:libucrt.lib +-llibcmt +-llibvcruntime +-lucrt'
+# `b.ps1 dist`: the finished program, with its icon and without a console window, as dist\bloodbar.exe
+if ($Words[0] -eq 'dist') {
+  New-Item -ItemType Directory -Force dist | Out-Null
+  & blood build --release -o raw.exe
+  if ($LASTEXITCODE -ne 0) { exit 1 }
+  & .\raw.exe --finish assets\bar.ico dist\bloodbar.exe
+  $code = $LASTEXITCODE
+  Remove-Item raw.exe
+  exit $code
 }
 & blood @Words
 exit $LASTEXITCODE

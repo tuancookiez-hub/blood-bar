@@ -105,7 +105,7 @@ priv const HELP: str = "bloodbar [option]
   --list            what is pinned and open, as Windows tells it"
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs } {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, Parts } {
         let args = std.os.args()
         if args.contains("--quit") { quit_other(); return 0u8 }
         let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
@@ -114,9 +114,10 @@ pub fn main() -> u8 {
             if local == "" || roaming == "" { return 1u8 }
             if args.contains("--uninstall") { uninstall(local, roaming, home, args.contains("--quiet")); return 0u8 }
             let wrong = install(local, roaming)
-            if wrong != "" { std.sys.Stdio.eprintln(wrong); return 1u8 }
+            if wrong != "" { std.sys.Stdio.eprintln(wrong); complain(wrong); return 1u8 }
             return 0u8
         }
+        if args.len() == 3 && args[0] == "--finish" { let wrong = finish(Screen.paper(), args[1], args[2]); if wrong != "" { std.sys.Stdio.eprintln(wrong); return 1u8 }; return 0u8 }
         if args.len() == 2 && args[0] == "--guard" { guard_detach(std.text.parse_u64(args[1]) ?? 0); return 0u8 }
         if args.len() == 2 && args[0] == "--watch" { guard_watch(std.text.parse_u64(args[1]) ?? 0, home); return 0u8 }
         if args.len() == 2 && args[0] == "--dark" { dark_help(args[1] == "on"); return 0u8 }

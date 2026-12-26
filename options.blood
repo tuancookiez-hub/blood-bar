@@ -20,6 +20,7 @@ priv const OP_TINT: u64 = OP + 14
 priv const OP_LOOK: u64 = OP + 15
 priv const OP_DONE: u64 = OP + 16
 priv const OP_WELCOME: u64 = OP + 17
+priv const OP_INSTALL: u64 = OP + 18
 priv const OP_SEAT: u64 = OP + 100
 priv const OP_GONE: str = "hidden.txt"
 priv const OP_QUIET: str = "quiet.txt"
@@ -39,10 +40,18 @@ pub struct OpState {
     gone: Vec<str>, quiet: Vec<str>, starts: Vec<str>
     battery: Option<u64>, plugged: bool, told: u64
     welcome: f64
+    // Started from anywhere else than the folder of the installed copy.
+    loose: bool
 }
-pub fn OpState.new() -> OpState { OpState { next: 0.0, stays: 8.0, tint: 0.82, all_apps: true, grows: true, previews: true, room: true, aside: true, own: 0u32, bright: 0u32, picking: false, gone: [], quiet: [], starts: [], battery: .None, plugged: false, told: 100, welcome: 0.0 } }
+pub fn OpState.new() -> OpState { OpState { next: 0.0, stays: 8.0, tint: 0.82, all_apps: true, grows: true, previews: true, room: true, aside: true, own: 0u32, bright: 0u32, picking: false, gone: [], quiet: [], starts: [], battery: .None, plugged: false, told: 100, welcome: 0.0, loose: false } }
 
-priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { op_take(mut b); op_files(mut b) }
+priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    op_take(mut b)
+    op_files(mut b)
+    b.op.loose = own_file(b.s).lower() != "${b.home.replace("\\BloodBar", "\\Programs\\BloodBar")}\\bloodbar.exe".lower()
+    // Installing began in the welcome, which goes on in the installed copy.
+    if b.conf.get("welcome", "") == "again" && b.s.side == "" { b.conf.put("welcome", ""); save(b); b.op.welcome = b.s.now() + 2.0 }
+}
 priv fn op_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
     if b.op.welcome > 0.0 && now >= b.op.welcome && !is_open(b) && b.goo.open.x < 0.05 { b.op.welcome = 0.0; op_welcome(mut b) }
     if now < b.op.next { return }
@@ -79,6 +88,7 @@ priv fn op_files(mut b: Bar) needs { Os, std.Unsafe } {
 priv fn op_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     let rows: Vec<Row> = []
     if page == PAGE_LIMITS { for i in 0..std.num.min(b.accounts.len(), 3) { rows.push(pick(OP_SEAT + i, b.accounts[i].name, "On the bar|In its panel", if op_seat(b, b.accounts[i].name) { 0 } else { 1 })) } }
+    if page == PAGE_ABOUT && b.op.loose { rows.push(with_note(Row.button(OP_INSTALL, "Install"), "")) }
     if page == PAGE_ABOUT { rows.push(card(Row.button(OP_WELCOME, "Show the welcome again"))) }
     if page != PAGE_MORE { return rows }
     let own = b.conf.get("own colour", "")
@@ -116,6 +126,8 @@ priv fn op_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, Tray
     }
     else if id == OP_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if k == 1 { 1.0 } else { 0.0 }; b.sheet.rows = op_welcome_rows(b) }
     else if id == OP_DONE { shut(mut b) }
+    // The other copy waits until this one has gone.
+    else if id == OP_INSTALL { if b.sheet.rows.any({ r => r.id == OP_DONE }) { b.conf.put("welcome", "again") }; save(b); shut(mut b); let _ = spawn(b.s, "--install") }
     else if id == OP_WELCOME { shut(mut b); b.op.welcome = b.s.now() + 0.5 }
     else if id >= OP_SEAT && id - OP_SEAT < b.accounts.len() { let name = b.accounts[id - OP_SEAT].name.clone(); b.conf.put("seat $name", if k == 1 { "panel" } else { "bar" }) }
     op_take(mut b)
@@ -291,6 +303,7 @@ priv fn op_power_write(mut b: Bar, x: f64, y: f64) -> f64 needs { Com, std.Unsaf
 priv fn op_welcome_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
     let rows: Vec<Row> = [Row.title("Welcome to Blood bar"), Row.text("Everything stays on this PC. Nothing goes online.", "")]
     rows.push(pick(OP_LOOK, "Look", "Blood|Glass", if b.conf.glass { 1 } else { 0 }))
+    if b.op.loose { rows.push(card(Row { note: "Install", ..Row.button(OP_INSTALL, "Put it with your programs") })) }
     rows.push(with_note(Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), "The bar is there as soon as you sign in"))
     rows.push(with_note(Row.switch(REPLACE, "Replace the taskbar", b.replaced), "It asks once more, and you can always go back"))
     for t in ["Right-click the bar for its settings", "Drag islands and apps into the order you like", "Type in Start: apps, sums, timer 10, focus 25"] { rows.push(Row.text(t, "")) }
