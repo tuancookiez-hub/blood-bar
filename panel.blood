@@ -32,7 +32,7 @@ pub const INSET: f64 = 8.0
 /// Room between the rows and the edge. The mark begins 1 inside its row.
 pub const RIM: f64 = INSET - 1.0
 /// From row `two` on they stand in a second column at the right, `beside` wide. 0 when there is only one.
-pub struct Sheet { which: Which, rows: Vec<Row>, wide: f64, from: f64, nav: f64 = 0.0, flat: bool = false, two: u64 = 0, beside: f64 = 0.0, rise: f64 = 0.0 }
+pub struct Sheet { which: Which, rows: Vec<Row>, wide: f64, from: f64, nav: f64 = 0.0, flat: bool = false, two: u64 = 0, beside: f64 = 0.0, rise: f64 = 0.0, middle: f64 = 0.0 }
 pub fn Sheet.none() -> Sheet { Sheet { which: .Nothing, rows: [], wide: 0.0, from: 0.0 } }
 pub fn Sheet.tall(s: Sheet) -> f64 {
     let (left, right) = (0.0f64, 0.0f64)
@@ -49,6 +49,8 @@ pub fn Sheet.part(s: Sheet, p: Panel, i: u64) -> Panel {
 pub fn Sheet.place(s: Sheet, top: f64, screen: f64) -> Panel {
     // In the bar itself.
     if s.flat { return Panel { x: s.from, y: top + HALF, half: s.wide / 2.0, tall: HALF, from: s.from } }
+    // The list of windows stands in the middle of the screen.
+    if s.middle > 0.0 { return Panel { x: screen / 2.0, y: s.middle, half: s.wide / 2.0, tall: s.tall() / 2.0, from: screen / 2.0 } }
     // A message floats higher, free of the bar.
     place_at(s.from, s.wide / 2.0, s.tall() / 2.0, if s.which is .Notice { top - 26.0 } else { top - s.rise }, screen)
 }

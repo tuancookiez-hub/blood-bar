@@ -102,8 +102,7 @@ priv fn all_begin(mut b: Bar, rooms: Vec<u64>) needs { Os, Com, Shell, std.Unsaf
         switch_filter(mut b)
         if b.switch.all.len() == 0 { b.switch.on = false; return }
     }
-    let s = switch_sheet(b)
-    show_sheet(mut b, move s)
+    switch_show(mut b)
 }
 /// One of the pictures was chosen for the room that is offered.
 priv fn all_place(mut b: Bar, w: i64) needs { Os, Com, Shell, Cargo, Carry, Keys, Inside, std.Unsafe } {

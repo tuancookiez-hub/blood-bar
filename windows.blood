@@ -201,8 +201,10 @@ pub struct Screen {
     dirty_top: i32 = 0, visible: bool = true, broken: bool = false
     shell: u32 = 0u32, tracked: bool = false, rate: f64 = 1.0, trouble: i32 = 0i32
 }
-/// How tall the surface is: room for the bar and the panels above it.
-priv const TALL: f64 = 692.0
+/// How tall the surface may be. It has the whole screen, for the list of windows stands in its middle; only what changes is drawn.
+priv const TALL: f64 = 9000.0
+/// The part of it for the bar and the panels above it. The rest is cut off until the list needs it, so that Windows need not mix it in.
+priv const STRIP: f64 = 692.0
 /// The last 12 are for what was copied, see copies.blood.
 priv const ICONS: u64 = 204
 /// From here on the pictures in Start.
@@ -305,7 +307,7 @@ fn Screen.find_place(mut s: Screen) needs { Os, std.Unsafe } {
     s.scale = get(s.m + 64).to_f64() / 96.0 * s.size
     let _ = Os.monitor_info(screen, s.m)
     let (left, top, right, bottom) = if s.whole { (get_i(s.m + 4), get_i(s.m + 8), get_i(s.m + 12), get_i(s.m + 16)) } else { (get_i(s.m + 20), get_i(s.m + 24), get_i(s.m + 28), get_i(s.m + 32)) }
-    let h = std.f64.min(TALL * s.scale, (bottom - top).to_f64()).to_i32()
+    let h = std.f64.min(TALL * s.scale, (bottom - top - 1i32).to_f64()).to_i32()
     s.x = left
     s.y = if s.flip { top } else { bottom - h }
     s.w = right - left
@@ -434,8 +436,19 @@ fn Screen.build(mut s: Screen) -> bool needs { Os, Com, std.Unsafe } {
     if !s.ok(Com.c1(at(s.composer, 7), s.composer, out)) { return false }
     s.visual = get_long(out)
     s.dirty_top = 0i32
+    s.cut(false)
     s.ok(Com.c1(at(s.visual, 15), s.visual, s.chain)) && s.ok(Com.c1(at(s.composed, 3), s.composed, s.visual)) && s.ok(Com.c0(at(s.composer, 3), s.composer))
 }
+/// Shows all of the surface, or only the strip at the bar. It counts from the next commit on.
+fn Screen.cut(s: Screen, all: bool) needs { Com, std.Unsafe } {
+    let strip = std.f64.min(STRIP * s.scale, s.h.to_f64())
+    put_f(s.m, 0.0)
+    put_f(s.m + 4, if all || s.flip { 0.0 } else { s.h.to_f64() - strip })
+    put_f(s.m + 8, s.w.to_f64())
+    put_f(s.m + 12, if all || !s.flip { s.h.to_f64() } else { strip })
+    let _ = Com.c1(at(s.visual, 14), s.visual, s.m)
+}
+pub fn Screen.open_up(s: Screen, all: bool) needs { Com, std.Unsafe } { if s.visual != 0 && s.composer != 0 { s.cut(all); let _ = Com.c0(at(s.composer, 3), s.composer) } }
 /// How a bitmap is stored: blue, green, red and alpha, multiplied. Written to the start of the shared memory.
 fn Screen.put_format(s: Screen, dpi: f64, options: u32) needs { std.Unsafe } {
     wipe(s.m, 32)
@@ -450,6 +463,8 @@ fn Screen.put_format(s: Screen, dpi: f64, options: u32) needs { std.Unsafe } {
 pub fn Screen.rebuild(mut s: Screen) -> bool needs { Os, Com, std.Unsafe } { if s.monitor() == 0 { return false }; s.release(); s.find_place(); s.put_windows(); s.prepare() }
 pub fn Screen.wide(s: Screen) -> f64 { s.w.to_f64() / s.scale }
 pub fn Screen.tall(s: Screen) -> f64 { s.h.to_f64() / s.scale }
+/// How much of that panels at the bar may use.
+pub fn Screen.strip(s: Screen) -> f64 { std.f64.min(s.tall(), STRIP) }
 
 /// The next thing that happened: what, where, and which button or window. False when there is nothing.
 pub fn Screen.next(mut s: Screen, mut e: Vec<i32>) -> bool needs { Os, std.Unsafe } {

@@ -31,7 +31,7 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - Quick settings as tiles and thick sliders: volume, microphone, brightness, dark mode, power, Wi-Fi and Bluetooth where the PC has them.
 - Clipboard history for texts, and for pictures and files if you want.
 - Limits of Claude and Codex, and of your own `limits.json`, as numbers or rings. Screen time per program and day.
-- Alt+Tab with live windows. Win+B puts the keyboard on the bar, and screen readers get names for everything on it.
+- Alt+Tab with live windows, in the middle of the screen and there at once, without an animation. Win+B puts the keyboard on the bar, and screen readers get names for everything on it.
 
 **Looks**
 - Four colours of blood, one of your own, or glass over your blurred wallpaper. Dark and light, four sizes, other typefaces, three kinds of motion.

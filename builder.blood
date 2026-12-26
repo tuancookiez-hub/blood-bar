@@ -41,7 +41,7 @@ priv fn br_moving(b: Bar) -> bool { b.br.births.any({ q => !q.rests() }) }
 priv fn br_bloody(b: Bar) -> bool { lo_lively(b) && b.goo.glass.to < 0.5 }
 /// Is an example of music shown, because nothing plays and no player lives in that island?
 priv fn br_sample(b: Bar) -> bool {
-    if !b.br.on || b.br.step != 1 || b.media.any() { return false }
+    if !b.br.on || b.br.step != 2 || b.media.any() { return false }
     for i in 0..b.apps.len() { if apart(b, i) { return false } }
     true
 }
@@ -121,23 +121,23 @@ priv fn br_tiles(b: Bar) -> Vec<QkTile> { [QkTile { sign: t.1, title: t.2.clone(
 priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
     let rows: Vec<Row> = []
     if b.br.step == 0 {
-        rows.push(Row.title(if b.br.fresh { "Welcome to Blood Bar. Pick your blood" } else { "Pick your blood" }))
+        rows.push(Row.title(if b.br.fresh { "Welcome to Blood Bar. What should it take over from Windows?" } else { "Take over from Windows" }))
+        rows.push(with_note(Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), "Blood Bar takes its place. You get 30 seconds to change your mind"))
+        rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", b.conf.keys), "Opens Blood Bar's Start. Also Win+1 to 9, Win+A, Win+B, Win+S"))
+        for r in key_rows(b) { rows.push(r.clone()) }
+    } else if b.br.step == 1 {
+        rows.push(Row.title("Pick your blood"))
         rows.push(Row.text("Everything stays on this PC. Nothing goes online.", ""))
         rows.push(pick(BR_LOOK, "Theme", "Blood|Glass", if b.conf.glass { 1 } else { 0 }))
         rows.push(pick(BR_COLOUR, "Colour", "Blood|Ink|Venom|Violet", b.conf.colour))
         rows.push(pick(BR_ROUND, "Corners", "Sharp|Soft|Round", if b.conf.round < 9.0 { 0 } else if b.conf.round < 19.0 { 1 } else { 2 }))
-    } else if b.br.step == 1 {
+    } else if b.br.step == 2 {
         rows.push(Row.title("Build your bar"))
         rows.push(Row.text("Tick what you want on it. Start and your apps are always there.", ""))
         rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: 30.0 })
         rows.push(Row { kind: .Small, id: BR_TILES, text: "", note: "", on: false })
         rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: 26.0 })
         rows.push(Row.text(if b.conf.shown[4] && br_sample(b) { "Music is an example now. It comes when something plays." } else { "You can change all of it later: right-click the bar, Settings." }, ""))
-    } else if b.br.step == 2 {
-        rows.push(Row.title("Take over from Windows"))
-        rows.push(with_note(Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), "Blood Bar takes its place. You get 30 seconds to change your mind"))
-        rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", b.conf.keys), "Opens Blood Bar's Start. Also Win+1 to 9, Win+A, Win+B, Win+S"))
-        for r in key_rows(b) { rows.push(r.clone()) }
     } else {
         rows.push(Row.title("Make it yours"))
         rows.push(with_note(Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), "The bar is there as soon as you sign in"))
@@ -147,7 +147,7 @@ priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
     }
     let tall = 0.0f64
     for r in rows { tall = tall + r.tall() }
-    let nav = Row { kind: .Chips, id: BR_NAV, text: "", note: if b.br.step == 0 { if b.br.fresh { "Skip|Next" } else { "Close|Next" } } else if b.br.step == 1 { if b.br.fresh { "Back|Skip|Give me everything|Next" } else { "Back|Cancel|Give me everything|Next" } } else if b.br.step == 2 { "Back|Next" } else { "Back|Done" }, on: false }
+    let nav = Row { kind: .Chips, id: BR_NAV, text: "", note: if b.br.step == 0 { if b.br.fresh { "Skip|Next" } else { "Close|Next" } } else if b.br.step == 1 { "Back|Next" } else if b.br.step == 2 { if b.br.fresh { "Back|Skip|Give me everything|Next" } else { "Back|Cancel|Give me everything|Next" } } else { "Back|Done" }, on: false }
     rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: std.f64.max(BR_TALL - tall - nav.tall(), 0.0) })
     rows.push(nav)
     rows
@@ -172,7 +172,7 @@ priv fn br_open(mut b: Bar, fresh: bool) needs { Os, Com, Shell, std.Unsafe } {
 /// It is over. What was not finished goes back to how it was.
 priv fn br_end(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let sample = br_sample(b) && b.parts[4].1 > 0.0
-    if b.br.step == 1 {
+    if b.br.step == 2 {
         for i in 0..ISLANDS { if b.conf.shown[i] != b.br.kept[i] { let on = b.br.kept[i]; br_turn(mut b, i, on, 0.0, 0.0, 0.0, false) } }
     }
     b.br.on = false
@@ -191,8 +191,9 @@ priv fn br_return(mut b: Bar) needs { Os, Com, std.Unsafe } {
     // The one that just closed is settled first, or it would begin at its first step again.
     if b.br.on { br_end(mut b) }
     b.br.back = false
-    b.br.step = 2
-    b.br.fresh = false
+    b.br.step = 0
+    // The first setup stays one, also when the program ends before it is done.
+    if b.br.fresh { b.conf.put("welcome", "again"); save(b) }
     b.op.welcome = b.s.now() + 0.4
 }
 priv fn br_look(mut b: Bar) needs { Os, Com, std.Unsafe } { if b.br.on && !(is_open(b) && b.sheet.which is .Build) { br_end(mut b) } }
@@ -201,7 +202,7 @@ priv fn br_page(mut b: Bar, n: u64) needs { Os, Com, Shell, std.Unsafe } {
     b.sheet.rows = br_rows(b)
     b.hover = .None
     // The first time the bar begins almost empty: its islands run up into their tiles.
-    if n == 1 && b.br.fresh && !b.br.cleared {
+    if n == 2 && b.br.fresh && !b.br.cleared {
         b.br.cleared = true
         for k in 0..BR_SIGNS.len() { let i = BR_SIGNS[k].0; let (x, y) = br_tile(b, i); br_turn(mut b, i, false, x, y, 0.12 * k.to_f64(), true) }
         b.sheet.rows = br_rows(b)
@@ -224,14 +225,14 @@ priv fn br_press(mut b: Bar, i: u64, id: u64, k: u64) needs { Os, Com, Shell, st
     else if id == BR_INSTALL { b.conf.put("welcome", "last"); save(b); b.br.on = false; b.br.step = 0; shut(mut b); let _ = spawn(b.s, "--install"); return }
     else if id == BR_NAV {
         if step == 0 { if k == 1 { br_page(mut b, 1) } else { shut(mut b) } }
-        else if step == 1 {
-            if k == 0 { br_page(mut b, 0) }
+        else if step == 2 {
+            if k == 0 { br_page(mut b, 1) }
             else if k == 1 { shut(mut b) }
             else if k == 2 { let late = 0.0f64; for t in BR_SIGNS { if !b.conf.shown[t.0] { let (x, y) = br_tile(b, t.0); br_turn(mut b, t.0, true, x, y, late, true); late = late + 0.20 } } }
-            else { b.br.fresh = false; br_page(mut b, 2) }
+            else { b.br.fresh = false; br_page(mut b, 3) }
         }
         else if k == 0 { br_page(mut b, step - 1) }
-        else if step == 2 { br_page(mut b, 3) }
+        else if step == 1 { br_page(mut b, 2) }
         else { shut(mut b) }
     }
     if id == BR_LOOK || id == BR_COLOUR || id == BR_ROUND {

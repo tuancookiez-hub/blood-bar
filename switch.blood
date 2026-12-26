@@ -1,5 +1,5 @@
 /// Alt+Tab: all windows as live pictures, the last used first. The watcher in keys.blood tells what is pressed; while Alt is held the
-/// keys belong to this list. A quick Alt+Tab goes to the last window without showing anything.
+/// keys belong to this list. It stands in the middle of the screen and is there at once: nothing about it grows or glides.
 namespace bloodbar
 
 pub struct Open { id: i64, key: str, title: str }
@@ -7,8 +7,6 @@ pub struct Open { id: i64, key: str, title: str }
 pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str, gx: Spring, gy: Spring, set: bool, stay: bool, rooms: Vec<u64> }
 pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "", gx: Spring.at(0.0, 26.0, 0.9), gy: Spring.at(0.0, 26.0, 0.9), set: false, stay: false, rooms: [] } }
 
-/// Seconds Alt is held until the list shows.
-priv const HOLDS: f64 = 0.13
 /// Room for the title over a picture.
 priv const SHOT_HEAD: f64 = 34.0
 /// So many are on one page.
@@ -61,8 +59,9 @@ priv fn switch_filter(mut b: Bar) {
 priv fn switch_end(mut b: Bar, go: bool) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
     if !b.switch.on { return }
     b.switch.on = false
-    if b.sheet.which is .Switch && is_open(b) { shut(mut b) }
+    // The window first, then the list goes.
     if go && b.switch.at < b.switch.seen.len() { raise(b, b.switch.all[b.switch.seen[b.switch.at]].id); b.rescan = b.s.now() + 0.1 }
+    if b.sheet.which is .Switch && is_open(b) { shut(mut b) }
 }
 /// What the watcher tells: see `alt_step`.
 priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe, Dials } {
@@ -114,7 +113,8 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
         else { return }
     }
     else { return }
-    if !b.switch.shown || !b.switch.on { return }
+    if !b.switch.on { return }
+    if !b.switch.shown { switch_show(mut b); return }
     // On the same page only the frame moves, and the pictures stay as they are.
     if n_was == b.switch.seen.len() && page_was == switch_page(b).0 && typed_was == b.switch.query.len() { let s = switch_sheet(b); b.sheet = move s; b.stale = true }
     else { switch_again(mut b) }
@@ -133,14 +133,14 @@ priv fn app_by_number(mut b: Bar, n: u64) needs { Os, Com, Shell, Keys, Inside, 
 priv fn switch_page(b: Bar) -> (u64, u64) { (b.switch.at / SHOTS_MOST * SHOTS_MOST, switch_grid(b).0) }
 /// How many are on the page with the chosen one.
 priv fn switch_here(b: Bar) -> u64 { let (n, first) = (b.switch.seen.len(), b.switch.at / SHOTS_MOST * SHOTS_MOST); if n > first { std.num.min(n - first, SHOTS_MOST) } else { 1 } }
-priv fn switch_grid(b: Bar) -> (u64, f64, f64) { shot_grid(switch_here(b), b.s.wide() * 0.86 - 36.0, b.goo.y - HALF - 28.0 - RIM * 2.0 - 30.0) }
+priv fn switch_grid(b: Bar) -> (u64, f64, f64) { shot_grid(switch_here(b), b.s.wide() * 0.86 - 36.0, b.s.tall() - 220.0 - RIM * 2.0 - 30.0) }
 priv fn switch_sheet(b: Bar) -> Sheet {
     let n = b.switch.seen.len()
     let (beside, wide, tall) = switch_grid(b)
     let rows = (switch_here(b) + beside - 1) / beside
     let name = if b.switch.at < n { b.switch.all[b.switch.seen[b.switch.at]].title.clone() } else { "No window fits" }
     let head = if b.switch.rooms.len() > 0 { "${zone_words(b.switch.rooms[0])}: $name" } else if b.switch.query == "" { name } else { "\u{201C}${b.switch.query}\u{201D}   $name" }
-    Sheet { which: .Switch, rows: [Row.title(head), Row { level: tall * rows.to_f64(), kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: std.f64.max(beside.to_f64() * wide, 300.0) + 36.0, from: b.s.wide() / 2.0 }
+    Sheet { which: .Switch, rows: [Row.title(head), Row { level: tall * rows.to_f64(), kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: std.f64.max(beside.to_f64() * wide, 300.0) + 36.0, from: b.s.wide() / 2.0, middle: b.s.tall() / 2.0 }
 }
 priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let s = switch_sheet(b)
@@ -150,14 +150,22 @@ priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
     b.stale = true
     arrange(mut b)
 }
+/// There at once and in full, with its pictures: nothing grows here, for one waits for it.
+priv fn switch_show(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    b.switch.shown = true
+    let s = switch_sheet(b)
+    show_sheet(mut b, move s)
+    b.s.open_up(true)
+    b.goo.open.put(1.0)
+    b.goo.open.to = 1.0
+    b.switch.laid = true
+    switch_pictures(mut b)
+}
 priv fn switch_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
     if !b.switch.on { return }
     // Alt was let go where the watcher could not see it.
     if !b.switch.stay && b.s.pretend is .None && Shell.key(0x12i32) >= 0i16 && now - b.switch.since > 0.05 { switch_end(mut b, true); return }
-    if !b.switch.shown {
-        if now - b.switch.since > HOLDS { b.switch.shown = true; let s = switch_sheet(b); show_sheet(mut b, move s) }
-        return
-    }
+    if !b.switch.shown { switch_show(mut b); return }
     // A click elsewhere closed it.
     if !is_open(b) || !(b.sheet.which is .Switch) { b.switch.on = false; return }
     if !b.switch.laid && b.goo.open.x > 0.97 { b.switch.laid = true; switch_pictures(mut b) }
@@ -213,9 +221,9 @@ priv fn shot_under(b: Bar) -> Option<u64> {
     }
     .None
 }
-/// Pointing chooses too, but only when the pointer moves, for it may rest where the list opens.
+/// In the list that stays open pointing chooses. With Alt held only the keys and a click do, as in Windows.
 priv fn switch_point(mut b: Bar) {
-    if !b.switch.shown || !(b.sheet.which is .Switch) || b.goo.open.x < 0.9 { return }
+    if !b.switch.stay || !b.switch.shown || !(b.sheet.which is .Switch) || b.goo.open.x < 0.9 { return }
     if shot_under(b) is .Some(i) { if i != b.switch.at { b.switch.at = i; let s = switch_sheet(b); b.sheet = move s; b.stale = true } }
 }
 /// Where the frame belongs, while the list is open.
@@ -224,12 +232,13 @@ priv fn switch_goal(b: Bar) -> Option<(f64, f64)> {
     let (first, beside) = switch_page(b)
     .Some(shot_at(b, beside, b.switch.at - first))
 }
-priv fn switch_step(mut b: Bar, dt: f64) {
+priv fn switch_step(mut b: Bar, _dt: f64) {
     let .Some(goal) = switch_goal(b) else { return }
     b.switch.gx.to = goal.0
     b.switch.gy.to = goal.1
-    if !b.switch.set || b.lo.still { b.switch.set = true; b.switch.gx.put(goal.0); b.switch.gy.put(goal.1); return }
-    for _ in 0..4u64 { b.switch.gx.step(dt / 4.0, lo_speed(b)); b.switch.gy.step(dt / 4.0, lo_speed(b)) }
+    b.switch.set = true
+    b.switch.gx.put(goal.0)
+    b.switch.gy.put(goal.1)
 }
 priv fn switch_moves(b: Bar) -> bool {
     if !b.switch.on { return false }
@@ -241,7 +250,6 @@ priv fn draw_shots(mut b: Bar, red: u32, k: f64) needs { Com, std.Unsafe } {
     let (_, wide, tall) = switch_grid(b)
     let round = inner_round(b.goo.round, INSET)
     if b.switch.set && b.switch.seen.len() > 0 {
-        // The frame glides from one to the next.
         let (fx, fy) = (b.switch.gx.x, b.switch.gy.x)
         b.s.block(fx + 1.0, fy + 1.0, wide - 2.0, tall - 2.0, round, fade(red, k))
         b.s.block(fx + 4.0, fy + 4.0, wide - 8.0, tall - 8.0, std.f64.max(round - 3.0, 2.0), fade(0xff2a0508u32, k))

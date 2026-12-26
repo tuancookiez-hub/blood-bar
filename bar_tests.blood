@@ -83,3 +83,7 @@ test "zones fill the screen without a gap" {
     let tall = zone_box(1, CgBox { x: 0.0, y: 0.0, w: 1080.0, h: 1920.0 })
     assert tall.w == 1080.0 && tall.h == 960.0
 }
+test "the list of windows stands in the middle" {
+    let p = Sheet { which: .Switch, rows: [Row { level: 500.0, kind: .Shots, id: 1, text: "", note: "", on: false }], wide: 1000.0, from: 100.0, middle: 720.0 }.place(1380.0, 3440.0)
+    assert p.x == 1720.0 && p.y == 720.0 && p.half == 500.0
+}

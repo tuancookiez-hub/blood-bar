@@ -12,7 +12,7 @@ pub fn st_devices(list: Vec<(str, bool)>) -> Vec<(str, bool)> {
 /// The rows of the quick settings with the devices under the Bluetooth switch, as many as there is room for.
 priv fn st_tooth_in(b: Bar, rows: Vec<Row>) -> Vec<Row> {
     if b.quick.tooth == 0 || !b.quick.tooth_on || b.st.paired.len() == 0 { return rows.clone() }
-    let left = b.s.tall() - 76.0 - RIM * 2.0
+    let left = b.s.strip() - 76.0 - RIM * 2.0
     for r in rows { left = left - r.tall() }
     let out: Vec<Row> = []
     for r in rows {
