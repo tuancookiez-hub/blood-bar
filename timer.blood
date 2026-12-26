@@ -46,6 +46,7 @@ pub fn span_of(text: str) -> f64 {
 priv fn timer_rest(b: Bar) -> f64 needs { Os, std.Unsafe } { if b.timer_held > 0.0 { b.timer_held } else { b.timer_ends - b.s.now() } }
 priv fn timer_run(mut b: Bar, seconds: f64) needs { Os, Com, std.Unsafe } {
     b.timer_for = seconds
+    b.dy.focus = b.conf.is_on("focus", false)
     b.timer_ends = b.s.now() + seconds
     b.timer_held = 0.0
     b.timer_shown = 0
@@ -72,10 +73,10 @@ priv fn timer_rows(b: Bar) -> Vec<Row> needs { Os, Look, std.Unsafe } {
     if b.timer_ends > 0.0 {
         let rest = timer_rest(b)
         let ends = (minute_now(b.s) + (rest / 60.0 + 0.5).to_i64()) % 1440i64
-        let title = if b.timer_held > 0.0 { "Timer, paused" } else { "Timer, until about ${ends / 60i64}:${two((ends % 60i64).to_u64())}" }
-        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop")]
+        let title = if b.timer_held > 0.0 { "Timer, paused" } else { "Timer, until about ${clock_words(ends, b.dy.twelve)}" }
+        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop"), Row.switch(DY_QUIET, "Quiet while it runs", dy_quiet(b))]
     }
-    let rows: Vec<Row> = [chips(TIMER, "5 min|15 min|25 min|60 min|Custom")]
+    let rows: Vec<Row> = [chips(TIMER, "5 min|15 min|25 min|60 min|Custom"), Row.switch(DY_QUIET, "Quiet while it runs", dy_quiet(b))]
     if b.dial_open { rows.push(Row { kind: .Dial, id: DIAL, text: "", note: "", on: false }) }
     rows
 }

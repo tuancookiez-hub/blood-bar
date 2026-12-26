@@ -52,7 +52,7 @@ priv fn hear(mut b: Bar) needs { Os, Care, std.Unsafe } {
     if lines.len() == 0 { return }
     let _ = put_text(b.s.m + 1024, 1000, "${b.home}\\$SAID")
     let _ = Care.forget(b.s.m + 1024)
-    for l in lines { let f = l.split("\t"); if b.notices.len() < 20 { b.notices.push(Notice { title: f[0].clone(), text: if f.len() > 1 { f[1].clone() } else { "" } }) } }
+    for l in lines { let f = l.split("\t"); if b.notices.len() < 20 { b.notices.push(Notice { title: f[0].clone(), text: if f.len() > 1 { f[1].clone() } else { "" }, from: "say:" }) } }
 }
 priv const NOTE_HERE: u64 = 791
 /// Is the pointer on the message?
@@ -66,7 +66,7 @@ priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.
     let from = b.showing.clone()
     b.showing = ""
     shut(mut b)
-    if from == "" { return }
+    if from == "" || from == "say:" { return }
     if from.starts_with("code:") { let c = from.replace("code:", ""); if copy_text(b.s, c) { b.notices.push(Notice { title: c, text: "Copied" }) }; return }
     if from == "claude:" {
         let (x, w) = b.parts[5]
@@ -79,11 +79,12 @@ priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.
         // It has no window now, or hides among the tray icons. Starting it brings it up.
         if open_file(b.s, "shell:AppsFolder\\$from") { return }
     }
-    b.todo.tab = if from == "todo:" { 1 } else { 0 }
+    b.todo.tab = if from == "todo:" { 1 } else if from == "day:" { 2 } else { 0 }
     open_detail(mut b, 6)
 }
 /// Shows the next one when nothing else is open.
 priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    dy_sift(mut b)
     if is_open(b) { if b.sheet.which is .Notice && now > b.notice_until { shut(mut b) }; return }
     if b.ba.moves || b.notices.len() == 0 || b.goo.open.x > 0.05 { return }
     let n = b.notices.remove(0) catch { _ => { return } }

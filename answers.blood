@@ -2,7 +2,7 @@
 /// an address is only handed to the browser, when the user chooses it.
 namespace bloodbar
 
-/// `act` says what to do: `copy:`, `timer:` or `open:` and with what.
+/// `act` says what to do: `copy:`, `timer:`, `focus:` or `open:` and with what.
 pub struct Answer { text: str, sign: u32, act: str }
 /// Places in the list of what was found from here on are answers and not programs.
 priv const ANSWER: u64 = 1000000
@@ -104,6 +104,11 @@ priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
         let n = span_of(q.lower().replace("timer ", ""))
         if n > 0.0 { first.push(Answer { text: "Start a timer: ${span_words(n)}", sign: 0xE916u32, act: "timer:${n.to_u64()}" }) }
     }
+    // The same, and messages wait until it is over.
+    if q.lower().starts_with("focus ") {
+        let n = span_of(q.lower().replace("focus ", ""))
+        if n > 0.0 { first.push(Answer { text: "Focus for ${span_words(n)}, messages wait", sign: 0xE916u32, act: "focus:${n.to_u64()}" }) }
+    }
     if sum_of(q) is .Some(v) { first.push(Answer { text: "= $v     Enter copies it", sign: 0xE8EFu32, act: "copy:$v" }) }
     if is_address(q) { first.push(Answer { text: "Open $q", sign: 0xE774u32, act: if q.contains("://") { "open:$q" } else { "open:https://$q" } }) }
     for (key, name, base) in PLACES {
@@ -125,5 +130,6 @@ priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsa
         let t = a.act.replace("copy:", "")
         if copy_text(b.s, t) { b.notices.push(Notice { title: t.clone(), text: "Copied" }) }
     } else if a.act.starts_with("timer:") { timer_run(mut b, std.num.parse_f64(a.act.replace("timer:", "")) ?? 300.0) }
+    else if a.act.starts_with("focus:") { timer_run(mut b, std.num.parse_f64(a.act.replace("focus:", "")) ?? 1500.0); b.dy.focus = true }
     shut(mut b)
 }

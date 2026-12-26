@@ -7,14 +7,108 @@ pub shareable extern service DyOs {
 }
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const DY: u64 = 5002000
-pub struct DyState { next: f64 }
-pub fn DyState.new() -> DyState { DyState { next: 0.0 } }
+priv const DY_TIME: u64 = DY + 1
+priv const DY_WEEK: u64 = DY + 2
+priv const DY_REMIND: u64 = DY + 3
+priv const DY_QUIET: u64 = DY + 4
+/// Beside the place of a message that waited, and of an appointment of the user's own.
+priv const DY_HELD: u64 = DY + 100
+priv const DY_OWN: u64 = DY + 200
+priv const DY_HELD_MOST: u64 = 20
+/// `twelve` is whether times are told as 7:21 PM. `focus` is whether the timer that runs keeps others quiet, `other` whether one on another
+/// screen does until then. `held` are messages that no list of Windows has. `told` are the reminders given: minute and name.
+pub struct DyState { next: f64, twelve: bool, focus: bool, other: bool, sent: f64, waited: u64, held: Vec<Letter>, own: Vec<Event>, told: Vec<str>, remind: f64 }
+pub fn DyState.new() -> DyState { DyState { next: 0.0, twelve: false, focus: false, other: false, sent: 0.0, waited: 0, held: [], own: [], told: [], remind: 0.0 } }
 
 /// Once, when the bar starts.
-priv fn dy_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.dy.next = 0.0 }
+priv fn dy_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if b.s.side != "" { return }
+    b.dy.told = lines_read(b.s, b.home, DY_TOLD)
+    b.dy.own = dy_events(lines_read(b.s, b.home, DY_FILE))
+    dy_merge(mut b)
+}
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn dy_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { if now < b.dy.next { return }; b.dy.next = now + 1.0 }
+priv fn dy_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if now < b.dy.next { return }
+    b.dy.next = now + 1.0
+    dy_focus_look(mut b)
+    if b.s.side == "" && now >= b.dy.remind { b.dy.remind = now + 5.0; dy_remind(mut b) }
+}
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
-priv fn dy_rows(_b: Bar, _page: u64) -> Vec<Row> needs { Shell, std.Unsafe } { [] }
+priv fn dy_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    if page != PAGE_CLOCK { return [] }
+    let rows: Vec<Row> = [pick(DY_TIME, "Time", "As Windows|12 hours|24 hours", dy_choice(b.conf, "clock", 0, 3)), pick(DY_WEEK, "Week begins", "As Windows|Monday|Sunday", dy_choice(b.conf, "week begins", 0, 3))]
+    if b.s.side == "" {
+        rows.push(pick(DY_REMIND, "Remind me", "Off|10 min|30 min|1 hour", dy_choice(b.conf, "remind", 1, 4)))
+        rows.push(Row.text("Before appointments: your own and those from calendar files", ""))
+    }
+    rows
+}
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn dy_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { let _ = (id, k); b.stale = true }
+priv fn dy_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    let p = panel_now(b)
+    let cross = b.px >= p.x + p.half - 44.0
+    if id == DY_TIME {
+        b.conf.put("clock", "$k")
+        let (_, time, twelve) = clock_now(b.s, k)
+        b.time = time
+        b.dy.twelve = twelve
+        b.events.next = 0.0
+        arrange(mut b)
+    }
+    else if id == DY_WEEK { b.conf.put("week begins", "$k") }
+    else if id == DY_REMIND { b.conf.put("remind", "$k"); b.dy.remind = 0.0 }
+    else if id == DY_QUIET { let on = !dy_quiet(b); b.dy.focus = on; b.conf.put("focus", word(on)) }
+    else if id >= DY_OWN { if cross { dy_drop(mut b, id - DY_OWN) } }
+    else if id >= DY_HELD && id - DY_HELD < b.dy.held.len() {
+        let l = b.dy.held.remove(id - DY_HELD) catch { _ => { return } }
+        if !cross { b.showing = l.from.clone(); notice_open(mut b) }
+    }
+    b.stale = true
+    calendar_again(mut b)
+}
+priv fn dy_choice(c: Config, key: str, or: u64, n: u64) -> u64 { std.num.min(std.text.parse_u64(c.get(key, "$or")) ?? or, n - 1) }
+/// On which day a week begins, when `windows` is how Windows has it.
+priv fn dy_week(b: Bar, windows: u64) -> u64 { let k = dy_choice(b.conf, "week begins", 0, 3); if k == 0 { windows } else if k == 1 { 0 } else { 6 } }
+
+// ---- quiet while a timer runs ----
+/// What the switch shows: the timer that runs, or what the next one will do.
+priv fn dy_quiet(b: Bar) -> bool { if b.timer_ends > 0.0 { b.dy.focus } else { b.conf.is_on("focus", false) } }
+/// Do messages of others wait now? Not while the timer is paused.
+priv fn dy_hush(b: Bar) -> bool { b.dy.other || (b.timer_ends > 0.0 && b.timer_held <= 0.0 && b.dy.focus) }
+/// For a message that is in the list of Windows already: true when it is only counted.
+priv fn dy_waits(mut b: Bar) -> bool { if !dy_hush(b) { return false }; b.dy.waited = b.dy.waited + 1; true }
+/// Is it from others, by where it came from? What the user has asked for himself always shows: the timer, tasks, appointments, answers of the bar.
+pub fn dy_foreign(from: str) -> bool {
+    if !from.contains(":") { return false }
+    for own in ["clock:", "todo:", "day:", "inbox:", "code:"] { if from.starts_with(own) { return false } }
+    true
+}
+/// Takes the messages of others out of the row, into the list in the clock's panel.
+priv fn dy_sift(mut b: Bar) needs { Os, std.Unsafe } {
+    if b.notices.len() == 0 || !dy_hush(b) { return }
+    let at = date_now(b.s)
+    for n in b.notices { if dy_foreign(n.from) { b.dy.waited = b.dy.waited + 1; b.dy.held.push(Letter { id: 0, app: "", from: n.from.clone(), title: n.title.clone(), text: n.text.clone(), at }) } }
+    b.notices.retain(|n| !dy_foreign(n.from))
+    while b.dy.held.len() > DY_HELD_MOST { let _ = b.dy.held.remove(0) catch { _ => { return } } }
+}
+/// The newest first.
+priv fn dy_held_rows(b: Bar, most: u64) -> Vec<Row> needs { Os, std.Unsafe } {
+    let (rows, now): (Vec<Row>, f64) = ([], date_now(b.s))
+    for i in 0..std.num.min(b.dy.held.len(), most) { let k = b.dy.held.len() - 1 - i; let l = b.dy.held[k].clone(); rows.push(Row { kind: .Letter, id: DY_HELD + k, text: l.title.clone(), note: l.text.clone(), on: false, level: now - l.at }) }
+    rows
+}
+/// Each screen has a timer of its own, but only the main bar shows messages. The others write down until when it is to be quiet.
+priv fn dy_focus_look(mut b: Bar) needs { Os, std.Unsafe } {
+    if b.s.side != "" {
+        let until = if dy_hush(b) { date_now(b.s) + timer_rest(b) } else { 0.0 }
+        if std.f64.abs(until - b.dy.sent) > 3.0 { b.dy.sent = until; let _ = lines_write(b.s, b.home, DY_FOCUS, ["${until.to_i64()}"]) }
+        return
+    }
+    let l = if b.conf.screens { lines_read(b.s, b.home, DY_FOCUS) } else { [] }
+    b.dy.other = l.len() > 0 && (std.num.parse_f64(l[0]) ?? 0.0) > date_now(b.s)
+    let running = b.dy.other || (b.timer_ends > 0.0 && b.dy.focus)
+    if b.dy.waited == 0 || running { return }
+    b.notices.push(Notice { title: if b.dy.waited == 1 { "1 message waited" } else { "${b.dy.waited} messages waited" }, text: "In the panel of the clock", from: "inbox:" })
+    b.dy.waited = 0
+}

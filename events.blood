@@ -5,10 +5,11 @@ pub shareable extern service Zone { priv fn local(zone: u64, utc: u64, out: u64)
 
 /// `at` is the minute of the day, -1 for the whole day. `every`: 0 once, 1 days, 2 weeks, 3 months, 4 years. `days` has a bit for each weekday.
 /// `nth` is which weekday of a month, -1 the last. `not_at` are left out, in minutes since 1970, and `instead` is what this one replaces.
+/// `ends` is the minute it ends, when known, and `mine` the place among the user's own, -1 for one from a file (days_events.blood).
 pub struct Event {
     text: str = "", uid: str = "", day: i64 = -1i64, at: i64 = -1i64, utc: bool = false, long: i64 = 1i64
     every: u64 = 0, step: i64 = 1i64, until: i64 = -1i64, count: i64 = 0i64, days: u64 = 0, nth: i64 = 0i64
-    not_at: Vec<i64> = [], instead: i64 = -1i64, off: bool = false
+    not_at: Vec<i64> = [], instead: i64 = -1i64, off: bool = false, ends: i64 = -1i64, mine: i64 = -1i64
 }
 pub struct Events { list: Vec<Event>, stamp: str, next: f64, soon: str }
 pub fn Events.new() -> Events { Events { list: [], stamp: "", next: 3.0, soon: "" } }
@@ -151,15 +152,22 @@ pub fn event_on(e: Event, day: i64) -> bool {
     while k < e.long { if begins(e, day - k) { return true }; k = k + 1i64 }
     false
 }
+/// Something on a day. `id` is the row of one of the user's own, which can be taken away, or 0.
+priv struct Planned { at: i64, text: str, when: str, id: u64 }
 /// What is on a day, with its minute: the whole-day ones first.
-priv fn day_list(b: Bar, day: i64) -> Vec<(i64, str)> {
-    let out: Vec<(i64, str)> = []
-    for e in b.events.list { if event_on(e, day) { out.push((if begins(e, day) { e.at } else { -1i64 }, e.text.clone())) } }
-    for t in b.todo.list { if !t.done && t.day == day { out.push((t.at, t.text.clone())) } }
-    out.sort_by { (a: (i64, str), c: (i64, str)) -> Ordering => if a.0 < c.0 { .Less } else if a.0 > c.0 { .Greater } else { .Equal } }
+priv fn day_list(b: Bar, day: i64) -> Vec<Planned> {
+    let out: Vec<Planned> = []
+    let twelve = b.dy.twelve
+    for e in b.events.list { if event_on(e, day) { let new = begins(e, day); out.push(Planned { at: if new { e.at } else { -1i64 }, text: e.text.clone(), when: if new { dy_when(e, twelve) } else { "all day" }, id: if e.mine >= 0i64 { DY_OWN + e.mine.to_u64() } else { 0 } }) } }
+    for t in b.todo.list { if !t.done && t.day == day { out.push(Planned { at: t.at, text: t.text.clone(), when: if t.at < 0i64 { "all day" } else { clock_words(t.at, twelve) }, id: 0 }) } }
+    out.sort_by { (a: Planned, c: Planned) -> Ordering => if a.at < c.at { .Less } else if a.at > c.at { .Greater } else { .Equal } }
     out
 }
-priv fn clock_words(at: i64) -> str { "${at / 60i64}:${two((at % 60i64).to_u64())}" }
+/// A minute of the day as `19:21`, or as `7:21 PM`.
+pub fn clock_words(at: i64, twelve: bool) -> str {
+    let (h, m) = (at / 60i64, two((at % 60i64).to_u64()))
+    if twelve { "${(h + 11i64) % 12i64 + 1i64}:$m ${if h < 12i64 { "AM" } else { "PM" }}" } else { "$h:$m" }
+}
 /// A sign for each day of a month: 1 when something is on.
 priv fn month_marks(b: Bar, first: i64, n: u64) -> str {
     let out = ""
@@ -175,10 +183,12 @@ priv const DAY_SHOWN: u64 = 3
 priv fn day_rows(b: Bar) -> Vec<Row> {
     let (y, m, d) = date_of(b.picked_day)
     let list = day_list(b, b.picked_day)
-    let rows: Vec<Row> = [Row.title("${WEEKDAYS[weekday(b.picked_day)]} $d ${MONTHS[(m - 1i64).to_u64()]} $y")]
+    let rows: Vec<Row> = [Row.title("${WEEKDAYS[weekday(b.picked_day)]} $d ${MONTHS[(m - 1i64).to_u64()]} $y"), Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: if !b.todo.typing { "Click here to add to this day" } else if b.dy.twelve { "dentist 3pm every month, then Enter" } else { "dentist 15:00 every month, then Enter" }, on: false }]
+    // The timer needs some of the room.
+    let most: u64 = if b.dial_open { 1 } else if b.timer_ends > 0.0 { 2 } else { DAY_SHOWN }
     if list.len() == 0 { rows.push(Row.text("Nothing planned", "")) }
-    for i in 0..std.num.min(list.len(), DAY_SHOWN) { rows.push(Row.text(list[i].1, if list[i].0 < 0i64 { "all day" } else { clock_words(list[i].0) })) }
-    if list.len() > DAY_SHOWN { rows.push(Row.text("and ${list.len() - DAY_SHOWN} more", "")) }
+    for i in 0..std.num.min(list.len(), most) { let p = list[i].clone(); rows.push(if p.id != 0 { Row { kind: .Task, id: p.id, text: p.text.clone(), note: p.when.clone(), on: false } } else { Row.text(p.text, p.when) }) }
+    if list.len() > most { rows.push(Row.text("and ${list.len() - most} more", "")) }
     if b.events.list.len() == 0 { rows.push(Row.button(DAY_FILES, "Add a calendar file (.ics)")) }
     rows
 }
@@ -266,12 +276,13 @@ priv fn events_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Look, Peek, Zo
         let all: Vec<Event> = []
         for f in files { for e in read_ics(ics_read(b.s, f)) { if all.len() < EVENTS_MOST { let x = e.clone(); to_local(mut x, m); all.push(x) } } }
         b.events.list = all
+        dy_merge(mut b)
         calendar_again(mut b)
     }
     let soon = ""
     if b.conf.next_up {
         let (day, minute) = (day_today(b.s), minute_now(b.s))
-        for (at, text) in day_list(b, day) { if soon == "" && at >= minute && at <= minute + 60i64 { soon = "${clock_words(at)} ${short_text(text, 22)}" } }
+        for p in day_list(b, day) { if soon == "" && p.at >= minute && p.at <= minute + 60i64 { soon = "${clock_words(p.at, b.dy.twelve)} ${short_text(p.text, 22)}" } }
     }
     if soon != b.events.soon { b.events.soon = soon; day_show(mut b) }
 }
