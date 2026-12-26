@@ -1,20 +1,72 @@
 /// Recent files and removing programs in Start, paired devices, rings for limits, and screen time by day.
+/// The files are in extras_files.blood, the programs in extras_remove.blood, the rest in extras_more.blood.
 namespace bloodbar
 
 /// What only this part needs of Windows.
 pub shareable extern service StOs {
-    priv fn ticks() -> u32 = "GetTickCount";
+    // For functions that are loaded late and answer with a handle.
+    @indirect priv fn first(f: u64, a: u64, b: u64) -> u64;
 }
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const ST: u64 = 5006000
-pub struct StState { next: f64 }
-pub fn StState.new() -> StState { StState { next: 0.0 } }
+priv const ST_RECENT_ON: u64 = ST + 1
+priv const ST_RECENT: u64 = ST + 2
+priv const ST_SHOW_AS: u64 = ST + 3
+priv const ST_BARS: u64 = ST + 4
+priv const ST_DAYS: u64 = ST + 5
+priv const ST_DEVICE: u64 = ST + 10
+pub struct StState {
+    next: f64
+    // The newest documents. `links` remembers where each shortcut leads, `queue` is what is being looked through.
+    recent: Vec<str>, links: Vec<StLink>, queue: Vec<(u64, str)>, at: u64, found: Vec<str>, reads: bool, wants: bool, was_open: bool
+    // The list of installed programs, the part of it that is being read, and what the open menu would remove.
+    entries: Vec<StEntry>, coming: Vec<StEntry>, keys: Vec<str>, key_at: u64, list_at: u64, listing: bool, list_next: f64
+    gone: Option<StEntry>, gone_name: str, sure: f64
+    // Bluetooth: its functions, and the devices with whether each is connected.
+    calls: Vec<u64>, tried: bool, paired: Vec<(str, bool)>, paired_next: f64
+    // Limits that were nearly used up.
+    waits: Vec<StWait>
+    // The day whose programs show, or 0 for today, and the day under the pointer.
+    day: i64, over: u64
+}
+pub fn StState.new() -> StState {
+    StState { next: 0.0, recent: [], links: [], queue: [], at: 0, found: [], reads: false, wants: true, was_open: false, entries: [], coming: [], keys: [], key_at: 0, list_at: 0, listing: false, list_next: 0.0, gone: .None, gone_name: "", sure: 0.0, calls: [], tried: false, paired: [], paired_next: 0.0, waits: [], day: 0i64, over: 9 }
+}
 
 /// Once, when the bar starts.
-priv fn st_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.st.next = 0.0 }
-/// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn st_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { if now < b.st.next { return }; b.st.next = now + 1.0 }
+priv fn st_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.st.next = b.s.now() + 3.0; if b.s.side == "" { b.st.waits = st_waits_read(lines_read(b.s, b.home, ST_BACK_FILE)) } }
+/// In every round of the loop, 40 times a second at rest. Each of these does nothing most of the time.
+priv fn st_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    st_recent_look(mut b, now)
+    st_list_look(mut b, now)
+    st_tooth_look(mut b, now)
+    st_week_look(mut b)
+    if now < b.st.next { return }
+    b.st.next = now + 5.0
+    st_back_look(mut b)
+}
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
-priv fn st_rows(_b: Bar, _page: u64) -> Vec<Row> needs { Shell, std.Unsafe } { [] }
+priv fn st_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
+    if page == PAGE_START { return [with_note(Row.switch(ST_RECENT_ON, "Recent files", b.conf.is_on("recent files", false)), "Read from the list Windows keeps")] }
+    if page == PAGE_LIMITS { return [pick(ST_SHOW_AS, "Show as", "Numbers|Rings|Both", st_as(b))] }
+    []
+}
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn st_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { let _ = (id, k); b.stale = true }
+priv fn st_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+    if id == ST_RECENT_ON { b.conf.flip("recent files", false); b.st.wants = true }
+    else if id == ST_RECENT {
+        let path = st_recent_at(b)
+        if path == "" { return }
+        b.start.ran = true
+        shut(mut b)
+        let _ = open_file(b.s, path)
+    }
+    else if id == ST_SHOW_AS { b.conf.put("limits as", "$k"); arrange(mut b) }
+    else if id == ST_BARS || id == ST_DAYS {
+        b.st.day = day_today(b.s) - 6i64 + st_column(b).to_i64()
+        let s = time_sheet(b, b.sheet.from)
+        b.sheet = move s
+        arrange(mut b)
+    }
+    else if id >= ST_DEVICE && id < ST_DEVICE + ST_DEVICES { shut(mut b); let _ = open_as(b.s, "", "ms-settings:bluetooth", "") }
+}

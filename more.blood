@@ -109,13 +109,16 @@ priv fn time_look(mut b: Bar, now: f64) needs { Os, Look, Still, std.Unsafe } {
     if now > b.time_save { b.time_save = now + 60.0; let _ = lines_write(b.s, b.home, TIME_FILE, ["${s.day}\t${s.name}\t${s.seconds.to_u64()}" for s in b.spent]) }
 }
 priv fn time_sheet(b: Bar, from: f64) -> Sheet needs { Look, std.Unsafe } {
-    let day = day_today(b.s)
+    let today = day_today(b.s)
+    let day = st_day(b, today)
     let (list, all, week): (Vec<Spent>, f64, f64) = ([], 0.0, 0.0)
-    for s in b.spent { if s.day == day { list.push(s.clone()); all = all + s.seconds }; if s.day > day - 7i64 { week = week + s.seconds } }
+    for s in b.spent { if s.day == day { list.push(s.clone()); all = all + s.seconds }; if s.day > today - 7i64 { week = week + s.seconds } }
     list.sort_by { (a: Spent, c: Spent) -> Ordering => if a.seconds > c.seconds { .Less } else if a.seconds < c.seconds { .Greater } else { .Equal } }
-    let rows: Vec<Row> = [Row.title("Screen time"), Row.text("Today", hours_words(all)), Row.text("Last 7 days", hours_words(week))]
+    let rows: Vec<Row> = [Row.title("Screen time"), Row.text("Last 7 days", hours_words(week))]
+    for r in st_week_rows(b, today) { rows.push(r.clone()) }
+    rows.push(Row.text(st_day_name(day, today), hours_words(all)))
     for i in 0..std.num.min(list.len(), 8) { rows.push(Row.meter(0, list[i].name, hours_words(list[i].seconds), list[i].seconds / std.f64.max(list[0].seconds, 1.0))) }
-    if list.len() == 0 { rows.push(Row.text("It has just begun to count", "")) }
+    if list.len() == 0 { rows.push(Row.text(if day == today { "It has just begun to count" } else { "Nothing was counted" }, "")) }
     Sheet { which: .Time, rows, wide: 300.0, from }
 }
 pub fn hours_words(seconds: f64) -> str { let m = (seconds / 60.0).to_u64(); if m < 60 { "$m min" } else { "${m / 60} h ${m % 60} min" } }

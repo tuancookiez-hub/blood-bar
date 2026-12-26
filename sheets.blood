@@ -340,7 +340,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if s.which is .Preview && y + std.f64.min(h, 30.0) > p.y + p.tall { k = 0.0 }
         if k <= 0.0 { y = y + h; continue }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
             .Text => {
@@ -351,6 +351,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             .Dial => draw_dial(mut b, red, x, y, w, k)
             .Level => draw_level(mut b, red, r, x, y, w, h, k)
             .Walls => draw_walls(mut b, red, r, x, y, w, k)
+            .StWeek => st_draw_week(mut b, red, r, x, y, w, k)
             .Task => draw_task(mut b, red, r, x, y, w, h, k)
             .Note => {
                 if r.note == "" { b.s.write(x, y, w, h, 14.0, 600i32, 1i32, fade(red, k), r.text) }

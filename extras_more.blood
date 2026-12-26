@@ -1,0 +1,192 @@
+/// Paired devices, rings for limits, a word when a limit starts over, and screen time by day.
+namespace bloodbar
+
+// ---- paired devices ----
+priv const ST_DEVICES: u64 = 5
+/// Those to show: the connected ones first.
+pub fn st_devices(list: Vec<(str, bool)>) -> Vec<(str, bool)> {
+    let out: Vec<(str, bool)> = []
+    for want in [true, false] { for (name, on) in list { if on == want && name.trim() != "" && out.len() < ST_DEVICES { out.push((name.clone(), on)) } } }
+    out
+}
+/// The rows of the quick settings with the devices under the Bluetooth switch, as many as there is room for.
+priv fn st_tooth_in(b: Bar, rows: Vec<Row>) -> Vec<Row> {
+    if b.quick.tooth == 0 || !b.quick.tooth_on || b.st.paired.len() == 0 { return rows.clone() }
+    let left = b.s.tall() - 76.0 - RIM * 2.0
+    for r in rows { left = left - r.tall() }
+    let out: Vec<Row> = []
+    for r in rows {
+        out.push(r.clone())
+        if r.id != TOOTH { continue }
+        for i in 0..b.st.paired.len() {
+            left = left - 34.0
+            if left < 0.0 { break }
+            let (name, on) = b.st.paired[i].clone()
+            out.push(Row { note: if on { "Connected" } else { "" }, ..Row.button(ST_DEVICE + i, "     ${short_text(name, 32)}") })
+        }
+    }
+    out
+}
+/// Asks Windows what it remembers. Nothing is searched for. It only knows classic devices, not those with Bluetooth LE alone.
+priv fn st_tooth_look(mut b: Bar, now: f64) needs { Os, Com, Late, StOs, std.Unsafe } {
+    // The first question can take a tenth of a second, so it waits until nothing moves.
+    if !quick_open(b) || b.quick.tooth == 0 || !b.quick.tooth_on || b.sliding || moving(b) { if !is_open(b) { b.st.paired_next = 0.0 }; return }
+    if now < b.st.paired_next { return }
+    b.st.paired_next = now + 5.0
+    if !b.st.tried { b.st.tried = true; b.st.calls = late(b.s, "BluetoothApis.dll", ["BluetoothFindFirstDevice", "BluetoothFindNextDevice", "BluetoothFindDeviceClose"]) }
+    if b.st.calls.len() == 0 { return }
+    let (m, info, list): (u64, u64, Vec<(str, bool)>) = (b.s.m, b.s.m + 64, [])
+    // Paired, remembered and connected ones, of every radio, without a search.
+    wipe(m, 40)
+    put(m, 40u32)
+    put(m + 4, 1u32)
+    put(m + 8, 1u32)
+    put(m + 16, 1u32)
+    wipe(info, 560)
+    put(info, 560u32)
+    let h = StOs.first(b.st.calls[0], m, info)
+    if h != 0 {
+        for _ in 0..40u64 {
+            // It has to be paired or remembered. Its name begins at 64.
+            if get(info + 24) != 0u32 || get(info + 28) != 0u32 { list.push((get_text(info + 64, 248), get(info + 20) != 0u32)) }
+            wipe(info, 560)
+            put(info, 560u32)
+            if Com.c1(b.st.calls[1], h, info) == 0i32 { break }
+        }
+        let _ = Com.c0(b.st.calls[2], h)
+    }
+    let new = st_devices(list)
+    let same = new.len() == b.st.paired.len()
+    if same { for i in 0..new.len() { if new[i].0 != b.st.paired[i].0 || new[i].1 != b.st.paired[i].1 { same = false } } }
+    if same { return }
+    b.st.paired = new
+    quick_again(mut b)
+}
+
+// ---- rings ----
+priv const ST_RING: f64 = 18.0
+/// Limits as numbers, rings or both.
+priv fn st_as(b: Bar) -> u64 { std.num.min(std.text.parse_u64(b.conf.get("limits as", "0")) ?? 0, 2) }
+/// How full the ring for a number of the plan is, or below 0 when the word is no number.
+pub fn st_ring_of(word: str, colour: u32, bold: bool) -> f64 {
+    if !bold || colour == 0u32 { return -1.0 }
+    std.f64.clamp((std.num.parse_f64(word.replace("%", "")) ?? 0.0) / 100.0, 0.0, 1.0)
+}
+/// A ring as short lines around 0, 0, clockwise from the top.
+pub fn st_ring_lines(level: f64, r: f64) -> Vec<(f64, f64, f64, f64)> {
+    let out: Vec<(f64, f64, f64, f64)> = []
+    for i in 0..48u64 {
+        let (from, to) = (i.to_f64() / 48.0, std.f64.min((i + 1).to_f64() / 48.0, level))
+        if to <= from { break }
+        let (a, c) = (from * 6.2831853, to * 6.2831853)
+        out.push((r * std.f64.sin(a), -r * std.f64.cos(a), r * std.f64.sin(c), -r * std.f64.cos(c)))
+    }
+    out
+}
+priv fn st_ring(b: Bar, cx: f64, cy: f64, level: f64, c: u32) needs { Com, std.Unsafe } {
+    for (full, ink) in [(1.0f64, 0x50efe6dcu32), (level, c)] { for (x0, y0, x1, y1) in st_ring_lines(full, ST_RING / 2.0 - 1.5) { b.s.line(cx + x0, cy + y0, cx + x1, cy + y1, 3.0, ink) } }
+}
+/// The island of the limits from `from` on, with rings. Only measures when `red` is 0. Answers where it ends.
+priv fn st_plan(mut b: Bar, from: f64, red: u32) -> f64 needs { Com, std.Unsafe } {
+    let (both, x, y, high) = (st_as(b) == 2, from, b.goo.y, HALF * 2.0)
+    for (word, c, bold) in b.plan {
+        let (size, weight) = if bold { (13.0f64, 600i32) } else { (12.5f64, 400i32) }
+        let level = st_ring_of(word, c, bold)
+        x = x + if bold { 9.0 } else { 4.0 }
+        if level >= 0.0 {
+            if red != 0u32 { st_ring(b, x + ST_RING / 2.0, y, level, c) }
+            x = x + ST_RING + 1.0
+            if !both { continue }
+            x = x + 4.0
+        }
+        if red != 0u32 { b.s.write(x, y - HALF, 140.0, high, size, weight, 0i32, if c == 0u32 { red } else { c }, word) }
+        x = x + b.s.width(size, weight, word)
+    }
+    x
+}
+
+// ---- a limit is back ----
+priv const ST_BACK_FILE: str = "back.txt"
+/// A limit that was nearly used up and starts over at `ends`. `done` when that has been told.
+pub struct StWait { name: str, span: str, ends: f64, done: bool }
+/// Takes in how much of a limit is used, and answers whether to say that it is back. `now` and `ends` in seconds.
+pub fn st_back(mut waits: Vec<StWait>, name: str, span: str, used: f64, ends: f64, now: f64) -> bool {
+    let at = waits.len()
+    for i in 0..waits.len() { if waits[i].name == name && waits[i].span == span { at = i } }
+    let high = used >= 80.0 && ends > now
+    if at == waits.len() { if high { waits.push(StWait { name: name.clone(), span: span.clone(), ends, done: false }) }; return false }
+    let was = waits[at].ends
+    // The time is not always given to the same second.
+    let another = ends > was + 600.0
+    if high {
+        if another { waits[at].ends = ends; waits[at].done = false } else if !waits[at].done { waits[at].ends = ends }
+        return false
+    }
+    if waits[at].done || (now < was && !another) { return false }
+    waits[at].done = true
+    // After an hour it is no news any more.
+    now - was < 3600.0
+}
+pub fn st_span(span: str) -> str {
+    let n = shorter(span)
+    if span == "" { "The" } else if span == "week" { "Weekly" } else if span == "month" { "Monthly" }
+    else if (std.text.parse_u64(n) ?? 0) == 0 { span.clone() }
+    else if span.ends_with("h") { "$n hour" } else if span.ends_with("d") { "$n day" } else { span.clone() }
+}
+priv fn st_waits_read(lines: Vec<str>) -> Vec<StWait> {
+    let out: Vec<StWait> = []
+    for l in lines { let f = l.split("\t"); if f.len() == 4 { out.push(StWait { name: f[0].clone(), span: f[1].clone(), ends: std.num.parse_f64(f[2]) ?? 0.0, done: f[3] == "told" }) } }
+    out
+}
+priv fn st_waits_lines(waits: Vec<StWait>) -> Vec<str> { ["${w.name.replace("\t", " ")}\t${w.span.replace("\t", " ")}\t${std.text.fmt_f64_fixed(w.ends, 0)}\t${if w.done { "told" } else { "waits" }}" for w in waits] }
+priv fn st_back_look(mut b: Bar) needs { Os, std.Unsafe } {
+    if b.s.side != "" { return }
+    let (now, before, news): (f64, Vec<str>, Vec<Notice>) = (date_now(b.s), st_waits_lines(b.st.waits), [])
+    let all: Vec<Account> = [claude_account(b)]
+    for a in b.accounts { all.push(a.clone()) }
+    for a in all { for (span, q) in a.windows {
+        if st_back(mut b.st.waits, a.name.replace("\t", " "), span.replace("\t", " "), q.used, q.ends, now) { news.push(Notice { title: "${st_span(span)} limit is back", text: a.name.clone(), from: "claude:" }) }
+    } }
+    b.st.waits.retain(|w| w.ends > now - 2592000.0)
+    let lines = st_waits_lines(b.st.waits)
+    // Written down before it is told, so that it is never told twice.
+    if lines != before { let _ = lines_write(b.s, b.home, ST_BACK_FILE, lines) }
+    if b.conf.warn { for n in news { b.notices.push(n.clone()) } }
+}
+
+// ---- screen time by day ----
+priv const ST_WEEK_TALL: f64 = 92.0
+priv const ST_DAY_NAMES: Vec<str> = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+/// Seconds of each of the last seven days, today last.
+pub fn st_week(spent: Vec<Spent>, today: i64) -> Vec<f64> {
+    let out = Vec.filled<f64>(7, 0.0)
+    for s in spent { if s.day > today - 7i64 && s.day <= today { let i = (s.day - today + 6i64).to_u64(); out[i] = out[i] + s.seconds } }
+    out
+}
+priv fn st_day(b: Bar, today: i64) -> i64 { if b.st.day == 0i64 { today } else { b.st.day } }
+priv fn st_day_name(day: i64, today: i64) -> str { if day == today { "Today" } else { ST_DAY_NAMES[weekday(day)].clone() } }
+/// The bars, and the days under them. `slot` is the day whose programs show.
+priv fn st_week_rows(b: Bar, today: i64) -> Vec<Row> {
+    let names = ""
+    for i in 0..7u64 { if i > 0 { names.push("|") }; names.push(WEEKDAYS[weekday(today - 6i64 + i.to_i64())]) }
+    [Row { kind: .StWeek, id: ST_BARS, text: "", note: "", on: false, slot: std.num.clamp(st_day(b, today) - today + 6i64, 0i64, 6i64).to_u64(), level: today.to_f64() }, chips(ST_DAYS, names)]
+}
+/// The day under the pointer, wherever in the panel it is.
+priv fn st_column(b: Bar) -> u64 { let p = panel_now(b); std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 7.0), 0.0, 6.0).to_u64() }
+priv fn st_draw_week(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    let (each, days, most) = (w / 7.0, st_week(b.spent, r.level.to_i64()), 1.0f64)
+    for d in days { most = std.f64.max(most, d) }
+    for i in 0..7u64 {
+        let (cx, high) = (x + each * i.to_f64(), std.f64.max(66.0 * days[i] / most, 3.0))
+        let ink = if i == r.slot { red } else if i == b.st.over { 0xa0efe6dcu32 } else { 0x50efe6dcu32 }
+        b.s.block(cx + 7.0, y + ST_WEEK_TALL - 4.0 - high, each - 14.0, high, std.f64.min(4.0, high / 2.0), fade(ink, k))
+        if i == b.st.over { let tx = std.f64.clamp(cx + each / 2.0 - 45.0, x, x + w - 90.0); b.s.write(tx, y, 90.0, 18.0, 12.0, 600i32, 1i32, fade(BONE, k), hours_words(days[i])) }
+    }
+}
+/// Which day the pointer is on, for the hours above its bar.
+priv fn st_week_look(mut b: Bar) {
+    if !is_open(b) || !(b.sheet.which is .Time) { b.st.day = 0i64; b.st.over = 9; return }
+    let on = b.hover is .Some(n) && n < b.sheet.rows.len() && (b.sheet.rows[n].id == ST_BARS || b.sheet.rows[n].id == ST_DAYS)
+    let over = if on { st_column(b) } else { 9 }
+    if over != b.st.over { b.st.over = over; b.stale = true }
+}

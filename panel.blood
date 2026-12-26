@@ -1,7 +1,7 @@
 /// Panels that rise out of the bar: menus, the settings and details. A panel is a list of rows.
 namespace bloodbar
 
-pub enum Kind { Title, Text, Button, Switch, Picture, Thumb, Slider, Field, Power, Icons, Meter, Head, Month, Chips, Shots, Space, Pick, Hello, Letter, Tiles, Task, Note, Dial, Level, Walls }
+pub enum Kind { Title, Text, Button, Switch, Picture, Thumb, Slider, Field, Power, Icons, Meter, Head, Month, Chips, Shots, Space, Pick, Hello, Letter, Tiles, Task, Note, Dial, Level, Walls, StWeek }
 pub struct Row { kind: Kind, id: u64, text: str, note: str, on: bool, slot: u64 = 0, level: f64 = 0.0, sign: u32 = 0u32, card: bool = false }
 pub fn Row.title(text: str) -> Row { Row { kind: .Title, id: 0, text: text.clone(), note: "", on: false } }
 pub fn Row.text(text: str, note: str) -> Row { Row { kind: .Text, id: 0, text: text.clone(), note: note.clone(), on: false } }
@@ -24,7 +24,7 @@ pub fn slider_after(p: Panel, x: f64, from: f64) -> f64 { std.f64.clamp((x - (p.
 /// Where on a slider in panel `p` the pointer is, from 0 to 1.
 pub fn slider_at(p: Panel, x: f64) -> f64 { slider_after(p, x, 0.0) }
 pub fn Row.switch(id: u64, text: str, on: bool) -> Row { Row { kind: .Switch, id, text: text.clone(), note: "", on } }
-pub fn Row.tall(r: Row) -> f64 { if r.card { return if r.kind is .Switch && r.note != "" { 56.0 } else { 46.0 } }; match r.kind { .Title => 30.0, .Text => 28.0, .Button => 34.0, .Switch => 30.0, .Picture => 34.0, .Thumb => THUMB, .Slider => 38.0, .Field => 44.0, .Power => 40.0, .Icons => 40.0, .Meter => 42.0, .Head => 34.0, .Month => 196.0, .Chips => 40.0, .Shots => SHOT_TALL * r.slot.to_f64(), .Space => r.level, .Pick => 46.0, .Hello => 58.0, .Letter => 54.0, .Tiles => TILE, .Task => 36.0, .Dial => DIAL_TALL, .Walls => 444.0 / 5.0, .Level => HALF * 2.0 - RIM * 2.0, .Note => HALF * 2.0 - RIM * 2.0 } }
+pub fn Row.tall(r: Row) -> f64 { if r.card { return if r.kind is .Switch && r.note != "" { 56.0 } else { 46.0 } }; match r.kind { .Title => 30.0, .Text => 28.0, .Button => 34.0, .Switch => 30.0, .Picture => 34.0, .Thumb => THUMB, .Slider => 38.0, .Field => 44.0, .Power => 40.0, .Icons => 40.0, .Meter => 42.0, .Head => 34.0, .Month => 196.0, .Chips => 40.0, .Shots => SHOT_TALL * r.slot.to_f64(), .Space => r.level, .Pick => 46.0, .Hello => 58.0, .Letter => 54.0, .Tiles => TILE, .Task => 36.0, .Dial => DIAL_TALL, .Walls => 444.0 / 5.0, .StWeek => ST_WEEK_TALL, .Level => HALF * 2.0 - RIM * 2.0, .Note => HALF * 2.0 - RIM * 2.0 } }
 
 pub enum Which { Nothing, AppMenu, BarMenu, Settings, Claude, Tray, Preview, Ask, Sound, Start, More, Notice, Disk, Memory, Processor, Calendar, Switch, Quick, Clips, Time, Walls, Wifi }
 /// The mark on a row is this far from the edge on every side.

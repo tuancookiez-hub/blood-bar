@@ -107,7 +107,7 @@ priv fn quick_sheet(b: Bar, from: f64) -> Sheet {
     if b.ear != "" { rows.push(Row.text("Uses the microphone", b.ear)) }
     if b.eye != "" { rows.push(Row.text("Uses the camera", b.eye)) }
     rows.push(chips(NIGHT, "Night light|Cast|Access|Network|Wallpaper"))
-    Sheet { which: .Quick, rows, wide: 410.0, from }
+    Sheet { which: .Quick, rows: st_tooth_in(b, rows), wide: 410.0, from }
 }
 priv fn quick_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
     if !quick_open(b) { return }
