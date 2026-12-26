@@ -1,0 +1,231 @@
+/// The panel of the song: its cover, where it is, and which player the bar shows. Also the thin line of progress under the music.
+namespace bloodbar
+
+priv const MU_HEAD: f64 = 80.0
+priv const MU_COVER: f64 = 64.0
+
+priv fn mu_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Song }
+/// 1:23, or 1:02:03 for what takes hours.
+pub fn mu_clock(seconds: f64) -> str {
+    let s = std.f64.max(seconds, 0.0).to_u64()
+    if s < 3600 { "${s / 60}:${mu_two(s % 60)}" } else { "${s / 3600}:${mu_two(s / 60 % 60)}:${mu_two(s % 60)}" }
+}
+priv fn mu_two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+/// Where the song is, when it was at `place` some seconds ago and has gone on since. Players only tell now and then.
+/// A time that cannot be right, such as none at all, does not count.
+pub fn mu_place(place: f64, ago: f64, rate: f64, goes: bool, long: f64) -> f64 {
+    std.f64.clamp(place + if goes && ago > 0.0 && ago < 86400.0 { ago * rate } else { 0.0 }, 0.0, std.f64.max(long, 0.0))
+}
+/// A name for a player that is not on the bar, from what it is called inside Windows.
+pub fn mu_name(id: str) -> str {
+    let f = id.split("!")
+    let t = if f.len() > 1 && f[1] != "App" { f[1].clone() } else { f[0].split("_")[0].clone() }
+    if t.lower().ends_with(".exe") { return name_of(t.lower()) }
+    // Some have only a number.
+    if t == "" || (t.len() >= 12 && !(signs(t).any({ c => !((c >= 48u32 && c <= 57u32) || (c >= 65u32 && c <= 70u32)) }))) { return "Another player" }
+    let dots = t.split(".")
+    dots[dots.len() - 1].clone()
+}
+
+/// The name of the program a session belongs to. A `=` cannot stand in the settings.
+priv fn mu_id(session: u64, m: u64) -> str needs { Os, Com, std.Unsafe } { take_text(ask_for(session, 6, m)).replace("=", "~") }
+/// The session of the player that was chosen, or of the active one while that is not there.
+priv fn mu_session(manager: u64, want: str, m: u64) -> u64 needs { Os, Com, std.Unsafe } {
+    let all = if want == "" { 0u64 } else { ask_for(manager, 7, m) }
+    let found: u64 = 0
+    if all != 0 {
+        for i in 0..std.num.min(ask_for(all, 7, m) & 0xFFFFFFFF, 12) {
+            let one = item_at(all, i, m)
+            if one != 0 && found == 0 && mu_id(one, m) == want { found = one } else { let_go(one) }
+        }
+        let_go(all)
+    }
+    if found != 0 { found } else { ask_for(manager, 6, m) }
+}
+priv fn mu_app(b: Bar, id: str) -> Option<u64> {
+    let low = id.lower()
+    if low == "" { return .None }
+    for i in 0..b.apps.len() { if b.apps[i].id.lower() == low || b.apps[i].key == low || b.apps[i].key.ends_with("\\$low") { return .Some(i) } }
+    .None
+}
+/// Who has a song now, each once.
+priv fn mu_players(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let m = b.s.m
+    let out: Vec<(str, str)> = []
+    let all = ask_for(b.media.manager, 7, m)
+    if all != 0 {
+        for i in 0..std.num.min(ask_for(all, 7, m) & 0xFFFFFFFF, 6) {
+            let one = item_at(all, i, m)
+            if one == 0 { continue }
+            let id = mu_id(one, m)
+            let_go(one)
+            if id == "" || out.any({ p => p.0 == id }) { continue }
+            let name = match mu_app(b, id) { .Some(k) => b.apps[k].name.clone(), .None => mu_name(id) }
+            out.push((id, name))
+        }
+        let_go(all)
+    }
+    b.mu.players = out
+}
+
+/// Seconds, from the steps of Windows, 10 million to a second.
+priv fn mu_seconds(ticks: u64) -> f64 { if ticks >= 0x8000000000000000u64 { 0.0 } else { ticks.to_f64() / 10000000.0 } }
+/// Asks the player where the song is.
+priv fn mu_read(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    let m = b.s.m
+    let t = ask_for(b.media.session, 8, m)
+    if t == 0 { b.mu.long = 0.0; return }
+    let (first, last, place, told) = (mu_seconds(ask_for(t, 6, m)), mu_seconds(ask_for(t, 7, m)), mu_seconds(ask_for(t, 10, m)), mu_seconds(ask_for(t, 11, m)))
+    let_go(t)
+    b.mu.app = mu_id(b.media.session, m)
+    b.mu.rate = 1.0
+    b.mu.seeks = false
+    let info = ask_for(b.media.session, 9, m)
+    if info != 0 {
+        let rate = ask_for(info, 10, m)
+        if rate != 0 {
+            let _ = ask_for(rate, 6, m)
+            let r = std.ffi.Ptr.from_raw<f64>(m + 512).read()
+            let_go(rate)
+            if r > 0.0 && r <= 16.0 { b.mu.rate = r }
+        }
+        let can = ask_for(info, 6, m)
+        b.mu.seeks = ask_for(can, 20, m) & 0xFF != 0
+        let_go(can)
+        let_go(info)
+    }
+    b.mu.first = first
+    b.mu.long = std.f64.max(last - first, 0.0)
+    Os.date(m + 512)
+    b.mu.place = mu_place(place - first, mu_seconds(get_long(m + 512)) - told, b.mu.rate, b.media.playing, b.mu.long)
+    b.mu.at = now
+}
+priv fn mu_now(b: Bar, now: f64) -> f64 { mu_place(b.mu.place, now - b.mu.at, b.mu.rate, b.mu.playing, b.mu.long) }
+/// The slider was let go: the song goes there, once.
+priv fn mu_go(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    let (to, m, s) = (std.f64.clamp(b.mu.seek, 0.0, 1.0) * b.mu.long, b.s.m, b.media.session)
+    b.mu.seek = -1.0
+    b.mu.hold = -1.0
+    if s == 0 || b.mu.long <= 0.0 { return }
+    put_long(m + 512, 0)
+    if Com.c2(at(s, 24), s, ((b.mu.first + to) * 10000000.0).to_u64(), m + 512) >= 0i32 { let_go(get_long(m + 512)) }
+    b.mu.place = to
+    b.mu.at = now
+    // The player needs a moment. Until then it would still tell the old place, and the slider would jump back.
+    b.mu.trust = now + 1.5
+    b.mu.next = 0.0
+}
+
+/// `text`, cut short with dots when it is wider than `room`.
+priv fn mu_fit(mut s: Screen, size: f64, weight: i32, text: str, room: f64) -> str needs { Com, std.Unsafe } {
+    if s.width(size, weight, text) <= room { return text.clone() }
+    let out = ""
+    for c in signs(text) {
+        let more = out.clone()
+        more.push_scalar(c)
+        if s.width(size, weight, "$more\u{2026}") > room { break }
+        out = more
+    }
+    "${out.trim()}\u{2026}"
+}
+priv fn mu_sheet(b: Bar, now: f64, from: f64) -> Sheet {
+    // The room at the top is for the cover and the names; mu_draw fills it.
+    let rows: Vec<Row> = [Row { kind: .Space, id: 0, text: "", note: "", on: false, level: MU_HEAD }]
+    if b.mu.long > 0.0 {
+        let level = if b.mu.hold >= 0.0 { b.mu.hold } else { mu_now(b, now) / b.mu.long }
+        let place = level * b.mu.long
+        let (text, left) = ("${mu_clock(place)} / ${mu_clock(b.mu.long)}", "-${mu_clock(b.mu.long - place)}")
+        if b.mu.seeks { rows.push(Row { text, note: left, ..Row.slider(MU_SEEK, level) }) } else { rows.push(Row.meter(0, text, left, level)) }
+    }
+    rows.push(chips(MU_KNOBS, "Back|${if b.media.playing { "Pause" } else { "Play" }}|Next"))
+    if b.mu.players.len() > 1 {
+        let want = b.media.want.clone()
+        rows.push(Row.title("Player"))
+        rows.push(Row { note: if want == "" { "\u{2713}" } else { "" }, ..Row.button(MU_FOLLOW, "Follow the active one") })
+        for i in 0..b.mu.players.len() { rows.push(Row { note: if b.mu.players[i].0 == want { "\u{2713}" } else { "" }, ..Row.button(MU_PLAYER + i, b.mu.players[i].1) }) }
+    }
+    if mu_shown(b) is .Some(_) { rows.push(Row.button(MU_SHOW, "Show the player")) }
+    Sheet { which: .Song, rows, wide: 360.0, from }
+}
+priv fn mu_names(mut b: Bar) needs { Com, std.Unsafe } {
+    let (title, artist) = (b.media.title.clone(), b.media.artist.clone())
+    b.mu.wide_title = mu_fit(mut b.s, 15.0, 600i32, title, 324.0 - MU_COVER - 14.0)
+    b.mu.wide_artist = mu_fit(mut b.s, 13.0, 400i32, artist, 324.0 - MU_COVER - 14.0)
+}
+/// A click on the song. Closed again by the next.
+priv fn mu_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    if b.sheet.which is .Song && b.goo.open.x > 0.5 { return }
+    let (now, (x, w)) = (b.s.now(), b.parts[4])
+    b.mu.hold = -1.0
+    if now >= b.mu.trust { mu_read(mut b, now) }
+    mu_players(mut b)
+    mu_names(mut b)
+    let s = mu_sheet(b, now, x + w / 2.0)
+    show_sheet(mut b, move s)
+}
+/// The open panel as things are now.
+priv fn mu_again(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    if !mu_open(b) { return }
+    mu_names(mut b)
+    let (s, tall) = (mu_sheet(b, now, b.sheet.from), b.sheet.tall())
+    let other = s.tall() != tall
+    b.sheet = move s
+    b.stale = true
+    if other { b.hover = .None; arrange(mut b) }
+}
+/// The app on the bar that plays, or else the one that lives with the music.
+priv fn mu_shown(b: Bar) -> Option<u64> {
+    if mu_app(b, b.mu.app) is .Some(i) { return .Some(i) }
+    for i in 0..b.apps.len() { if apart(b, i) { return .Some(i) } }
+    .None
+}
+priv fn mu_show(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
+    shut(mut b)
+    if mu_shown(b) is .Some(i) {
+        // It is asked for, so it is never put away.
+        if b.apps[i].click() is .Minimise(w) { raise(b, w) } else { use_app(mut b, i, 0i32) }
+    }
+}
+/// The knob follows the pointer. The song itself only moves when it is let go, see mu_go.
+priv fn mu_slide(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe } {
+    if b.mu.hold < 0.0 { b.mu.held = b.media.title.clone() }
+    // Another song has begun meanwhile: then the place means nothing any more.
+    if !mu_open(b) || b.mu.long <= 0.0 || b.mu.held != b.media.title { b.mu.hold = -1.0; b.sliding = false; return }
+    let v = slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL)
+    if std.f64.abs(v - b.mu.hold) >= 0.002 { b.mu.hold = v; let now = b.s.now(); mu_again(mut b, now) }
+    if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { slide_end(mut b) }
+}
+
+/// Where the line under the music begins and how long it can get. It ends before the round corners.
+priv fn mu_span(b: Bar) -> (f64, f64) { let ((x, w), edge) = (b.parts[4], std.f64.max(b.goo.round * 0.7, 10.0)); (x + edge, w - edge * 2.0) }
+/// How far the line is, in steps that can be seen. Only a new step is worth a picture.
+priv fn mu_line(b: Bar, now: f64) -> u64 {
+    if b.mu.long <= 0.0 || !b.media.any() || b.parts[4].1 <= 0.0 { return 0 }
+    (mu_now(b, now) / b.mu.long * mu_span(b).1 / 1.5).to_u64()
+}
+/// What this part adds to a picture: the line, the wave, and the head of its panel.
+priv fn mu_draw(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
+    if b.sheet.which is .Song && b.goo.open.x > 0.7 { mu_head(mut b, red, std.f64.min((b.goo.open.x - 0.7) / 0.3, 1.0)) }
+    if !b.media.any() || b.parts[4].1 <= 0.0 { return }
+    b.s.lean(lift(b, b.goo.y))
+    if b.mu.line > 0 {
+        let (x, long) = mu_span(b)
+        b.s.block(x, b.goo.y + HALF - 3.0, long, 1.5, 0.7, 0x28efe6dcu32)
+        b.s.block(x, b.goo.y + HALF - 3.0, std.f64.min(b.mu.line.to_f64() * 1.5, long), 1.5, 0.7, red)
+    }
+    mu_bars(mut b, red)
+}
+priv fn mu_head(mut b: Bar, red: u32, k: f64) needs { Com, std.Unsafe } {
+    let p = panel_now(b)
+    let (x, y, w) = (p.x - p.half + 18.0, p.y - p.tall + RIM, p.half * 2.0 - 36.0)
+    b.s.lean(lift(b, p.y))
+    let (cy, tx) = (y + 7.0, x + MU_COVER + 14.0)
+    if b.media.cover { if k > 0.5 { b.s.picture_round(COVER, SIDE.to_f64(), x, cy, MU_COVER, inner_round(b.goo.round, INSET)) } }
+    else {
+        b.s.block(x, cy, MU_COVER, MU_COVER, inner_round(b.goo.round, INSET), fade(0x20ffffffu32, k))
+        b.s.sign(x + 20.0, cy + 20.0, 20.0, fade(DIM, k), 0xE8D6u32)
+    }
+    let (title, artist) = (b.mu.wide_title.clone(), b.mu.wide_artist.clone())
+    b.s.write(tx, cy + 10.0, w - MU_COVER - 14.0, 24.0, 15.0, 600i32, 0i32, fade(red, k), title)
+    b.s.write(tx, cy + 34.0, w - MU_COVER - 14.0, 20.0, 13.0, 400i32, 0i32, fade(DIM, k), artist)
+}

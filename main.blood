@@ -480,6 +480,7 @@ priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsaf
         b.media.tell(if thing == ON_KNOB { .Back } else if thing == ON_KNOB + 1i64 { .Toggle } else { .Next }, b.s)
         return
     }
+    if thing == ON_SONG && button == 0i32 { mu_begin(mut b); return }
     let i = b.apps.len()
     if app_at(b) is .Some(n) { i = n }
     // The song itself belongs to the player.
@@ -697,8 +698,9 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look } {
     let pins = tray_pins(b)
     for k in 0..pins.len() { if k < b.pins && !ba_under(b, 6, pin_x(b, k)) { b.s.icon(b.tray[pins[k]].slot, pin_x(b, k) - 9.0, y - 9.0, 18.0, 1.0) } }
     // A program listens or watches.
-    if b.sound.any() && (b.ear != "" || b.eye != "") { b.s.block(sound_x(b) + 6.0, y - 12.0, 6.0, 6.0, 3.0, red) }
+    if b.sound.any() && (b.ear != "" || b.eye != "") { b.s.block(sound_x(b) + 6.0, y - 12.0, 6.0, 6.0, 3.0, if mu_deaf(b) { DIM } else { red }) }
     draw_sheet(mut b, red)
+    mu_draw(mut b, red)
     draw_tray(mut b, red)
     b.s.end(top)
     b.stale = false

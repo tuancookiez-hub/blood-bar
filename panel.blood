@@ -26,7 +26,7 @@ pub fn slider_at(p: Panel, x: f64) -> f64 { slider_after(p, x, 0.0) }
 pub fn Row.switch(id: u64, text: str, on: bool) -> Row { Row { kind: .Switch, id, text: text.clone(), note: "", on } }
 pub fn Row.tall(r: Row) -> f64 { if r.card { return if r.kind is .Switch && r.note != "" { 56.0 } else { 46.0 } }; match r.kind { .Title => 30.0, .Text => 28.0, .Button => 34.0, .Switch => 30.0, .Picture => 34.0, .Thumb => THUMB, .Slider => 38.0, .Field => 44.0, .Power => 40.0, .Icons => 40.0, .Meter => 42.0, .Head => 34.0, .Month => 196.0, .Chips => 40.0, .Shots => SHOT_TALL * r.slot.to_f64(), .Space => r.level, .Pick => 46.0, .Hello => 58.0, .Letter => 54.0, .Tiles => TILE, .Task => 36.0, .Dial => DIAL_TALL, .Walls => 444.0 / 5.0, .Level => HALF * 2.0 - RIM * 2.0, .Note => HALF * 2.0 - RIM * 2.0 } }
 
-pub enum Which { Nothing, AppMenu, BarMenu, Settings, Claude, Tray, Preview, Ask, Sound, Start, More, Notice, Disk, Memory, Processor, Calendar, Switch, Quick, Clips, Time, Walls, Wifi }
+pub enum Which { Nothing, AppMenu, BarMenu, Settings, Claude, Tray, Preview, Ask, Sound, Start, More, Notice, Disk, Memory, Processor, Calendar, Switch, Quick, Clips, Time, Walls, Wifi, Song }
 /// The mark on a row is this far from the edge on every side.
 pub const INSET: f64 = 8.0
 /// Room between the rows and the edge. The mark begins 1 inside its row.

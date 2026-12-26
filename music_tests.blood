@@ -1,0 +1,25 @@
+namespace bloodbar
+
+test "the clock of a song" {
+    assert mu_clock(0.0) == "0:00" && mu_clock(83.9) == "1:23" && mu_clock(245.0) == "4:05"
+    assert mu_clock(3723.0) == "1:02:03" && mu_clock(-3.0) == "0:00"
+}
+test "a song goes on between two readings" {
+    assert mu_place(10.0, 5.0, 1.0, true, 100.0) == 15.0 && mu_place(10.0, 5.0, 2.0, true, 100.0) == 20.0
+    assert mu_place(10.0, 5.0, 1.0, false, 100.0) == 10.0
+    assert mu_place(98.0, 5.0, 1.0, true, 100.0) == 100.0
+    // Players that never say when they told, and a clock that was put back.
+    assert mu_place(10.0, 13000000000.0, 1.0, true, 100.0) == 10.0 && mu_place(10.0, -4.0, 1.0, true, 100.0) == 10.0
+    assert mu_place(10.0, 1.0, 1.0, true, 0.0) == 0.0
+}
+test "players get a name that can be read" {
+    assert mu_name("Spotify.exe") == "spotify" && mu_name("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify") == "Spotify"
+    assert mu_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") == "ZuneMusic" && mu_name("Chrome") == "Chrome"
+    assert mu_name("308046B0AF4A39CB") == "Another player" && mu_name("") == "Another player"
+}
+test "the wave is flat in silence and stays inside" {
+    for i in 0..4u64 {
+        assert mu_bar(i, 0.0, 3.0) == 0.0
+        for k in 0..50u64 { let h = mu_bar(i, 1.0, k.to_f64() * 0.1); assert h > 0.1 && h <= 1.0 }
+    }
+}
