@@ -9,6 +9,7 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 
 **The bar**
 - Islands for disks, memory, processor, apps, music, AI limits, the tray and the clock. Drag them into any order, or switch them off.
+- The first start puts the bar together with you: tick an island, and a tendril of blood runs down and forms it. Right-click the bar and choose Customize to do it again.
 - At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
 - Live previews of windows. Pull one off the bar, or out of Alt+Tab: a small live picture hangs on the pointer, an outline shows where the window will stand, and
   it moves when you let go. Escape leaves it where it was.

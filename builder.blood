@@ -9,6 +9,7 @@ priv const BR_ROUND: u64 = BR + 3
 priv const BR_TILES: u64 = BR + 4
 priv const BR_NAV: u64 = BR + 5
 priv const BR_INSTALL: u64 = BR + 6
+priv const BR_EDIT: u64 = BR + 7
 priv const BR_ROUNDS: Vec<f64> = [4.0, 14.0, 24.0]
 /// So far above the bar the welcome floats, that the blood can be seen running down from it.
 pub const BR_RISE: f64 = 96.0
@@ -24,9 +25,10 @@ priv const BR_SIGNS: Vec<(u64, u32, str)> = [(0, 0xEDA2u32, "Disk"), (1, 0xE950u
 @derive(Copy)
 pub struct Birth { p: f64 = 1.0, to: f64 = 1.0, x: f64 = 0.0, y: f64 = 0.0, wide: f64 = 0.0, at: f64 = 0.0, thread: bool = false }
 pub fn Birth.rests(q: Birth) -> bool { q.p == 1.0 && q.to == 1.0 }
-/// `step` is the page of the welcome. `on` while it is open, `fresh` when nobody has chosen anything yet, `kept` what was shown before.
-pub struct BrState { births: Vec<Birth>, on: bool, step: u64, fresh: bool, kept: Vec<bool>, cleared: bool }
-pub fn BrState.new() -> BrState { BrState { births: Vec.filled<Birth>(ISLANDS, Birth {}), on: false, step: 0, fresh: false, kept: [], cleared: false } }
+/// `step` is the page of the welcome. `on` while it is open, `fresh` when nobody has chosen anything yet, `kept` what was shown before, `back` when it
+/// goes on after the question about the taskbar.
+pub struct BrState { births: Vec<Birth>, on: bool, step: u64, fresh: bool, kept: Vec<bool>, cleared: bool, back: bool }
+pub fn BrState.new() -> BrState { BrState { births: Vec.filled<Birth>(ISLANDS, Birth {}), on: false, step: 0, fresh: false, kept: [], cleared: false, back: false } }
 
 // ---- what is there at which moment ----
 pub fn br_wide(p: f64) -> f64 { eased(0.36, 0.82, p) }
@@ -119,7 +121,7 @@ priv fn br_tiles(b: Bar) -> Vec<QkTile> { [QkTile { sign: t.1, title: t.2.clone(
 priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
     let rows: Vec<Row> = []
     if b.br.step == 0 {
-        rows.push(Row.title("Welcome to Blood Bar. Pick your blood"))
+        rows.push(Row.title(if b.br.fresh { "Welcome to Blood Bar. Pick your blood" } else { "Pick your blood" }))
         rows.push(Row.text("Everything stays on this PC. Nothing goes online.", ""))
         rows.push(pick(BR_LOOK, "Theme", "Blood|Glass", if b.conf.glass { 1 } else { 0 }))
         rows.push(pick(BR_COLOUR, "Colour", "Blood|Ink|Venom|Violet", b.conf.colour))
@@ -133,14 +135,14 @@ priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
         rows.push(Row.text(if b.conf.shown[4] && br_sample(b) { "Music is an example now. It comes when something plays." } else { "You can change all of it later: right-click the bar, Settings." }, ""))
     } else {
         rows.push(Row.title("Make it yours"))
+        rows.push(with_note(Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), "Blood Bar takes its place. You get 30 seconds to change your mind"))
         rows.push(with_note(Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), "The bar is there as soon as you sign in"))
-        rows.push(with_note(Row.switch(REPLACE, "Replace the taskbar", b.replaced), "It asks once more, and you can always go back"))
         if b.op.loose { rows.push(card(Row { note: "Install", ..Row.button(BR_INSTALL, "Put it with your programs") })) }
         rows.push(Row.text("Drag islands and apps into the order you like. Right-click the bar for its settings.", ""))
     }
     let tall = 0.0f64
     for r in rows { tall = tall + r.tall() }
-    let nav = Row { kind: .Chips, id: BR_NAV, text: "", note: if b.br.step == 0 { "Skip|Next" } else if b.br.step == 1 { "Back|Skip|Give me everything|Next" } else { "Back|Done" }, on: false }
+    let nav = Row { kind: .Chips, id: BR_NAV, text: "", note: if b.br.step == 0 { if b.br.fresh { "Skip|Next" } else { "Close|Next" } } else if b.br.step == 1 { if b.br.fresh { "Back|Skip|Give me everything|Next" } else { "Back|Cancel|Give me everything|Next" } } else { "Back|Done" }, on: false }
     rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: std.f64.max(BR_TALL - tall - nav.tall(), 0.0) })
     rows.push(nav)
     rows
@@ -178,6 +180,16 @@ priv fn br_end(mut b: Bar) needs { Os, Com, std.Unsafe } {
     b.stale = true
     arrange(mut b)
 }
+/// After the question about the taskbar the welcome goes on where it was.
+priv fn br_return(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if !b.br.back { return }
+    // The one that just closed is settled first, or it would begin at its first step again.
+    if b.br.on { br_end(mut b) }
+    b.br.back = false
+    b.br.step = 2
+    b.br.fresh = false
+    b.op.welcome = b.s.now() + 0.4
+}
 priv fn br_look(mut b: Bar) needs { Os, Com, std.Unsafe } { if b.br.on && !(is_open(b) && b.sheet.which is .Build) { br_end(mut b) } }
 priv fn br_page(mut b: Bar, n: u64) needs { Os, Com, Shell, std.Unsafe } {
     b.br.step = n
@@ -192,6 +204,8 @@ priv fn br_page(mut b: Bar, n: u64) needs { Os, Com, Shell, std.Unsafe } {
 }
 priv fn br_press(mut b: Bar, i: u64, id: u64, k: u64) needs { Os, Com, Shell, std.Unsafe, Care } {
     let step = b.br.step
+    // From the menu of the bar: the same steps, with everything as it is now.
+    if id == BR_EDIT { shut(mut b); b.br.step = 0; b.br.fresh = false; b.op.welcome = b.s.now() + 0.3; return }
     if id == BR_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if k == 1 { 1.0 } else { 0.0 } }
     else if id == BR_COLOUR { b.conf.colour = k }
     else if id == BR_ROUND { b.conf.round = BR_ROUNDS[k]; b.goo.round = BR_ROUNDS[k] }
