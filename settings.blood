@@ -38,6 +38,13 @@ priv fn with_note(r: Row, note: str) -> Row { Row { card: true, note: note.clone
 /// `choices` stand in one text with | between them.
 priv fn pick(id: u64, text: str, choices: str, at: u64) -> Row { Row { kind: .Pick, id, text: text.clone(), note: choices.clone(), on: false, slot: at, card: true } }
 
+/// The two lists of windows, here and in the welcome.
+priv fn key_rows(b: Bar) -> Vec<Row> {
+    [
+        with_note(Row.switch(TABS_SWITCH, "Alt+Tab", b.conf.tabs), "Every window as a live picture. Type to filter, Delete closes")
+        with_note(Row.switch(WINTAB_SWITCH, "Win+Tab", b.conf.is_on(WINTAB, false)), "The same list, open until you are done sorting windows")
+    ]
+}
 priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
     let (c, main) = (b.conf.clone(), b.s.side == "")
     let rows: Vec<Row> = [Row.title(PAGES_OF[b.page].1)]
@@ -83,10 +90,10 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(card(Row { note: "\u{203A}", ..Row.button(BANNERS, "Windows shows its own banners too") }))
     } else if b.page == 5 {
         if main {
-            rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", c.keys), "Start, Win+1 to 9, Win+A, Win+B, Win+S"))
+            rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", c.keys), "Opens Blood Bar's Start. Also Win+1 to 9, Win+A, Win+B, Win+S"))
             rows.push(with_note(Row.switch(CLIPS_KEY, "Win+V", c.clips_key), if c.clips { "What you copied" } else { "Needs \u{201C}Remember what I copy\u{201D}, under Privacy" }))
             rows.push(with_note(Row.switch(VOLUME_KEYS, "Volume keys", c.volume), "The bar shows the volume instead of Windows"))
-            rows.push(with_note(Row.switch(TABS_SWITCH, "Alt+Tab and Win+Tab", c.tabs), "Every window, live. Win+Tab stays open"))
+            for r in key_rows(b) { rows.push(r.clone()) }
         }
         if main && c.keys {
             rows.push(Row.text("Which of them the bar takes. The others stay with Windows", ""))

@@ -14,7 +14,7 @@ priv const BR_ROUNDS: Vec<f64> = [4.0, 14.0, 24.0]
 /// So far above the bar the welcome floats, that the blood can be seen running down from it.
 pub const BR_RISE: f64 = 96.0
 /// Every step is this tall, or the panel would jump.
-priv const BR_TALL: f64 = 292.0
+priv const BR_TALL: f64 = 300.0
 /// Seconds for one island, and without blood.
 priv const BR_TIME: f64 = 1.35
 priv const BR_PLAIN: f64 = 0.4
@@ -133,16 +133,21 @@ priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
         rows.push(Row { kind: .Small, id: BR_TILES, text: "", note: "", on: false })
         rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: 26.0 })
         rows.push(Row.text(if b.conf.shown[4] && br_sample(b) { "Music is an example now. It comes when something plays." } else { "You can change all of it later: right-click the bar, Settings." }, ""))
+    } else if b.br.step == 2 {
+        rows.push(Row.title("Take over from Windows"))
+        rows.push(with_note(Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), "Blood Bar takes its place. You get 30 seconds to change your mind"))
+        rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", b.conf.keys), "Opens Blood Bar's Start. Also Win+1 to 9, Win+A, Win+B, Win+S"))
+        for r in key_rows(b) { rows.push(r.clone()) }
     } else {
         rows.push(Row.title("Make it yours"))
-        rows.push(with_note(Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), "Blood Bar takes its place. You get 30 seconds to change your mind"))
         rows.push(with_note(Row.switch(STARTUP, "Start with Windows", starts_with_windows(b.s)), "The bar is there as soon as you sign in"))
         if b.op.loose { rows.push(card(Row { note: "Install", ..Row.button(BR_INSTALL, "Put it with your programs") })) }
-        rows.push(Row.text("Drag islands and apps into the order you like. Right-click the bar for its settings.", ""))
+        rows.push(Row.text("Drag islands and apps into the order you like.", ""))
+        rows.push(Row.text("To change anything later, right-click the bar and choose Customize.", ""))
     }
     let tall = 0.0f64
     for r in rows { tall = tall + r.tall() }
-    let nav = Row { kind: .Chips, id: BR_NAV, text: "", note: if b.br.step == 0 { if b.br.fresh { "Skip|Next" } else { "Close|Next" } } else if b.br.step == 1 { if b.br.fresh { "Back|Skip|Give me everything|Next" } else { "Back|Cancel|Give me everything|Next" } } else { "Back|Done" }, on: false }
+    let nav = Row { kind: .Chips, id: BR_NAV, text: "", note: if b.br.step == 0 { if b.br.fresh { "Skip|Next" } else { "Close|Next" } } else if b.br.step == 1 { if b.br.fresh { "Back|Skip|Give me everything|Next" } else { "Back|Cancel|Give me everything|Next" } } else if b.br.step == 2 { "Back|Next" } else { "Back|Done" }, on: false }
     rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: std.f64.max(BR_TALL - tall - nav.tall(), 0.0) })
     rows.push(nav)
     rows
@@ -225,7 +230,8 @@ priv fn br_press(mut b: Bar, i: u64, id: u64, k: u64) needs { Os, Com, Shell, st
             else if k == 2 { let late = 0.0f64; for t in BR_SIGNS { if !b.conf.shown[t.0] { let (x, y) = br_tile(b, t.0); br_turn(mut b, t.0, true, x, y, late, true); late = late + 0.20 } } }
             else { b.br.fresh = false; br_page(mut b, 2) }
         }
-        else if k == 0 { br_page(mut b, 1) }
+        else if k == 0 { br_page(mut b, step - 1) }
+        else if step == 2 { br_page(mut b, 3) }
         else { shut(mut b) }
     }
     if id == BR_LOOK || id == BR_COLOUR || id == BR_ROUND {

@@ -10,6 +10,8 @@ pub const ZONE_ALL: u64 = 3
 priv const TELL_FILL: u32 = 700u32
 priv const TELL_ALL: u32 = 607u32
 priv const ZO_ALL: u64 = 5011000
+priv const WINTAB_SWITCH: u64 = 5011001
+priv const WINTAB: str = "win tab"
 
 /// Which zone (x, y) is in, on a screen `all`.
 pub fn zone_at(x: f64, y: f64, all: CgBox, k: f64) -> u64 {
