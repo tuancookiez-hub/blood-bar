@@ -19,3 +19,7 @@ test "the welcome floats above the bar" {
     let p = s.place(600.0, 1000.0)
     assert p.y + p.tall == 600.0 - 12.0 - BR_RISE
 }
+test "the chips of the memory fill one after another" {
+    assert stick_chip(0.0, 0) == 0.0 && stick_chip(1.0, 3) == 1.0
+    assert stick_chip(0.375, 0) == 1.0 && stick_chip(0.375, 1) == 0.5 && stick_chip(0.375, 2) == 0.0
+}

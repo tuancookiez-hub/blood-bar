@@ -132,16 +132,20 @@ float drawn(float2 p) {
     float neck = lerp(9, 2.2, far) + 24 * low * low * low, bead = lerp(3, 6.5, far) * smoothstep(0.62, 0.96, h);
     return (length(float2(p.x - axis, p.y - (foot - tall * h))) - neck - bead) * lerp(1, 0.75, low);
 }
+// Where that blood is after `s` of its way. Under a panel that sits close above the bar there is no room to fall: it drops onto the bar and runs along it.
+float2 way(float2 from, float2 to, float s) {
+    float2 bow = float2(from.x, lerp(from.y, to.y, 0.55)), fall = lerp(lerp(from, bow, s), lerp(bow, to, s), s);
+    float2 ride = float2(lerp(from.x, to.x, smoothstep(0.06, 0.94, s)), lerp(lerp(from.y, T.y - 3, smoothstep(0, 0.10, s)), to.y, smoothstep(0.90, 1, s)));
+    return T.y - from.y < 40 ? ride : fall;
+}
 // Blood on its way from a panel down to an island that forms. It winds, carries what flows through it, and has a heavy bead at its tip.
 float running(float2 p, float4 d, float4 e, float phase) {
     float2 from = d.zw - float2(0, 6), to = float2(e.x, T.y + 8);
-    // It falls first and turns towards the island on the way.
-    float2 bow = float2(from.x, lerp(from.y, to.y, 0.55));
     float s0 = saturate(e.z), s1 = max(saturate(e.y), s0 + 0.001), best = 1e5;
-    float2 last = lerp(lerp(from, bow, s0), lerp(bow, to, s0), s0);
+    float2 last = way(from, to, s0);
     [loop] for (int i = 1; i <= 12; i++) {
         float s = lerp(s0, s1, i / 12.0);
-        float2 next = lerp(lerp(from, bow, s), lerp(bow, to, s), s);
+        float2 next = way(from, to, s);
         next.x += 5 * sin(s * 9 + phase - Y.y * 5) * s * (1 - s) * 4;
         float2 run = next - last;
         float h = saturate(dot(p - last, run) / max(dot(run, run), 0.001)), at = lerp(lerp(s0, s1, (i - 1) / 12.0), s, h);

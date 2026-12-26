@@ -100,14 +100,13 @@ priv fn br_sizes(mut b: Bar, mut sizes: Vec<f64>) -> Vec<f64> {
 priv fn br_numbers(b: Bar, mut v: Vec<f32>) needs { Os, std.Unsafe } {
     if !br_bloody(b) || b.sheet.rows.len() == 0 { return }
     let n: u64 = 0
-    let near = if has_side(b) { 5000.0f64 } else { 40.0 }
     let p = if has_side(b) { side_place(b).panel } else { panel_now(b) }
     for i in 0..ISLANDS {
         let q = b.br.births[i]
         if q.rests() || !q.thread || q.p <= 0.0 || q.p >= 0.86 || n >= 7 { continue }
         // It leaves the panel where it is nearest to the island, but not far from what was ticked.
         let edge = std.f64.max(p.half - 34.0, 0.0)
-        let out = std.f64.clamp(std.f64.clamp(q.at, q.x - near, q.x + near), p.x - edge, p.x + edge)
+        let out = std.f64.clamp(std.f64.clamp(q.at, q.x - 40.0, q.x + 40.0), p.x - edge, p.x + edge)
         set_four(mut v, 108 + n * 4, q.x, q.y, out, p.y + p.tall)
         set_four(mut v, 136 + n * 4, q.at, eased(0.10, 0.38, q.p), eased(0.60, 0.84, q.p), eased(0.0, 0.16, q.p))
         n = n + 1
