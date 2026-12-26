@@ -51,7 +51,7 @@ priv struct Bar {
     co: CoState
     lo: LoState
     st: StState
-    op: OpState
+    br: BrState, op: OpState
     walls: Vec<str>, walls_first: u64, run_at: u64, run_next: f64
     // Who uses the microphone and the camera.
     ear: str, eye: str, use_next: f64
@@ -175,7 +175,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), br: BrState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -307,7 +307,7 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let (players, off) = (0u64, 0u64)
     for i in 0..b.apps.len() { if op_off(b, i) { off = off + 1 } else if apart(b, i) { players = players + 1 } }
     let apps = (b.apps.len() - players - off).to_f64() * APP + 10.0 + START_WIDE
-    let song = if b.media.any() { 34.0 + 9.0 + SONG + 6.0 + KNOB * 3.0 + 5.0 } else { 0.0 }
+    let song = if b.media.any() { 34.0 + 9.0 + SONG + 6.0 + KNOB * 3.0 + 5.0 } else if br_sample(b) && players == 0 { 34.0 + 9.0 + SONG + 14.0 } else { 0.0 }
     let music = song + if players > 0 { APP * players.to_f64() + 10.0 } else if song > 0.0 { 7.0 } else if b.dragging { APP + 10.0 } else { 0.0 }
     let claude = PAD * 2.0 - 6.0
     for (word, _, bold) in b.plan { claude = claude + b.s.width(if bold { 13.0 } else { 12.5 }, if bold { 600i32 } else { 400i32 }, word) + if bold { 9.0 } else { 4.0 } }
@@ -319,9 +319,10 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let clock = PAD * 2.0 + op_power_wide(mut b) + b.s.width(13.0, 400i32, b.day) + 7.0 + b.s.width(13.5, 600i32, b.time)
     let sizes: Vec<f64> = [disk, memory, cpu, apps, music, claude, clock, system, tm_wide(mut b)]
     for i in 0..ISLANDS { if !b.conf.shown[i] { sizes[i] = 0.0 } }
+    let gaps = br_sizes(mut b, mut sizes)
     if sizes[3] > 0.0 {
         let left = (if b.narrow > 0.0 { b.narrow } else { b.s.wide() }) - 24.0 - 10.0 - START_WIDE
-        for i in 0..ISLANDS { if i != 3 && sizes[i] > 0.0 { left = left - sizes[i] - GAP } }
+        for i in 0..ISLANDS { if i != 3 && sizes[i] > 0.0 { left = left - sizes[i] - gaps[i] } }
         let (fit, n) = (std.f64.max(left / APP, 2.0).to_u64(), b.apps.len() - players - off)
         b.more = n > fit
         // One place is for the button with the others.
@@ -329,11 +330,11 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
         sizes[3] = (if b.more { fit } else { n }).to_f64() * APP + 10.0 + START_WIDE
     }
     let all = -GAP
-    for w in sizes { if w > 0.0 { all = all + w + GAP } }
+    for i in 0..ISLANDS { if sizes[i] > 0.0 { all = all + sizes[i] + gaps[i] } }
     let x = std.f64.floor((b.s.wide() - all) / 2.0)
     // Where the bar parts.
     let (cut, apart_by) = (x, std.f64.clamp(b.parting.x, 0.0, 1.0))
-    for k in 0..b.split { let w = sizes[b.ba.order[k]]; if w > 0.0 { cut = cut + w + GAP } }
+    for k in 0..b.split { let i = b.ba.order[k]; if sizes[i] > 0.0 { cut = cut + sizes[i] + gaps[i] } }
     let (to_left, to_right) = (b.s.wide() / 2.0 - b.split_wide / 2.0 - cut, b.s.wide() / 2.0 + b.split_wide / 2.0 + GAP - cut)
     let (was, home) = (b.parts.clone(), b.ba.home.clone())
     let where: Vec<(f64, f64, f64, f64)> = []
@@ -346,10 +347,12 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
         b.ba.home[i] = if w > 0.0 { (px, w) } else { (-5000.0, 0.0) }
         px = ba_seen(b, i, px, w)
         b.parts[i] = if w > 0.0 { (px, w) } else { (-5000.0, 0.0) }
+        let q = b.br.births[i]
+        if !q.rests() { b.br.births[i].at = if w > 0.0 { px + w / 2.0 } else { x } }
         if w <= 0.0 { continue }
-        b.goo.blobs.push(Blob { x: px + w / 2.0, half: w / 2.0 })
+        b.goo.blobs.push(Blob { x: px + w / 2.0, half: w / 2.0, deep: if q.rests() { HALF } else { std.f64.max(HALF * br_deep(q.p), 1.0) } })
         where.push((px, b.goo.y - HALF, w, HALF * 2.0))
-        x = x + w + GAP
+        x = x + w + gaps[i]
     }
     for i in 0..ISLANDS { if home[i].0 != b.ba.home[i].0 || home[i].1 != b.ba.home[i].1 { b.unwritten = true }; if was[i].0 != b.parts[i].0 || was[i].1 != b.parts[i].1 { b.stale = true } }
     if is_open(b) { let p = b.sheet.place(b.goo.y - HALF, b.s.wide()); where.push((p.x - p.half, p.y - p.tall, p.half * 2.0, p.tall * 2.0)) }
@@ -442,6 +445,8 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
     b.goo.aim(x, b.my, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
 }
 priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter } {
+    // While the bar is being put together its islands are only looked at.
+    if is_open(b) && b.sheet.which is .Build { return }
     let thing = thing_at(b)
     if button != 1i32 && pin_at(b) is .Some(i) {
         if is_open(b) { shut(mut b) }
@@ -571,11 +576,12 @@ priv fn press(mut b: Bar, x: f64) {
     if b.goo.glass.to < 0.5 && lo_lively(b) { b.fluid.splash(x, b.goo.y - HALF, 26) }
 }
 
-priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || switch_moves(b) }
+priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || br_moving(b) || switch_moves(b) }
 priv fn step(mut b: Bar, dt: f64, vx: f64) {
     if b.lo.still { lo_settle(mut b) }
     sink_step(mut b, dt)
     ba_step(mut b, dt)
+    br_step(mut b, dt)
     // It drains first, then the islands close.
     if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = if b.goo.open.x > 0.4 { 1.0 } else { 0.0 } }
     for _ in 0..4u64 { b.parting.step(dt / 4.0, lo_speed(b)) }
@@ -644,6 +650,13 @@ priv fn write_sheet(mut b: Bar) needs { Com, std.Unsafe, Os } {
             b.s.sign(knob_x(b, k) - size / 2.0 - 2.0, y - size / 2.0 - 2.0, size, BONE, code)
         }
     }
+    else if br_sample(b) && b.parts[4].1 > SONG {
+        x = b.parts[4].0 + 7.0
+        b.s.block(x, y - 17.0, 34.0, 34.0, inner_round(b.goo.round, 7.0), 0x30ffffffu32)
+        b.s.sign(x + 7.0, y - 10.0, 16.0, red, 0xE8D6u32)
+        b.s.write(x + 43.0, y - 17.0, SONG, 17.0, 12.5, 600i32, 0i32, BONE, "Your music")
+        b.s.write(x + 43.0, y, SONG, 16.0, 11.5, 400i32, 0i32, DIM, "Example")
+    }
 
     x = b.parts[5].0 + PAD
     x = x - 9.0
@@ -677,6 +690,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     if b.tip { top = std.f64.max(std.f64.min(top, y - HALF - 44.0), 0.0) }
     if b.tray_moves { top = std.f64.max(std.f64.min(top, b.my - 20.0), 0.0) }
     b.goo.numbers(mut v, panel)
+    br_numbers(b, mut v)
     v[78] = b.conf.colour.to_f32()
     v[79] = if b.s.light { 1.0f32 } else { 0.0f32 }
     v[80] = b.op.tint.to_f32()
@@ -815,7 +829,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
     // The list of programs is read when the bar has settled.
     b.start.next = last + 3.0
     parts_load(mut b)
-    if b.s.side == "" && lines_read(b.s, b.home, "settings.txt").len() == 0 { save(b); b.op.welcome = last + 2.0 }
+    if b.s.side == "" && lines_read(b.s, b.home, "settings.txt").len() == 0 { save(b); b.op.welcome = last + 2.0; b.br.fresh = true; b.conf.put("welcome", "again"); save(b) }
     let (numbers, going, dried, was) = (last + 1.0, false, last, 0.0f64)
     while listen(mut b, true) {
         let now = b.s.now()
@@ -887,7 +901,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
             b.s.frame_wait()
             let t = b.s.now()
             let dt = if going { std.f64.min(t - last, 0.05) } else { 0.006 }
-            let (gap, slid) = (b.parting.x, ba_moving(b))
+            let (gap, slid) = (b.parting.x, ba_moving(b) || br_moving(b))
             step(mut b, dt, if going && dt > 0.0 { (b.px - was) / dt } else { 0.0 })
             if gap != b.parting.x || slid { arrange(mut b) }
             was = b.px

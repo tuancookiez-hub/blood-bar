@@ -33,6 +33,7 @@ priv fn parts_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, K
     lo_look(mut b, now)
     st_look(mut b, now)
     op_look(mut b, now)
+    br_look(mut b)
 }
 priv fn parts_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     let out: Vec<Row> = []
@@ -67,6 +68,7 @@ priv fn parts_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, T
     else if id < 5008000 { op_press(mut b, id, k) }
     else if id < 5009000 { qk_press(mut b, i, id) }
     else if id < 5010000 { hm_press(mut b, i); return }
+    else if id < 5011000 { br_press(mut b, i, id, k) }
     save(b)
     b.unwritten = true
     b.stale = true

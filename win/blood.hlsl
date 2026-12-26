@@ -18,6 +18,9 @@ cbuffer Bar : register(b0) {
     float4 B8;                       // the eighth island
     float4 I;                        // a colour of the user's own as what red is multiplied with, and 1 when there is one
     float4 B9;                       // the ninth island
+    float4 Y;                        // how many tendrils run down from a panel to islands that form, and the time
+    float4 D[7];                     // of each: what was ticked, and where it leaves the panel
+    float4 E[7];                     // where it lands, how far it has come, how far its end has followed, and how far the blood in the panel is
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -129,6 +132,30 @@ float drawn(float2 p) {
     float neck = lerp(9, 2.2, far) + 24 * low * low * low, bead = lerp(3, 6.5, far) * smoothstep(0.62, 0.96, h);
     return (length(float2(p.x - axis, p.y - (foot - tall * h))) - neck - bead) * lerp(1, 0.75, low);
 }
+// Blood on its way from a panel down to an island that forms. It winds, carries what flows through it, and has a heavy bead at its tip.
+float running(float2 p, float4 d, float4 e, float phase) {
+    float2 from = d.zw - float2(0, 6), to = float2(e.x, T.y + 8);
+    // It falls first and turns towards the island on the way.
+    float2 bow = float2(from.x, lerp(from.y, to.y, 0.55));
+    float s0 = saturate(e.z), s1 = max(saturate(e.y), s0 + 0.001), best = 1e5;
+    float2 last = lerp(lerp(from, bow, s0), lerp(bow, to, s0), s0);
+    [loop] for (int i = 1; i <= 12; i++) {
+        float s = lerp(s0, s1, i / 12.0);
+        float2 next = lerp(lerp(from, bow, s), lerp(bow, to, s), s);
+        next.x += 5 * sin(s * 9 + phase - Y.y * 5) * s * (1 - s) * 4;
+        float2 run = next - last;
+        float h = saturate(dot(p - last, run) / max(dot(run, run), 0.001)), at = lerp(lerp(s0, s1, (i - 1) / 12.0), s, h);
+        float thick = lerp(6.5, 3.2, smoothstep(0, 0.35, at)) + 5.5 * smoothstep(0.55, 1, at) * smoothstep(0.97, 1, e.y);
+        // What pours through makes it swell in places.
+        thick += 1.6 * sin(at * 13 - Y.y * 22 + phase) * smoothstep(0.7, 1, e.y);
+        best = join(best, length(p - last - run * h) - max(thick * (1 - 0.75 * e.z), 0.8), 3);
+        last = next;
+    }
+    // The bead, until it has landed.
+    float bead = 7.5 * smoothstep(0, 0.2, e.y) * (1 - smoothstep(0.96, 1, e.y));
+    if (bead > 0.1) best = join(best, length((p - last) * float2(1, 0.86)) - bead, 8);
+    return best;
+}
 // Distance to the blood, and how much of it is a thin thread or drop.
 float field(float2 p, out float thin) {
     float d = 1e5;
@@ -168,6 +195,13 @@ float field(float2 p, out float thin) {
         }
         if (H.z > 0.005) d = join(d, grown(p, M, H), 14);
     }
+    [loop] for (int n = 0; n < (int)Y.x; n++) {
+        if (E[n].y > 0.001 && E[n].z < 0.999 && p.y > D[n].w - 30 && p.y < T.y + 40) {
+            float s = running(p, D[n], E[n], n * 2.1);
+            thin = max(thin, smoothstep(1, -3, s) * smoothstep(-2, 5, d));
+            d = join(d, s, 11);
+        }
+    }
     return d;
 }
 float4 ps(float4 at : SV_Position) : SV_Target {
@@ -196,6 +230,12 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     if (p.y < T.y - 6) {
         if (H.z > 0.005 && (p.x - H.x) * H.w > 0) c += veins(p, M, H) * smoothstep(1, 7, t);
         else if (J.x > 0.5 && J.x < 1.5 && O > 0.005) c += veins(p.yx, B[7].yxwz, float4(N.y, N.x, saturate(O), -1)) * smoothstep(1, 7, t);
+    }
+    // Inside the panel the blood gathers from what was ticked and runs to where it leaves. (fxc lets a loop's name live on: it must not be `n`.)
+    [loop] for (int w = 0; w < (int)Y.x; w++) {
+        float2 a = D[w].xy, r = (D[w].zw - a) * saturate(E[w].w);
+        float h = saturate(dot(p - a, r) / max(dot(r, r), 0.001)), off = length(p - a - r * h + float2(4 * sin(p.y / 9 + w), 0));
+        c += (float3(0.17, 0.003, 0.009) * exp(-off * off / 190) + float3(0.17, 0.004, 0.012) * exp(-off * off / 22)) * saturate(E[w].w * 5) * (1 - saturate(E[w].z * 1.4)) * step(p.y, D[w].w) * smoothstep(1, 7, t);
     }
     c = lerp(c, float3(0.105, 0.012, 0.011) - float3(0.045, 0.005, 0.004) * u, dry * 0.85);
     // One lamp above. A wet surface mirrors it sharply, a clotted one hardly at all.

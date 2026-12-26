@@ -1,0 +1,21 @@
+namespace bloodbar
+
+test "an island is nothing at first and whole in the end" {
+    for f in [(br_wide(0.0), br_wide(1.0)), (br_deep(0.0), br_deep(1.0)), (br_gap(0.0), br_gap(1.0)), (br_clear(0.0), br_clear(1.0))] { assert f.0 == 0.0 && f.1 == 1.0 }
+    // While it waits, on either side.
+    assert br_wide(-0.6) == 0.0 && br_wide(1.6) == 1.0
+    // Its words come only once there is room for them.
+    for i in 0..=100u64 { let p = i.to_f64() / 100.0; if br_clear(p) > 0.0 { assert br_wide(p) == 1.0 } }
+}
+test "a birth at rest is out of the way" {
+    assert Birth {}.rests()
+    assert !Birth { p: 0.0 }.rests() && !Birth { to: 0.0 }.rests() && !Birth { p: 1.3, to: 0.0 }.rests()
+}
+test "the welcome can choose every island but the apps and the timer" {
+    for i in 0..ISLANDS { assert BR_SIGNS.any({ t => t.0 == i }) == (i != 3 && i != CLOCKWORK) }
+}
+test "the welcome floats above the bar" {
+    let s = Sheet { which: .Build, rows: [Row.text("a", "")], wide: 300.0, from: 500.0, rise: BR_RISE }
+    let p = s.place(600.0, 1000.0)
+    assert p.y + p.tall == 600.0 - 12.0 - BR_RISE
+}

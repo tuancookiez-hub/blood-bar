@@ -38,6 +38,7 @@ pub fn fat_at(p: Panel, x: f64) -> f64 { std.f64.clamp((x - (p.x - p.half + 18.0
 priv fn qk_focused(b: Bar) -> bool { b.timer_ends > 0.0 && b.dy.focus }
 
 priv fn qk_tiles(b: Bar, id: u64) -> Vec<QkTile> {
+    if id == BR_TILES { return br_tiles(b) }
     if id == QK {
         let device = ""
         for d in b.st.paired { if d.1 && device == "" { device = d.0.clone() } }

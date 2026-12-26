@@ -42,9 +42,9 @@ priv fn show_sheet(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe
     b.goo.flesh = b.sheet.which is .AppMenu || b.sheet.which is .BarMenu
     let was = b.goo.pool || b.goo.flat
     b.goo.flat = b.sheet.flat
-    b.goo.pool = b.sheet.which is .Notice && !b.sheet.flat
+    b.goo.pool = (b.sheet.which is .Notice && !b.sheet.flat) || b.sheet.which is .Build
     b.parting.to = if b.sheet.flat { 1.0 } else { 0.0 }
-    b.goo.open.w = if b.goo.flat { if b.conf.calm { 13.0 } else { 4.0 } } else if b.goo.pool { if b.conf.calm { 13.0 } else { 5.6 } } else if b.goo.flesh && !b.conf.calm { 17.0 } else if b.goo.flesh { 26.0 } else { 13.0 }
+    b.goo.open.w = if b.goo.flat { if b.conf.calm { 13.0 } else { 4.0 } } else if b.goo.pool { if b.conf.calm { 13.0 } else if b.sheet.which is .Build { 7.0 } else { 5.6 } } else if b.goo.flesh && !b.conf.calm { 17.0 } else if b.goo.flesh { 26.0 } else { 13.0 }
     b.goo.open.z = if b.goo.flesh || b.goo.pool || b.goo.flat { 1.0 } else { 0.85 }
     if b.goo.flesh || b.goo.pool || b.goo.flat || was { b.goo.open.put(0.0) }
     b.goo.open.to = 1.0
@@ -262,7 +262,7 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
         else if id == KEYS_SWITCH { b.conf.keys = !b.conf.keys }
         else if id == WARN { b.conf.warn = !b.conf.warn }
         else if id == SCREENS { b.conf.screens = !b.conf.screens }
-        else { let k = id - SHOW; b.conf.shown[k] = !b.conf.shown[k] }
+        else { br_toggle(mut b, id - SHOW) }
         let on = !row_of(b, i).on
         row_on(mut b, i, on)
         save(b)
@@ -301,7 +301,8 @@ priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
         if escape && b.s.now() - b.menu_at < 0.4 { return }
         if (left || right) && !inside && !on_bar && on_its_menu(b) { return }
     }
-    if escape || ((left || right) && !inside && !on_bar) { shut(mut b) }
+    // The welcome has a button for that: a stray click must not undo what was built.
+    if escape || ((left || right) && !inside && !on_bar && !(b.sheet.which is .Build)) { shut(mut b) }
 }
 
 priv fn fade(c: u32, k: f64) -> u32 { (c & 0xffffffu32) | (((c >> 24u32).to_f64() * std.f64.clamp(k, 0.0, 1.0)).to_u32() << 24u32) }
