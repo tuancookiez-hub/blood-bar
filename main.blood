@@ -752,7 +752,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
 }
 
 /// What Windows told since the last time. False when it is time to go.
-priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter, Late, CoOs, StOs, MuOs, LoOs, Peek, BaOs, Carry, Clip, Zone, DyOs } {
+priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter, Late, CoOs, StOs, MuOs, LoOs, Peek, BaOs, Carry, Clip, Zone, DyOs, Cargo } {
     let e = Vec.filled<i32>(4, 0i32)
     while b.s.next(mut e) {
         let (kind, x, y) = (e[0], e[1].to_f64(), e[2].to_f64())
@@ -764,7 +764,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             // Whoever uses the bar can see it, and gets more time to answer.
             if b.ask_until > 0.0 { b.ask_until = b.s.now() + ASKS }
             
-            if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b) }
+            if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && (row_of(b, i).kind is .Slider || row_of(b, i).kind is .Fat) { b.sliding = true; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
             else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; ba_grab(mut b, e[3]); press(mut b, x) }
@@ -778,7 +778,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
         else if kind == WHEEL { if clips_open(b) { clips_move(mut b, if e[3] < 0i32 { 1i64 } else { -1i64 }) } else if is_open(b) && b.sheet.which is .Calendar { if dial_at(b) is .Some(at) && at.0 < 3 { dial_turn(mut b, at.0, e[3] > 0i32) } else { month_wheel(mut b, e[3].to_f64()) } } else if is_open(b) && b.sheet.which is .Walls { walls_wheel(mut b, e[3]) } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else { sound_wheel(mut b, e[3].to_f64()) } }
         else if kind == UP { 
             point(mut b, x, y)
-            if e[3] == 0i32 { b.carry.held = false }
+            if e[3] == 0i32 { b.carry.held = false; if b.carry.window == 0i64 { let _ = Cargo.uncatch() } }
             if b.carry.window != 0i64 { continue }
             if b.sliding { slide_along(mut b); slide_end(mut b); continue }
             let held = b.tray_drag
@@ -900,6 +900,8 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
         song_run(mut b, now)
         parts_look(mut b, now)
         carry_look(mut b)
+        zo_look(mut b, now)
+        all_next(mut b, now)
         wifi_look(mut b, now)
         walk_look(mut b, now)
         names_look(mut b, now)
@@ -930,7 +932,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
 }
 
 /// Moves the pointer along the bar by itself, without touching the real one, and tells how it went.
-priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Late, CoOs, StOs, MuOs, LoOs, BaOs, Carry, DyOs } {
+priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Late, CoOs, StOs, MuOs, LoOs, BaOs, Carry, DyOs, Cargo } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let gaps: Vec<f64> = []
     let (work, clicks, most) = (0.0f64, 0u64, 0u64)

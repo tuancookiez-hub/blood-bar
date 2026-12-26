@@ -1,0 +1,115 @@
+/// Putting windows in order: a window carried to an edge takes half of the screen, in a corner a quarter, and at the top all of it. What is left
+/// of the screen is then offered to the other windows. And the list of all windows that stays open, to put them away one after another.
+namespace bloodbar
+
+/// 0 is no zone, 1 and 2 the left and right half, 3 all of it, 4 to 7 the quarters: left above, right above, left below, right below.
+pub const ZONE_LEFT: u64 = 1
+pub const ZONE_RIGHT: u64 = 2
+pub const ZONE_ALL: u64 = 3
+/// Told by the bar of another screen: from here on, plus the zone that was just taken.
+priv const TELL_FILL: u32 = 700u32
+priv const TELL_ALL: u32 = 607u32
+priv const ZO_ALL: u64 = 5011000
+
+/// Which zone (x, y) is in, on a screen `all`.
+pub fn zone_at(x: f64, y: f64, all: CgBox, k: f64) -> u64 {
+    let (side, top) = (std.f64.clamp(all.w * 0.018, 24.0 * k, 44.0 * k), 14.0 * k)
+    let (left, right, above) = (x < all.x + side, x >= all.x + all.w - side, y < all.y + top)
+    if left || right {
+        if y < all.y + all.h * 0.2 { return if left { 4 } else { 5 } }
+        if y > all.y + all.h * 0.8 { return if left { 6 } else { 7 } }
+        return if left { ZONE_LEFT } else { ZONE_RIGHT }
+    }
+    if !above { return 0 }
+    // Along the top the corners reach a little further.
+    if x < all.x + all.w * 0.08 { 4 } else if x > all.x + all.w * 0.92 { 5 } else { ZONE_ALL }
+}
+/// The place of a zone in the part of the screen that is left for windows. On a screen that stands upright halves lie above each other.
+pub fn zone_box(z: u64, work: CgBox) -> CgBox {
+    let (w, h) = (std.f64.floor(work.w / 2.0), std.f64.floor(work.h / 2.0))
+    if z == 0 || z == ZONE_ALL { return work }
+    if z <= 2 {
+        if work.h > work.w { return CgBox { x: work.x, y: if z == 1 { work.y } else { work.y + h }, w: work.w, h: if z == 1 { h } else { work.h - h } } }
+        return CgBox { x: if z == 1 { work.x } else { work.x + w }, y: work.y, w: if z == 1 { w } else { work.w - w }, h: work.h }
+    }
+    let (right, below) = (z == 5 || z == 7, z >= 6)
+    CgBox { x: if right { work.x + w } else { work.x }, y: if below { work.y + h } else { work.y }, w: if right { work.w - w } else { w }, h: if below { work.h - h } else { h } }
+}
+/// What is left of the screen once `z` is taken.
+pub fn zone_rest(z: u64) -> Vec<u64> { if z == 1 { [2] } else if z == 2 { [1] } else if z >= 4 && z <= 7 { [n for n in 4u64..8 if n != z] } else { [] } }
+pub fn zone_covers(a: CgBox, b: CgBox) -> bool { let (w, h) = (std.f64.min(a.x + a.w, b.x + b.w) - std.f64.max(a.x, b.x), std.f64.min(a.y + a.h, b.y + b.h) - std.f64.max(a.y, b.y)); w > 24.0 && h > 24.0 }
+pub fn zone_same(a: CgBox, b: CgBox) -> bool { std.f64.abs(a.x - b.x) < 14.0 && std.f64.abs(a.y - b.y) < 14.0 && std.f64.abs(a.w - b.w) < 28.0 && std.f64.abs(a.h - b.h) < 28.0 }
+priv fn zone_words(z: u64) -> str { match z { 1 => "Fill the left half", 2 => "Fill the right half", 4 => "Fill the upper left", 5 => "Fill the upper right", 6 => "Fill the lower left", _ => "Fill the lower right" } }
+
+/// The visible frame of a window, without its unseen edges.
+priv fn zo_frame(s: Screen, h: u64) -> Option<CgBox> needs { Shell, std.Unsafe } { if Shell.attribute(h, 9u32, s.m + 80, 16u32) == 0i32 { .Some(cg_box(s.m + 80)) } else { .None } }
+/// The part left for windows on the screen of this bar.
+priv fn zo_work(s: Screen) -> CgBox needs { Os, std.Unsafe } { let (x, y) = (s.x.to_f64() + 40.0, s.y.to_f64() + 40.0); cg_screen(s, Os.monitor(cg_point(x, y), 2u32)).1 }
+
+/// A window was put into zone `z` of the screen at (x, y). The bar of that screen offers the rest.
+priv fn zo_taken(mut b: Bar, z: u64, x: f64, y: f64) needs { Os, Sides, std.Unsafe, Shell } {
+    if zone_rest(z).len() == 0 || !b.conf.is_on("fill the rest", true) { return }
+    let to = Os.monitor(cg_point(x, y), 2u32)
+    if to == Os.monitor(cg_point(b.s.x.to_f64() + 40.0, b.s.y.to_f64() + 40.0), 2u32) { b.cg.fill = z; b.cg.fill_at = b.s.now() + 0.45; return }
+    let sides: Vec<str> = [""]
+    for o in other_screens(b.s) { sides.push(o.clone()) }
+    for o in sides {
+        let h = side_window(b.s, o)
+        if h == 0 || h == b.s.input { continue }
+        if Shell.rect(h, b.s.m) == 0i32 { continue }
+        let r = cg_box(b.s.m)
+        if Os.monitor(cg_point(r.x + 40.0, r.y + 40.0), 2u32) == to { let _ = Os.post(h, SWITCHED, (TELL_FILL.to_u64()) + z, 0i64); return }
+    }
+}
+/// Offers what is left, once the window stands.
+priv fn zo_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Cargo, Carry, Keys, Inside, std.Unsafe } {
+    if b.cg.settle_at > 0.0 && now >= b.cg.settle_at { b.cg.settle_at = 0.0; cg_settle(mut b) }
+    if b.cg.again_at > 0.0 && now >= b.cg.again_at { b.cg.again_at = 0.0; if !is_open(b) { all_begin(mut b, []) } }
+    if b.cg.fill == 0 || now < b.cg.fill_at || is_open(b) { return }
+    let (rooms, work) = (zone_rest(b.cg.fill), zo_work(b.s))
+    b.cg.fill = 0
+    // Where a window stands already nothing is missing. Only the ones that can be seen count, so the first few.
+    let n: u64 = 0
+    for l in b.desk.windows(b.s).lines() {
+        let f = l.split("\t")
+        if f.len() < 5 || (std.text.parse_u64(f[1]) ?? 0) & 2 == 2 { continue }
+        n = n + 1
+        if n > 5 { break }
+        if zo_frame(b.s, std.text.parse_u64(f[0]) ?? 0) is .Some(q) { for z in 1u64..8 { if z != ZONE_ALL && zone_same(q, zone_box(z, work)) { rooms = [r for r in rooms if !zone_covers(zone_box(r, work), q)] } } }
+    }
+    if rooms.len() > 0 { all_begin(mut b, rooms) }
+}
+/// All windows, until one is chosen or something else is clicked. With `rooms` the chosen one goes there, and the next room follows.
+priv fn all_begin(mut b: Bar, rooms: Vec<u64>) needs { Os, Com, Shell, std.Unsafe } {
+    if is_open(b) { shut(mut b) }
+    switch_begin(mut b, false)
+    b.switch.stay = true
+    b.switch.shown = true
+    b.switch.at = 0
+    b.switch.rooms = rooms.clone()
+    if rooms.len() > 0 {
+        // Those that stand in a zone here stay where they are.
+        let work = zo_work(b.s)
+        let keep: Vec<Open> = []
+        for o in b.switch.all {
+            let stands = false
+            if Shell.small(o.id.to_u64()) == 0i32 { if zo_frame(b.s, o.id.to_u64()) is .Some(q) { for z in 1u64..8 { if z != ZONE_ALL && zone_same(q, zone_box(z, work)) { stands = true } } } }
+            if !stands { keep.push(o.clone()) }
+        }
+        b.switch.all = keep
+        switch_filter(mut b)
+        if b.switch.all.len() == 0 { b.switch.on = false; return }
+    }
+    let s = switch_sheet(b)
+    show_sheet(mut b, move s)
+}
+/// One of the pictures was chosen for the room that is offered.
+priv fn all_place(mut b: Bar, w: i64) needs { Os, Com, Shell, Cargo, Carry, Keys, Inside, std.Unsafe } {
+    let z = b.switch.rooms[0]
+    let rest = [b.switch.rooms[i] for i in 1..b.switch.rooms.len()]
+    b.switch.on = false
+    shut(mut b)
+    if cg_into(b.s, w.to_u64(), z, zo_work(b.s)) is .Some(l) { cg_put(mut b, w.to_u64(), l) }
+    if rest.len() > 0 { b.cg.next = rest; b.cg.next_at = b.s.now() + 0.45 }
+}
+priv fn all_next(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } { if b.cg.next.len() > 0 && now >= b.cg.next_at && !is_open(b) { let r = b.cg.next.clone(); b.cg.next = []; all_begin(mut b, r) } }

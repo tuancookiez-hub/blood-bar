@@ -17,7 +17,7 @@ pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64,
 
 /// Is the left button still down?
 priv fn holds(b: Bar) -> bool needs { Shell } { b.carry.held && (b.s.pretend is .Some(_) || Shell.key(1i32) < 0i16) }
-priv fn carry_look(mut b: Bar) needs { Cargo, Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys, Peek, CoOs } {
+priv fn carry_look(mut b: Bar) needs { Cargo, Os, Com, Shell, Look, Carry, std.Unsafe, Inside, Keys, Peek, CoOs, Sides } {
     if b.carry.window != 0i64 { carry_window(mut b); return }
     if b.carry.what is .Some(c) {
         if !holds(b) { b.carry.what = .None; return }
@@ -34,7 +34,14 @@ priv fn carry_look(mut b: Bar) needs { Cargo, Os, Com, Shell, Look, Carry, std.U
     if i >= b.sheet.rows.len() || !holds(b) { return }
     let id = b.sheet.rows[i].id
     if b.sheet.which is .Preview && id >= PREVIEW && id - PREVIEW < b.menu_windows.len() {
-        let w = b.menu_windows[if b.sheet.rows[i].kind is .Shelf { shelf_under(b, b.carry.x) } else { id - PREVIEW }]
+        let (p, shelf) = (panel_now(b), b.sheet.rows[i].kind is .Shelf)
+        let k = if shelf { shelf_under(b, b.carry.x) } else { id - PREVIEW }
+        let w = b.menu_windows[k]
+        // The card lies exactly over the picture it comes from.
+        let y = p.y - p.tall + RIM
+        if !shelf { for r in 0..i { y = y + b.sheet.rows[r].tall() } }
+        b.cg.hold_x = b.carry.x - (p.x - p.half + 18.0 + if shelf { SHELF_WIDE * k.to_f64() } else { 0.0 })
+        b.cg.hold_y = b.carry.y - y - lift(b, p.y)
         b.press = -1i64
         shut(mut b)
         b.carry.window = w
@@ -45,6 +52,11 @@ priv fn carry_look(mut b: Bar) needs { Cargo, Os, Com, Shell, Look, Carry, std.U
     else if b.sheet.which is .Switch {
         let .Some(k) = shot_under(b) else { return }
         let w = b.switch.all[b.switch.seen[k]].id
+        let (first, beside) = switch_page(b)
+        let (sx, sy) = shot_at(b, beside, k - first)
+        b.cg.hold_x = b.carry.x - sx
+        b.cg.hold_y = b.carry.y - sy - lift(b, panel_now(b).y)
+        b.cg.again = b.switch.stay && b.switch.rooms.len() == 0
         b.press = -1i64
         // Letting go of Alt chooses nothing any more.
         switch_end(mut b, false)

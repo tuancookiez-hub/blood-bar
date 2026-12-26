@@ -32,6 +32,7 @@ Package {
             "GetSystemMetrics",
             // extras.blood
             // cargo.blood
+            "SetCapture", "ReleaseCapture", "UpdateWindow", "FillRgn", "SetTextColor", "SetBkMode", "CreateFontW", "SelectObject", "DrawTextW",
             "MonitorFromWindow", "GetWindowPlacement", "SetWindowPlacement", "CreateSolidBrush", "CreateRoundRectRgn",
             // finish.blood
             "BeginUpdateResourceW", "UpdateResourceW", "EndUpdateResourceW",

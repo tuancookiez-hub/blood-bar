@@ -4,8 +4,8 @@ namespace bloodbar
 
 pub struct Open { id: i64, key: str, title: str }
 /// `seen` are the places in `all` that fit what was typed, `at` is the chosen one of these.
-pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str, gx: Spring, gy: Spring, set: bool }
-pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "", gx: Spring.at(0.0, 26.0, 0.9), gy: Spring.at(0.0, 26.0, 0.9), set: false } }
+pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str, gx: Spring, gy: Spring, set: bool, stay: bool, rooms: Vec<u64> }
+pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "", gx: Spring.at(0.0, 26.0, 0.9), gy: Spring.at(0.0, 26.0, 0.9), set: false, stay: false, rooms: [] } }
 
 /// Seconds Alt is held until the list shows.
 priv const HOLDS: f64 = 0.13
@@ -68,6 +68,8 @@ priv fn switch_end(mut b: Bar, go: bool) needs { Os, Com, Shell, Keys, Inside, s
 priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe, Dials } {
     let c = code.to_u32()
     if c == TELL_CLIPS { clips_begin(mut b); return }
+    if c == TELL_ALL { if b.switch.on && b.switch.stay { switch_end(mut b, false) } else { all_begin(mut b, []) }; return }
+    if c > TELL_FILL && c < TELL_FILL + 8u32 { b.cg.fill = (c - TELL_FILL).to_u64(); b.cg.fill_at = b.s.now() + 0.45; return }
     if c >= 601u32 && c <= 603u32 { volume_key(mut b, c); return }
     if c >= 604u32 && c <= 606u32 {
         let mine = is_open(b) && if c == 604u32 { b.sheet.which is .Quick } else if c == 605u32 { b.sheet.which is .Tray } else { b.sheet.which is .Start }
@@ -137,7 +139,7 @@ priv fn switch_sheet(b: Bar) -> Sheet {
     let (beside, wide, tall) = switch_grid(b)
     let rows = (switch_here(b) + beside - 1) / beside
     let name = if b.switch.at < n { b.switch.all[b.switch.seen[b.switch.at]].title.clone() } else { "No window fits" }
-    let head = if b.switch.query == "" { name } else { "\u{201C}${b.switch.query}\u{201D}   $name" }
+    let head = if b.switch.rooms.len() > 0 { "${zone_words(b.switch.rooms[0])}: $name" } else if b.switch.query == "" { name } else { "\u{201C}${b.switch.query}\u{201D}   $name" }
     Sheet { which: .Switch, rows: [Row.title(head), Row { level: tall * rows.to_f64(), kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: std.f64.max(beside.to_f64() * wide, 300.0) + 36.0, from: b.s.wide() / 2.0 }
 }
 priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
@@ -151,7 +153,7 @@ priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
 priv fn switch_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
     if !b.switch.on { return }
     // Alt was let go where the watcher could not see it.
-    if b.s.pretend is .None && Shell.key(0x12i32) >= 0i16 && now - b.switch.since > 0.05 { switch_end(mut b, true); return }
+    if !b.switch.stay && b.s.pretend is .None && Shell.key(0x12i32) >= 0i16 && now - b.switch.since > 0.05 { switch_end(mut b, true); return }
     if !b.switch.shown {
         if now - b.switch.since > HOLDS { b.switch.shown = true; let s = switch_sheet(b); show_sheet(mut b, move s) }
         return
@@ -199,7 +201,7 @@ priv fn switch_pictures(mut b: Bar) needs { Os, std.Unsafe } {
     let _ = Os.place(b.thumb_window, b.s.input.to_i64(), b.s.x, b.s.y, b.s.w, b.s.h, 0x50u32)
 }
 /// A click on one of the pictures.
-priv fn choose_shot(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } { if shot_under(b) is .Some(i) { b.switch.at = i; switch_end(mut b, true) } }
+priv fn choose_shot(mut b: Bar) needs { Os, Com, Shell, Keys, Inside, std.Unsafe, Carry, Cargo } { if shot_under(b) is .Some(i) { b.switch.at = i; if b.switch.rooms.len() > 0 { let w = b.switch.all[b.switch.seen[i]].id; all_place(mut b, w) } else { switch_end(mut b, true) } } }
 /// The window under the pointer.
 priv fn shot_under(b: Bar) -> Option<u64> {
     let (first, beside) = switch_page(b)

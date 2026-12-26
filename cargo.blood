@@ -7,6 +7,15 @@ pub shareable extern service Cargo {
     priv fn placement(h: u64, out: u64) -> i32 = "GetWindowPlacement";
     priv fn placement_put(h: u64, p: u64) -> i32 = "SetWindowPlacement";
     priv fn brush(c: u32) -> u64 = "CreateSolidBrush";
+    priv fn catch(h: u64) -> u64 = "SetCapture";
+    priv fn uncatch() -> i32 = "ReleaseCapture";
+    priv fn paint_now(h: u64) -> i32 = "UpdateWindow";
+    priv fn fill(dc: u64, shape: u64, brush: u64) -> i32 = "FillRgn";
+    priv fn ink(dc: u64, c: u32) -> u32 = "SetTextColor";
+    priv fn ground(dc: u64, how: i32) -> i32 = "SetBkMode";
+    priv fn font(h: i32, w: i32, a: i32, b: i32, heavy: i32, i: u32, u: u32, s: u32, set: u32, o: u32, c: u32, q: u32, f: u32, name: u64) -> u64 = "CreateFontW";
+    priv fn take(dc: u64, what: u64) -> u64 = "SelectObject";
+    priv fn words(dc: u64, text: u64, n: i32, box: u64, how: u32) -> i32 = "DrawTextW";
     priv fn round(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> u64 = "CreateRoundRectRgn";
 }
 /// Left, top, width and height on the desktop.
@@ -14,13 +23,20 @@ pub shareable extern service Cargo {
 pub struct CgBox { x: f64, y: f64, w: f64, h: f64 }
 /// `seen` is what will be seen of it, `place` its real place with the unseen edges for the mouse.
 @derive(Copy)
-pub struct CgLand { seen: CgBox, place: CgBox, full: bool }
+pub struct CgLand { seen: CgBox, place: CgBox, full: bool, zone: u64 }
 /// The three windows: the card, the frame and its shade; the live picture in the card; and where the outline is now.
-pub struct CgState { card: u64 = 0, frame: u64 = 0, shade: u64 = 0, thumb: u64 = 0, wide: f64 = 0.0, tall: f64 = 0.0, to: Option<CgLand> = .None, now: Option<CgBox> = .None, drawn: Option<CgBox> = .None }
+pub struct CgState { card: u64 = 0, frame: u64 = 0, shade: u64 = 0, thumb: u64 = 0, wide: f64 = 0.0, tall: f64 = 0.0, to: Option<CgLand> = .None, now: Option<CgBox> = .None, drawn: Option<CgBox> = .None
+    // Where on the card the pointer holds it. The size each window had before it went into a zone: window, wide and tall in the zone, wide and tall before.
+    hold_x: f64 = 0.0, hold_y: f64 = 0.0, sizes: Vec<(u64, f64, f64, f64, f64)> = [], settle: Option<(u64, CgLand)> = .None, settle_at: f64 = 0.0
+    // The zone that was taken and when to offer the rest; the rooms after that; and whether the list of all windows comes back.
+    fill: u64 = 0, fill_at: f64 = 0.0, next: Vec<u64> = [], next_at: f64 = 0.0, again: bool = false, again_at: f64 = 0.0
+}
 
-priv const CG_WIDE: f64 = 230.0
-priv const CG_TALL: f64 = 150.0
-priv const CG_RIM: f64 = 5.0
+/// The card is the preview itself, lifted off: its name and under it the picture.
+priv const CG_WIDE: f64 = 234.0
+priv const CG_HEAD: f64 = 28.0
+priv const CG_TALL: f64 = 176.0
+priv const CG_RIM: f64 = 8.0
 
 /// Where something `w` by `h` lies that hangs on (x, y) by the middle of its title, all of it inside `room`.
 pub fn cg_land(w: f64, h: f64, x: f64, y: f64, room: CgBox) -> CgBox {
@@ -39,41 +55,86 @@ priv fn cg_screen(s: Screen, h: u64) -> (CgBox, CgBox, f64) needs { Os, std.Unsa
     let _ = Os.monitor_dpi(h, 0i32, m, m + 4)
     (all, work, get(m).to_f64())
 }
-/// Where window `h` goes when it is let go there. A maximised one stays maximised, so on its own screen it goes nowhere.
-priv fn cg_find(s: Screen, h: u64, x: f64, y: f64) -> Option<CgLand> needs { Os, Shell, Cargo, Carry, std.Unsafe } {
+/// Screens at the left of the main one or above it have places below 0.
+priv fn cg_point(x: f64, y: f64) -> u64 { ((x + 4294967296.0).to_u64() & 0xFFFFFFFF) | (((y + 4294967296.0).to_u64() & 0xFFFFFFFF) << 32) }
+/// The unseen edges of a window: left, top, right and below. A maximised or hidden one does not tell; then those are taken that Windows gives most.
+priv fn cg_edges(s: Screen, h: u64) -> (f64, f64, f64, f64) needs { Shell, Carry, std.Unsafe } {
     let p = s.m + 3104
-    // Screens at the left of the main one or above it have places below 0.
-    let point = ((x + 4294967296.0).to_u64() & 0xFFFFFFFF) | (((y + 4294967296.0).to_u64() & 0xFFFFFFFF) << 32)
-    let (was, to) = (Cargo.screen_of(h, 2u32), Os.monitor(point, 2u32))
-    let (old_all, _, old_dpi) = cg_screen(s, was)
-    let (new_all, work, dpi) = cg_screen(s, to)
+    if Shell.small(h) != 0i32 || Carry.zoomed(h) != 0i32 { return if Shell.long(h, -16i32) & 0x40000i64 != 0i64 { (7.0, 0.0, 7.0, 7.0) } else { (0.0, 0.0, 0.0, 0.0) } }
+    if Shell.rect(h, p + 64) == 0i32 || Shell.attribute(h, 9u32, p + 80, 16u32) != 0i32 { return (0.0, 0.0, 0.0, 0.0) }
+    let (r, q) = (cg_box(p + 64), cg_box(p + 80))
+    (std.f64.max(q.x - r.x, 0.0), std.f64.max(q.y - r.y, 0.0), std.f64.max(r.x + r.w - q.x - q.w, 0.0), std.f64.max(r.y + r.h - q.y - q.h, 0.0))
+}
+priv fn cg_around(q: CgBox, e: (f64, f64, f64, f64), k: f64) -> CgBox { CgBox { x: q.x - e.0 * k, y: q.y - e.1 * k, w: q.w + (e.0 + e.2) * k, h: q.h + (e.1 + e.3) * k } }
+/// Into a zone of the screen part `work`.
+priv fn cg_into(s: Screen, h: u64, z: u64, work: CgBox) -> Option<CgLand> needs { Shell, Carry, std.Unsafe } {
+    let seen = zone_box(z, work)
+    .Some(CgLand { seen, place: cg_around(seen, cg_edges(s, h), 1.0), full: false, zone: z })
+}
+/// Where window `h` goes when it is let go there: into a zone at the edges, elsewhere in its usual size, also when it was maximised.
+priv fn cg_find(b: Bar, h: u64, x: f64, y: f64) -> Option<CgLand> needs { Os, Shell, Cargo, Carry, std.Unsafe } {
+    let p = b.s.m + 3104
+    let (was, to) = (Cargo.screen_of(h, 2u32), Os.monitor(cg_point(x, y), 2u32))
+    let (old_all, _, old_dpi) = cg_screen(b.s, was)
+    let (new_all, work, dpi) = cg_screen(b.s, to)
     wipe(p, 96)
     put(p, 44u32)
     if Cargo.placement(h, p) == 0i32 { return .None }
-    let small = Shell.small(h) != 0i32
-    let full = Carry.zoomed(h) != 0i32 || (small && get(p + 4) & 2u32 != 0u32)
-    if full && !small && was == to { return .None }
+    let hidden = Shell.small(h) != 0i32 || Carry.zoomed(h) != 0i32
     let place = cg_box(p + 28)
-    let (l, t, r, b) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
-    if !small && !full {
+    let e = cg_edges(b.s, h)
+    if !hidden {
         if Shell.rect(h, p + 64) == 0i32 { return .None }
         place = cg_box(p + 64)
         // A full-screen window stays one.
         if place.x == old_all.x && place.y == old_all.y && place.w == old_all.w && place.h == old_all.h {
             if was == to { return .None }
-            return .Some(CgLand { seen: new_all, place: new_all, full: false })
-        }
-        if Shell.attribute(h, 9u32, p + 80, 16u32) == 0i32 {
-            let q = cg_box(p + 80)
-            l = std.f64.max(q.x - place.x, 0.0)
-            t = std.f64.max(q.y - place.y, 0.0)
-            r = std.f64.max(place.x + place.w - q.x - q.w, 0.0)
-            b = std.f64.max(place.y + place.h - q.y - q.h, 0.0)
+            return .Some(CgLand { seen: new_all, place: new_all, full: false, zone: 0 })
         }
     }
     let k = dpi / std.f64.max(old_dpi, 1.0)
-    let seen = cg_land((place.w - l - r) * k, (place.h - t - b) * k, x, y, work)
-    .Some(CgLand { seen: if full { work } else { seen }, place: CgBox { x: seen.x - l * k, y: seen.y - t * k, w: seen.w + (l + r) * k, h: seen.h + (t + b) * k }, full })
+    let z = zone_at(x, y, new_all, dpi / 96.0)
+    if z != 0 && z != ZONE_ALL { let seen = zone_box(z, work); return .Some(CgLand { seen, place: cg_around(seen, e, k), full: false, zone: z }) }
+    let (w, t) = ((place.w - e.0 - e.2) * k, (place.h - e.1 - e.3) * k)
+    // Taken out of a zone it gets the size back that it had before.
+    for o in b.cg.sizes { if o.0 == h && !hidden && std.f64.abs(o.1 - place.w) < 4.0 && std.f64.abs(o.2 - place.h) < 4.0 { w = o.3; t = o.4 } }
+    let seen = cg_land(w, t, x, y, work)
+    .Some(CgLand { seen: if z == ZONE_ALL { work } else { seen }, place: cg_around(seen, e, k), full: z == ZONE_ALL, zone: z })
+}
+/// Puts it there, and remembers what size it had.
+priv fn cg_put(mut b: Bar, h: u64, l: CgLand) needs { Os, Com, Shell, Cargo, Carry, Keys, Inside, std.Unsafe } {
+    let size: Option<(f64, f64)> = .None
+    if l.zone != 0 && l.zone != ZONE_ALL {
+        for o in b.cg.sizes { if o.0 == h { size = .Some((o.3, o.4)) } }
+        if Shell.small(h) == 0i32 && Carry.zoomed(h) == 0i32 {
+            if zo_frame(b.s, h) is .Some(q) {
+                // From zone to zone the size before the first one counts.
+                let zoned = false
+                if Shell.rect(h, b.s.m) != 0i32 { let r = cg_box(b.s.m); for o in b.cg.sizes { if o.0 == h && std.f64.abs(o.1 - r.w) < 4.0 && std.f64.abs(o.2 - r.h) < 4.0 { zoned = true } } }
+                if !zoned { size = .Some((q.w, q.h)) }
+            }
+        }
+    }
+    b.cg.sizes = [o for o in b.cg.sizes if o.0 != h]
+    if b.cg.sizes.len() > 60 { b.cg.sizes = [] }
+    if !cg_move(b.s, h, l) { b.notices.push(Notice { title: "This window stays where it is", text: "It runs as administrator" }); return }
+    if size is .Some(z) { b.cg.sizes.push((h, l.place.w, l.place.h, z.0, z.1)) }
+    raise_moved(b, h)
+    if !l.full { b.cg.settle = .Some((h, l)); b.cg.settle_at = b.s.now() + 0.3 }
+}
+/// Only the keyboard: restoring it here would undo that it was just maximised.
+priv fn raise_moved(b: Bar, h: u64) needs { Shell, Keys, Inside, std.Unsafe } { give_keyboard(b.s, h) }
+/// Its unseen edges are known only once it stands there. Then its visible frame is laid exactly where the outline was.
+priv fn cg_settle(mut b: Bar) needs { Os, Shell, Carry, std.Unsafe } {
+    let .Some(o) = b.cg.settle else { return }
+    let (h, l) = (o.0, o.1)
+    b.cg.settle = .None
+    if Shell.small(h) != 0i32 || Carry.zoomed(h) != 0i32 { return }
+    let .Some(q) = zo_frame(b.s, h) else { return }
+    if std.f64.abs(q.x - l.seen.x) + std.f64.abs(q.y - l.seen.y) + std.f64.abs(q.w - l.seen.w) + std.f64.abs(q.h - l.seen.h) < 1.5 { return }
+    let r = cg_around(l.seen, cg_edges(b.s, h), 1.0)
+    let _ = Os.place(h, 0i64, r.x.to_i32(), r.y.to_i32(), r.w.to_i32(), r.h.to_i32(), 0x4014u32)
+    for i in 0..b.cg.sizes.len() { if b.cg.sizes[i].0 == h { b.cg.sizes[i].1 = r.w; b.cg.sizes[i].2 = r.h } }
 }
 /// False when Windows does not allow it, because the program runs as administrator.
 priv fn cg_move(s: Screen, h: u64, to: CgLand) -> bool needs { Os, Shell, Cargo, Carry, std.Unsafe } {
@@ -112,7 +173,7 @@ priv fn cg_window(b: Bar, alpha: u8) -> u64 needs { Os, Cargo, std.Unsafe } {
     if h != 0 && alpha < 255u8 { let _ = Os.see_through(h, 0u32, alpha, 2u32) }
     h
 }
-priv fn cg_begin(mut b: Bar, w: i64) needs { Os, Cargo, std.Unsafe } {
+priv fn cg_begin(mut b: Bar, w: i64) needs { Os, Cargo, std.Unsafe, Shell } {
     if b.cg.card == 0 { b.cg.shade = cg_window(b, 38u8); b.cg.frame = cg_window(b, 235u8); b.cg.card = cg_window(b, 255u8) }
     b.cg.to = .None
     b.cg.now = .None
@@ -129,32 +190,66 @@ priv fn cg_begin(mut b: Bar, w: i64) needs { Os, Cargo, std.Unsafe } {
         wide = std.f64.max(get_i(m + 520).to_f64(), 1.0)
         tall = std.f64.max(get_i(m + 524).to_f64(), 1.0)
     }
-    let f = std.f64.min(CG_WIDE / wide, CG_TALL / tall)
-    let (tw, th, rim) = (std.f64.max(wide * f, 60.0) * k, std.f64.max(tall * f, 40.0) * k, CG_RIM * k)
-    b.cg.wide = tw + rim * 2.0
-    b.cg.tall = th + rim * 2.0
+    b.cg.wide = CG_WIDE * k
+    b.cg.tall = CG_TALL * k
+    // As large as fits under the name, in the middle.
+    let (rw, rh, rim) = ((CG_WIDE - CG_RIM * 2.0) * k, (CG_TALL - CG_HEAD - CG_RIM) * k, CG_RIM * k)
+    let f = std.f64.min(rw / wide, rh / tall)
+    let (tw, th) = (wide * f, tall * f)
+    let (tx, ty) = (rim + (rw - tw) / 2.0, CG_HEAD * k + (rh - th) / 2.0)
     if b.cg.thumb != 0 {
         wipe(m, 48)
         put(m, 13u32)
-        put_i(m + 4, rim.to_i32())
-        put_i(m + 8, rim.to_i32())
-        put_i(m + 12, (rim + tw).to_i32())
-        put_i(m + 16, (rim + th).to_i32())
+        put_i(m + 4, tx.to_i32())
+        put_i(m + 8, ty.to_i32())
+        put_i(m + 12, (tx + tw).to_i32())
+        put_i(m + 16, (ty + th).to_i32())
         std.ffi.MutPtr.from_raw<u8>(m + 36).write(255u8)
         std.ffi.MutPtr.from_raw<u8>(m + 37).write(1u8)
         let _ = Os.thumb_set(b.cg.thumb, m)
     }
     let round = (std.f64.max(b.goo.round, 4.0) * k * 1.4).to_i32()
     let _ = Os.region_set(b.cg.card, Cargo.round(0i32, 0i32, b.cg.wide.to_i32() + 1i32, b.cg.tall.to_i32() + 1i32, round, round), 0i32)
+    b.cg.hold_x = std.f64.clamp(b.cg.hold_x, 12.0, CG_WIDE - 12.0)
+    b.cg.hold_y = std.f64.clamp(b.cg.hold_y, 8.0, CG_TALL - 8.0)
+    let (x, y) = (b.s.x.to_f64() + b.px * k, b.s.y.to_f64() + b.raw * k)
+    let _ = Os.place(b.cg.card, -1i64, (x - b.cg.hold_x * k).to_i32(), (y - b.cg.hold_y * k).to_i32(), b.cg.wide.to_i32(), b.cg.tall.to_i32(), 0x50u32)
+    cg_paint(b, w)
 }
-priv fn cg_end(mut b: Bar) needs { Os } {
+/// The red rim, the dark card and the name on it. Nothing covers the card, so once is enough.
+priv fn cg_paint(b: Bar, w: i64) needs { Os, Shell, Cargo, std.Unsafe } {
+    let (m, k, h) = (b.s.m, b.s.scale, b.cg.card)
+    let _ = Cargo.paint_now(h)
+    let dc = Os.dc(h)
+    if dc == 0 { return }
+    let (rim, round) = ((2.0 * k).to_i32(), ((std.f64.max(b.goo.round, 4.0) * 1.4 - 3.0) * k).to_i32())
+    let inside = Cargo.round(rim, rim, b.cg.wide.to_i32() - rim + 1i32, b.cg.tall.to_i32() - rim + 1i32, round, round)
+    let dark = Cargo.brush(if b.s.light { 0xE6E8F2u32 } else { 0x08052Au32 })
+    let _ = Cargo.fill(dc, inside, dark)
+    let _ = Os.delete(inside)
+    let _ = Os.delete(dark)
+    let _ = put_text(m + 1024, 40, "Segoe UI")
+    let font = Cargo.font((0.0 - 13.0 * k).to_i32(), 0i32, 0i32, 0i32, 600i32, 0u32, 0u32, 0u32, 1u32, 0u32, 0u32, 5u32, 0u32, m + 1024)
+    let old = Cargo.take(dc, font)
+    let _ = Cargo.ground(dc, 1i32)
+    let _ = Cargo.ink(dc, if b.s.light { 0x2A1A20u32 } else { 0xDCE6EFu32 })
+    let n = Shell.title(w.to_u64(), m + 1024, 200i32)
+    for (i, v) in [(0u64, 12.0 * k), (1u64, 2.0 * k), (2u64, b.cg.wide - 12.0 * k), (3u64, CG_HEAD * k)] { put_i(m + i * 4, v.to_i32()) }
+    // One line, in the middle of its height, with dots where it is cut.
+    let _ = Cargo.words(dc, m + 1024, n, m, 0x8824u32)
+    let _ = Cargo.take(dc, old)
+    let _ = Os.delete(font)
+    let _ = Os.dc_free(h, dc)
+}
+priv fn cg_end(mut b: Bar) needs { Os, Cargo } {
+    let _ = Cargo.uncatch()
     if b.cg.thumb != 0 { let _ = Os.thumb_end(b.cg.thumb); b.cg.thumb = 0 }
     for h in [b.cg.card, b.cg.frame, b.cg.shade] { if h != 0 { let _ = Os.show(h, 0i32) } }
     b.cg.now = .None
     b.cg.drawn = .None
 }
 /// In every picture while a window is carried.
-priv fn carry_window(mut b: Bar) needs { Os, Shell, Cargo, Carry, Keys, Inside, std.Unsafe } {
+priv fn carry_window(mut b: Bar) needs { Os, Shell, Cargo, Carry, Keys, Inside, std.Unsafe, Com, Sides } {
     let (h, k) = (b.carry.window.to_u64(), b.s.scale)
     let (x, y) = (b.s.x.to_f64() + b.px * k, b.s.y.to_f64() + b.raw * k)
     let gone = Shell.rect(h, b.s.m) == 0i32 || Shell.key(27i32) < 0i16
@@ -164,18 +259,21 @@ priv fn carry_window(mut b: Bar) needs { Os, Shell, Cargo, Carry, Keys, Inside, 
         b.carry.window = 0i64
         b.carry.held = false
         b.rescan = b.s.now() + 0.2
+        // The list of all windows comes back for the next one, unless the rest of a screen is offered first.
+        if b.cg.again { b.cg.again = false; b.cg.again_at = b.s.now() + 0.5 }
         if gone { return }
         if to is .Some(l) {
-            if cg_move(b.s, h, l) { raise(b, h.to_i64()) } else { b.notices.push(Notice { title: "This window stays where it is", text: "It runs as administrator" }) }
+            cg_put(mut b, h, l)
+            if zone_rest(l.zone).len() > 0 { b.cg.again_at = 0.0; zo_taken(mut b, l.zone, x, y) }
         }
         return
     }
     // Back over the bar it goes nowhere.
     let back = b.px >= 0.0 && b.px <= b.s.wide() && std.f64.abs(b.py - b.goo.y) <= HALF + 10.0
-    b.cg.to = if back { .None } else { cg_find(b.s, h, x, y) }
+    b.cg.to = if back { .None } else { cg_find(b, h, x, y) }
     if b.cg.to is .Some(l) {
         // It opens out of the card and glides from place to place.
-        let from = if b.cg.now is .Some(n) { n } else { CgBox { x: x - b.cg.wide / 2.0, y: y - 20.0, w: b.cg.wide, h: b.cg.tall } }
+        let from = if b.cg.now is .Some(n) { n } else { CgBox { x: x - b.cg.hold_x * k, y: y - b.cg.hold_y * k, w: b.cg.wide, h: b.cg.tall } }
         let f = if b.lo.still { 1.0 } else { 0.24 }
         let n = CgBox { x: from.x + (l.seen.x - from.x) * f, y: from.y + (l.seen.y - from.y) * f, w: from.w + (l.seen.w - from.w) * f, h: from.h + (l.seen.h - from.h) * f }
         b.cg.now = .Some(n)
@@ -186,7 +284,7 @@ priv fn carry_window(mut b: Bar) needs { Os, Shell, Cargo, Carry, Keys, Inside, 
         b.cg.drawn = .None
         for w in [b.cg.frame, b.cg.shade] { let _ = Os.show(w, 0i32) }
     }
-    let _ = Os.place(b.cg.card, -1i64, (x - b.cg.wide / 2.0).to_i32(), (y - 20.0 * k).to_i32(), b.cg.wide.to_i32(), b.cg.tall.to_i32(), 0x50u32)
+    let _ = Os.place(b.cg.card, -1i64, (x - b.cg.hold_x * k).to_i32(), (y - b.cg.hold_y * k).to_i32(), b.cg.wide.to_i32(), b.cg.tall.to_i32(), 0x50u32)
 }
 priv fn cg_outline(mut b: Bar, n: CgBox) needs { Os, Cargo } {
     if b.cg.drawn is .Some(d) { if std.f64.abs(d.x - n.x) + std.f64.abs(d.y - n.y) + std.f64.abs(d.w - n.w) + std.f64.abs(d.h - n.h) < 1.0 { return } }

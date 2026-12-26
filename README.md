@@ -11,8 +11,9 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 - Islands for disks, memory, processor, apps, music, AI limits, the tray and the clock. Drag them into any order, or switch them off.
 - The first start puts the bar together with you: tick an island, and a tendril of blood runs down and forms it. Right-click the bar and choose Customize to do it again.
 - At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
-- Live previews of windows. Pull one off the bar, or out of Alt+Tab: a small live picture hangs on the pointer, an outline shows where the window will stand, and
-  it moves when you let go. Escape leaves it where it was.
+- Live previews of windows. Pull one off the bar, or out of Alt+Tab, and drop it on any screen. An outline shows where it will stand; Escape leaves it where it was.
+- At a side it takes half of the screen, in a corner a quarter, at the top all of it, and the rest of the screen is offered to your other windows.
+- All windows as live pictures, open until you are done putting them in order: right-click the bar, All windows, or Win+Tab if you switch that on.
 - Right-click an app to pin it, end it, hide it or give it another icon. Ctrl + right-click does the same for tray icons.
 
 **Start and search**

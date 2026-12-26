@@ -104,6 +104,11 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
                     if !down { number = 0i64 }
                     else if win && !alt && !ctrl && !shift { hold = true; if number == 0i64 { tell = if key == 0x41u32 { 604u32 } else if key == 0x42u32 { 605u32 } else { 606u32 } }; number = 8i64 }
                 }
+                // Win+Tab: the list of all windows that stays open.
+                if key == 9u32 && all & WANTS_TABS != 0i64 {
+                    if !down { number = 0i64 }
+                    else if win && !alt && !ctrl && !shift { hold = true; if number == 0i64 { tell = 607u32 }; number = 8i64 }
+                }
                 if loud && down && !win && !alt && all & WANTS_VOLUME != 0i64 { hold = true; tell = if key == 0xAFu32 { 601u32 } else if key == 0xAEu32 { 602u32 } else { 603u32 } }
                 if key == 0x56u32 && all & WANTS_CLIPS != 0i64 {
                     if !down { number = 0i64 }

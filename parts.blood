@@ -69,6 +69,7 @@ priv fn parts_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, T
     else if id < 5009000 { qk_press(mut b, i, id) }
     else if id < 5010000 { hm_press(mut b, i); return }
     else if id < 5011000 { br_press(mut b, i, id, k) }
+    else if id == ZO_ALL { shut(mut b); b.cg.again_at = b.s.now() + 0.25 }
     save(b)
     b.unwritten = true
     b.stale = true

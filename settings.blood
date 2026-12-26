@@ -86,7 +86,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
             rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", c.keys), "Start, Win+1 to 9, Win+A, Win+B, Win+S"))
             rows.push(with_note(Row.switch(CLIPS_KEY, "Win+V", c.clips_key), if c.clips { "What you copied" } else { "Needs \u{201C}Remember what I copy\u{201D}, under Privacy" }))
             rows.push(with_note(Row.switch(VOLUME_KEYS, "Volume keys", c.volume), "The bar shows the volume instead of Windows"))
-            rows.push(with_note(Row.switch(TABS_SWITCH, "Alt+Tab", c.tabs), "Live windows; type to filter, Delete closes"))
+            rows.push(with_note(Row.switch(TABS_SWITCH, "Alt+Tab and Win+Tab", c.tabs), "Every window, live. Win+Tab stays open"))
         }
         if main && c.keys {
             rows.push(Row.text("Which of them the bar takes. The others stay with Windows", ""))
