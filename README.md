@@ -47,7 +47,7 @@ The bar never goes online: it has no updater and no account, and links no networ
 
 ## Size and use
 
-One file of 2 MB that needs nothing besides Windows. The main bar took 1.1% of one core on average, measured on 26 December 2026 over 150 seconds with nobody
+One file of 2 MB that needs nothing besides Windows. The main bar took 1.7% of one core on average, measured on 26 December 2026 over 150 seconds with nobody
 at the PC (12 threads, two screens, two bars). While the blood moves it uses more.
 
 ## Build
