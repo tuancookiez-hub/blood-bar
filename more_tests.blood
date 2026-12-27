@@ -24,3 +24,8 @@ test "time with programs" {
     assert l.len() == 1 && l[0].name == "b" && hours_words(5400.0) == "1 h 30 min"
 }
 test "colours by daylight" { assert daylight(0x80efe6dcu32) == 0x802b1214u32 && daylight(0xff123456u32) == 0xff123456u32 }
+test "without an AI program its island stays away" {
+    assert limits_empty([("Claude", 0u32, true), ("no data", 0u32, false)])
+    assert !limits_empty([("Claude", 0u32, true), ("12%", 0u32, true), ("5h", 0u32, false)])
+    assert !limits_empty([("Claude", 0u32, true), ("no data", 0u32, false), ("Codex", 0u32, true), ("4%", 0u32, true)])
+}

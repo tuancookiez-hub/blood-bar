@@ -28,3 +28,4 @@ test "a limit is told once for each step" {
     assert !tell_limit(mut t, "week", Limit { used: 1.0, ends: 90000.0 })
     assert tell_limit(mut t, "week", Limit { used: 85.0, ends: 90000.0 }) && tell_limit(mut t, "5 hour", Limit { used: 85.0, ends: 90000.0 })
 }
+test "trying takes no keys that were on before" { assert keys_new(6i64, 6i64) == 0i64 && keys_new(7i64, 6i64) == 1i64 && keys_new(6i64, 0i64) == 6i64 }

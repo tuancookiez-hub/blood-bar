@@ -39,7 +39,7 @@ priv struct Bar {
     // The apps that live with the music. None until the user has dragged one in or out.
     players: Option<Vec<str>>
     // Alt+Tab, and what the watcher of the keys was started for.
-    switch: Switch, keys_sent: i64
+    switch: Switch, keys_sent: i64, keys_held: i64
     // How far the bar has sunk, 0 to 1, until when it was needed, and whether a window is in its way.
     sink: Spring, sink_done: bool, up_at: f64, way: bool, way_next: f64, keeps_room: bool
     // The notifications, and the page of the settings.
@@ -96,7 +96,7 @@ priv struct Bar {
 }
 priv const HELP: str = "bloodbar [option]
   (nothing)         start the way it is set
-  --try             beside the Windows taskbar, whatever is set
+  --try             beside the Windows taskbar, no keys taken, whatever is set
   --replace         in its place, whatever is set
   --restore         bring the Windows taskbar back
   --say TITLE TEXT  show a message above the running bar
@@ -142,6 +142,7 @@ pub fn main() -> u8 {
         for a in args { if a.starts_with("--pointer=") { let f = a.replace("--pointer=", "").split(","); if f.len() == 2 { b.s.pretend = .Some((std.num.parse_f64(f[0]) ?? 0.0, std.num.parse_f64(f[1]) ?? 0.0)) } } }
         // For tests: a screen of this width.
         for a in args { if a.starts_with("--narrow=") { b.narrow = std.num.parse_f64(a.replace("--narrow=", "")) ?? 0.0; arrange(mut b) } }
+        if args.contains("--try") { b.keys_held = keys_chosen(b) }
         let plain = !args.contains("--list") && !args.contains("--test") && side == ""
         if side != "" && args.contains("--whole") { b.s.whole = true; strip_take(b.s, op_room(b)); b.s.broken = true }
         b.sides_whole = b.conf.replace
@@ -179,7 +180,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -255,6 +256,8 @@ priv fn look_at_numbers(mut b: Bar) needs { Shell, std.Unsafe, Care, Os } {
 }
 
 /// The Claude island: words, their colours, and which are bold. A number that may be out of date is dim.
+/// Is there only a name, and nothing known about it?
+pub fn limits_empty(plan: Vec<(str, u32, bool)>) -> bool { plan.len() == 2 && plan[1].0 == "no data" }
 priv fn look_at_claude(mut b: Bar) needs { Os, Com, Shell, std.sys.Env, std.Unsafe } {
     b.claude.look(b.s)
     let now = date_now(b.s)
@@ -316,6 +319,8 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let claude = PAD * 2.0 - 6.0
     for (word, _, bold) in b.plan { claude = claude + b.s.width(if bold { 13.0 } else { 12.5 }, if bold { 600i32 } else { 400i32 }, word) + if bold { 9.0 } else { 4.0 } }
     if st_as(b) > 0 { claude = st_plan(mut b, PAD * 2.0 - 6.0, 0u32) }
+    // Who uses no AI program needs no island that says so. It can be seen while the islands are chosen.
+    if limits_empty(b.plan) && !b.br.cleared { claude = 0.0 }
     b.pins = tray_pins(b).len()
     // The arrow, the pinned icons, the speaker and the quick settings have an island of their own.
     let signs = (if b.replaced { b.pins + 1 } else { 0 }) + (if b.sound.any() { 1u64 } else { 0u64 }) + 1

@@ -1,82 +1,126 @@
-# Blood Bar
+<h1 align="center">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/banner.png">
+  <img src="docs/assets/banner.webp" width="100%" alt="Blood Bar. A drop falls onto black glass, spreads into a pool, and the name stands up out of it in wet red letters.">
+</picture>
+</h1>
 
-A taskbar for Windows 11 made of liquid blood, written in [Blood](https://github.com/anomalyco/blood). It can stand beside the Windows
-taskbar or take its place. The only other language in here is the shader, `win/blood.hlsl`.
+**Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
+Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
 
-**State: 0.2, early.** It has run on one computer so far. [FEATURES.md](FEATURES.md) lists every feature and which of them were tried.
+One file of 2.4 MB. Free, open source, and it never goes online.
 
-## What it does
+[Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
-**The bar**
-- Islands for disks, memory, processor, apps, music, AI limits, the tray and the clock. Drag them into any order, or switch them off.
-- The first start puts the bar together with you: tick an island, and a tendril of blood runs down and forms it. Right-click the bar and choose Onboarding to do it again.
-- At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
-- Live previews of windows. Pull an icon up out of the bar, or a window out of its preview or Alt+Tab, and drop it on any screen. An outline shows where it will stand; Escape leaves it where it was.
-- At a side it takes half of the screen, in a corner a quarter, at the top all of it. A strip of layouts at the top of the screen offers halves, thirds and quarters.
-  The part that is still empty then shows your other windows: click the one that goes there.
-- All windows as live pictures, open until you are done putting them in order: right-click the bar, All windows, or Win+Alt+Tab. Win+Tab and its desktops stay with Windows.
-- The onboarding has a tab for each section and can be left at any time. It puts the bar together by dragging: the order of the islands, and which apps live on the apps or the music island.
-- The pencil in the quick settings opens the tiles you do not use beside them: drag tiles in, out, or into order.
-- Hiding the taskbar, the Windows key, Alt+Tab and Win+Alt+Tab are separate switches in the first setup and under Settings, Shortcuts. All are off until you want them.
-- Right-click an app to pin it, end it, hide it or give it another icon. Ctrl + right-click does the same for tray icons.
+<img src="docs/assets/stretch.webp" width="100%" alt="The pointer pulls a strand of blood out of the bar until it snaps back.">
 
-**Start and search**
-- A grid of programs with your own pins, and search through programs, Windows settings and your files by name.
-- Sums (`15% of 80`), timers (`timer 10`), quiet time (`focus 25`), a colour picker (`colour`) and web searches, which open in your browser.
+<h2 id="get-it"><img src="docs/assets/get.webp" width="100%" alt="Get it"></h2>
 
-**Clock, messages and music**
-- A calendar with your own appointments and `.ics` files, reminders, a to-do list and timers.
-- Messages part the islands, and tendrils of blood fill the gap. Right-click a message to quiet its app.
-- The song with its place in time, a list of players, and volume for every program.
-
-**Tools**
-- A running timer has its own island, with pause. The song and its buttons are at the top of the clock's panel.
-- Quick settings as tiles and thick sliders: volume, microphone, brightness, dark mode, power, Wi-Fi and Bluetooth where the PC has them.
-- Clipboard history, opened from Start, the quick settings or Win+V, for texts, and for pictures and files if you want.
-- Limits of Claude and Codex, and of your own `limits.json`, as numbers or rings. Screen time per program and day.
-- Alt+Tab with live windows, in the middle of the screen and there at once, without an animation. Win+B puts the keyboard on the bar, and screen readers get names for everything on it.
-
-**Looks**
-- Four colours of blood, one of your own, or glass over your blurred wallpaper. Dark and light, four sizes, other typefaces, three kinds of motion.
-
-These are off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time, the Windows key, Win+V, the
-volume keys, Alt+Tab and hiding. File names are read from your user folder while Start is open and kept in memory; that can be switched off.
-
-## Your taskbar comes back
-
-What the Windows taskbar was like is written down before it is hidden, and a second small process brings it back when the bar ends or
-crashes. By hand: `bloodbar --restore`.
-
-## Local only
-
-The bar never goes online: it has no updater and no account, and links no network library.
-
-## Size and use
-
-One file of 2 MB that needs nothing besides Windows. At rest the main bar takes about 1% of one core: 1.0 and 1.3% on average in two runs of 200 seconds, counted
-in processor cycles on 26 December 2026 with nobody at the mouse or keyboard (12 threads, two screens, two bars). While the blood moves it uses more: a message that slides in
-takes 20 to 30% of one core for a second or two.
-
-## Build
-
-There is no download yet. You need Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC;
-change them to yours.
+**[Download bloodbar.exe](https://github.com/tuancookiez-hub/blood-bar/releases/latest/download/bloodbar.exe)**, then try it first. In a terminal, where you saved it:
 
 ```
+.\bloodbar.exe --try        beside the Windows taskbar, no keys taken
+.\bloodbar.exe              the real thing: an onboarding asks what it may take over
+.\bloodbar.exe --install    copies it to your programs, with an entry in Start
+.\bloodbar.exe --quit       ends it
+```
+
+A double-click works too. No administrator is needed, and nothing is replaced until you switch it on.
+
+**Windows may warn you** about an unknown publisher, because the file is not signed: *More info*, then *Run anyway*. To check that you have the right file, compare
+`Get-FileHash .\bloodbar.exe` with the checksum on the [release page](https://github.com/tuancookiez-hub/blood-bar/releases/latest).
+
+To remove it, use *Installed apps* in Windows, or `bloodbar --uninstall`.
+
+<h2 id="what-it-does"><img src="docs/assets/does.webp" width="100%" alt="What it does"></h2>
+
+| | |
+|---|---|
+| <img src="docs/assets/message.webp" width="100%" alt="A message parts the islands of the bar."><br>**Messages part the bar.** Blood fills the gap. Right-click one to quiet its app. | <img src="docs/assets/quick.webp" width="100%" alt="Quick settings, with a volume slider that fills with blood."><br>**Quick settings, filled with blood.** Volume, brightness, dark mode, power, Wi-Fi and Bluetooth. |
+| <img src="docs/assets/start.webp" width="100%" alt="Start finds a program and works out 15% of 80."><br>**Start finds and counts.** Programs, settings, files, `15% of 80`, `timer 10`. | <img src="docs/assets/clips.webp" width="100%" alt="The clipboard history, opened from Start and searched."><br>**A clipboard that remembers.** Search what you copied. Off until you want it. |
+
+**Need a window somewhere else? Just pull it out.** Pull an icon up out of the bar, or a window out of its preview or Alt+Tab. Pick a layout at the top of the screen, then click
+what goes in the part that is still empty.
+
+<img src="docs/assets/pull.webp" width="100%" alt="A window is pulled out of its icon on a neck of blood, bursts free, and lands in a layout. The empty part offers the other windows.">
+
+- **Alt+Tab** with live windows. Type to filter, `Delete` closes.
+- **All windows** at once, open until you are done sorting: `Win+Alt+Tab`. `Win+Tab` and its desktops stay with Windows.
+- **Your day:** calendar, your own appointments and `.ics` files, reminders, to-dos and timers.
+- **Music:** the song, its place in time, and the volume of every program.
+- **Your PC:** disks, memory, processor, and the programs that use the most.
+- **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
+- **Every screen,** at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
+- **Keyboard and screen readers:** `Win+B` puts the keyboard on the bar, and everything on it has a name.
+
+Every feature, and which of them were tried: [FEATURES.md](FEATURES.md).
+
+<h2 id="make-it-yours"><img src="docs/assets/yours.webp" width="100%" alt="Make it yours"></h2>
+
+The first start puts the bar together with you. Tick an island, and a tendril of blood runs down and forms it. Drag it into any order. To do it again, right-click the bar and choose **Onboarding**.
+
+<img src="docs/assets/islands.webp" width="100%" alt="The onboarding: islands drain from the bar, come back one by one, and are dragged into order.">
+
+| | |
+|---|---|
+| <img src="docs/assets/glass.webp" width="100%" alt="The bar turns from blood to clear glass over a sunset."><br>**Or clear glass,** over your own wallpaper. | <img src="docs/assets/picker.webp" width="100%" alt="The bar opens in its middle and shows the colour under the pointer."><br>**Any colour you like,** even one picked from your screen. |
+| <img src="docs/assets/tiles.webp" width="100%" alt="The pencil opens a second panel, and tiles are dragged out and into order."><br>**Tap the pencil** and drag quick settings in, out, or into order. | **And the rest:** dark or light, four sizes, how round it is, the typeface, and how much it moves. |
+
+<h2 id="your-taskbar-comes-back"><img src="docs/assets/back.webp" width="100%" alt="Your taskbar comes back"></h2>
+
+- Hiding the taskbar, the Windows key, Alt+Tab and Win+Alt+Tab are **separate switches**, all off at first.
+- When you hide the taskbar, you have **30 seconds** to change your mind.
+- A second small process **brings it back** when Blood Bar ends or crashes.
+- By hand: `bloodbar --restore`.
+
+<h2 id="local-only"><img src="docs/assets/local.webp" width="100%" alt="Local only"></h2>
+
+**Everything stays on your PC.** No account, no tracking, no updater. The program links no network library, and a build that did would not be released. Web searches open in your
+own browser, and only when you click one.
+
+Off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time and `Win+V`.
+While Start is open it reads the names of files in your user folder, and keeps them in memory only. That can be switched off.
+
+There is no updater, so new versions are on the [releases page](https://github.com/tuancookiez-hub/blood-bar/releases).
+
+<h2 id="numbers"><img src="docs/assets/numbers.webp" width="100%" alt="Numbers"></h2>
+
+| | |
+|---|---|
+| Program | one file, 2.4 MB, nothing beside it |
+| Processor at rest | about 1% of one core |
+| While a message slides in | 20 to 30% of one core, for a second or two |
+
+**Early numbers from one PC,** a Ryzen 5 5600X with two screens, on 26 December 2026 with version 0.2. At rest means two runs of 200 seconds with nobody at the mouse or keyboard.
+
+<h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
+
+It is written in [Blood](https://blood-lang.org), all but the shader that draws the liquid, `win/blood.hlsl`. No browser inside, no game engine, no C.
+
+You need Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC; change them to yours.
+
+```powershell
+git clone https://github.com/tuancookiez-hub/blood-bar
+cd blood-bar
+powershell -ExecutionPolicy Bypass -File b.ps1 test
 powershell -ExecutionPolicy Bypass -File b.ps1 dist
-dist\bloodbar.exe
+.\dist\bloodbar.exe --try
 ```
 
-It is not signed, so Windows may warn about an unknown publisher when the file comes from somewhere else.
+<h2 id="not-done-yet"><img src="docs/assets/not-yet.webp" width="100%" alt="Not done yet"></h2>
 
-The welcome offers to put it with your programs, and so does `bloodbar --install`: with an entry in Start and in Installed apps, where you can remove it again.
-No administrator is needed. `bloodbar --try` starts it beside the normal taskbar, and `bloodbar --quit` ends it.
+**State: 0.3, early.** Expect rough edges.
 
-## Thanks and licence
+- It is in daily use on one PC. Installing, trying, replacing the taskbar, crashing and removing it were also tried on two clean virtual machines: Windows 11 on ARM and
+  Windows Server 2025.
+- Wi-Fi, Bluetooth and battery are built, but untried.
+- It is not signed.
 
-The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is
-under the GPL 3.0. So is this: see [LICENSE](LICENSE). An independent project, not connected with Smooth or Microsoft.
+Something broke? [Tell me](https://github.com/tuancookiez-hub/blood-bar/issues), with your version of Windows and how many screens you have.
 
-## Support
+<h2 id="credits"><img src="docs/assets/credits.webp" width="100%" alt="Credits"></h2>
+
+The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is under the GPL 3.0. So is this: see
+[LICENSE](LICENSE). An independent project, not connected with Smooth, Microsoft or the Blood team.
 
 <a href="https://ko-fi.com/tuandev"><img src="https://raw.githubusercontent.com/tuancookiez-hub/.github/main/assets/kofi.png" width="640" alt="Buy me a coffee: scan the code or click to open ko-fi.com/tuandev"></a>

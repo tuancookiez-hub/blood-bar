@@ -22,8 +22,17 @@ if (-not (Test-Path shaders.blood) -or (Get-Item shaders.blood).LastWriteTime -l
   }
   [IO.File]::WriteAllText("$PWD\shaders.blood", $text)
 }
-# The compiler's own runtime goes into the program: VCRUNTIME140.dll is not on every PC. The rest of it is part of Windows.
-$env:CCC_OVERRIDE_OPTIONS = '# x-lvcruntime x-lmsvcrt +-Wl,/NODEFAULTLIB:msvcrt.lib +-Wl,/NODEFAULTLIB:vcruntime.lib +-Wl,/NODEFAULTLIB:libucrt.lib +-llibcmt +-llibvcruntime +-lucrt'
+# The compiler's own runtime goes into the program: VCRUNTIME140.dll is not on every PC. Blood asks for the shared one by name, so a folder that is
+# looked at first has the one to build in under those names.
+$own = Join-Path ([IO.Path]::GetTempPath()) 'bb_runtime'
+New-Item -ItemType Directory -Force $own | Out-Null
+foreach ($pair in 'msvcrt=libcmt', 'vcruntime=libvcruntime', 'ucrt=libucrt') {
+  $asked, $built = $pair.Split('=')
+  $lib = $env:LIB.Split(';') | Where-Object { $_ } | ForEach-Object { [IO.Path]::Combine($_.Trim(), "$built.lib") } | Where-Object { [IO.File]::Exists($_) } | Select-Object -First 1
+  if (-not $lib) { Write-Output "There is no $built.lib in the build tools"; exit 1 }
+  [IO.File]::Copy($lib, [IO.Path]::Combine($own, "$asked.lib"), $true)
+}
+$env:LIB = "$own;$env:LIB"
 # `b.ps1 dist`: the finished program, with its icon and without a console window, as dist\bloodbar.exe
 if ($Words[0] -eq 'dist') {
   New-Item -ItemType Directory -Force dist | Out-Null
@@ -32,7 +41,14 @@ if ($Words[0] -eq 'dist') {
   & .\raw.exe --finish assets\bar.ico dist\bloodbar.exe
   $code = $LASTEXITCODE
   Remove-Item raw.exe
-  exit $code
+  if ($code -ne 0) { exit $code }
+  # What is handed out must not need the shared runtime, nor any library that goes online.
+  $needs = & "$L\bin\llvm-readobj.exe" --coff-imports dist\bloodbar.exe | Select-String '^\s+Name: (\S+\.dll)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+  if (-not $needs) { Write-Output 'Could not read which libraries it needs'; exit 1 }
+  $bad = $needs | Where-Object { $_ -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt|ws2_32|winhttp|wininet|urlmon)' }
+  if ($bad) { Write-Output "Not fit to hand out, it needs: $($bad -join ', ')"; exit 1 }
+  Write-Output "fit to hand out: $($needs.Count) libraries, all part of Windows"
+  exit 0
 }
 & blood @Words
 exit $LASTEXITCODE
