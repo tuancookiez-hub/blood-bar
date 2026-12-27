@@ -95,16 +95,15 @@ priv fn flash_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Os, Com, std.Unsafe 
     if !b.apps[i].calls { return }
     b.s.block(cx - 19.0, y - 19.0, 38.0, 38.0, inner_round(b.goo.round, 4.0), fade(0xffff9d2eu32, flash_light(b.s.now() - b.apps[i].called)))
 }
-/// The count at the upper right of an icon, with a pale rim, so that it stands out on every colour of the bar.
+/// The count at the upper right of an icon, as large, as red and in the same place as on the Windows taskbar. Only a dot is a white one in the same circle.
 priv fn badge_draw(mut b: Bar, i: u64, cx: f64, y: f64) needs { Com, std.Unsafe } {
     let t = b.apps[i].badge.clone()
     if t == "" { return }
-    let (x, top) = (cx + 11.0, y - 11.0)
-    if t == DOT { b.s.block(x - 5.5, top - 5.5, 11.0, 11.0, 5.5, 0xfffff3eeu32); b.s.block(x - 4.0, top - 4.0, 8.0, 8.0, 4.0, 0xffd3132cu32); return }
-    let w = std.f64.max(b.s.width(9.5, 700i32, t) + 7.0, 14.0)
-    b.s.block(x - w / 2.0 - 1.5, top - 8.5, w + 3.0, 17.0, 8.5, 0xfffff3eeu32)
-    b.s.block(x - w / 2.0, top - 7.0, w, 14.0, 7.0, 0xffd3132cu32)
-    b.s.write(x - w / 2.0 - 4.0, top - 8.0, w + 8.0, 16.0, 9.5, 700i32, 1i32, 0xffffffffu32, t)
+    let (x, top) = (cx + 10.0, y - 11.0)
+    b.s.block(x - 7.0, top - 7.0, 14.0, 14.0, 7.0, 0xfff35a5au32)
+    if t == DOT { b.s.block(x - 2.5, top - 2.5, 5.0, 5.0, 2.5, 0xffffffffu32); return }
+    let size = if t.len() == 1 { 11.5 } else if t.len() == 2 { 9.0 } else { 7.0 }
+    b.s.write(x - 12.0, top - 8.0, 24.0, 16.0, size, 600i32, 1i32, 0xffffffffu32, t)
 }
 
 // ---- the copy that reads ----
