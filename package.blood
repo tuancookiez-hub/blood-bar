@@ -1,6 +1,6 @@
 Package {
     name: "bloodbar"
-    version: "0.3.0"
+    version: "0.3.1"
     entry: "bloodbar.main"
     // Only Windows' own libraries, and no C. None of them is an internet library.
     ffi: Ffi {
@@ -34,6 +34,8 @@ Package {
             // cargo.blood
             "SetCapture", "ReleaseCapture", "UpdateWindow", "FillRgn", "SetTextColor", "SetBkMode", "CreateFontW", "SelectObject", "DrawTextW",
             "MonitorFromWindow", "GetWindowPlacement", "SetWindowPlacement", "CreateSolidBrush", "CreateRoundRectRgn",
+            // badges.blood, tray.blood
+            "SetPropW", "GetPropW", "RemovePropW",
             // finish.blood
             "BeginUpdateResourceW", "UpdateResourceW", "EndUpdateResourceW",
         ]

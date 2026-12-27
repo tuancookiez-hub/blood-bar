@@ -44,6 +44,7 @@ what goes in the part that is still empty.
 
 <img src="docs/assets/pull.webp" width="100%" alt="A window is pulled out of its icon on a neck of blood, bursts free, and lands in a layout. The empty part offers the other windows.">
 
+- **Icons tell you:** the count or dot a program puts on its taskbar icon, and an orange light when it wants attention.
 - **Alt+Tab** with live windows. Type to filter, `Delete` closes.
 - **All windows** at once, open until you are done sorting: `Win+Alt+Tab`. `Win+Tab` and its desktops stay with Windows.
 - **Your day:** calendar, your own appointments and `.ics` files, reminders, to-dos and timers.

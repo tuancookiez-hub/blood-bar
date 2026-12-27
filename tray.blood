@@ -20,6 +20,9 @@ pub shareable extern service TrayOs {
     priv fn allow(h: u64, m: u32, how: u32, out: u64) -> i32 = "ChangeWindowMessageFilterEx";
     priv fn may_come_up(pid: u32) -> i32 = "AllowSetForegroundWindow";
     priv fn under(point: u64) -> u64 = "WindowFromPoint";
+    priv fn mark(h: u64, name: u64, v: u64) -> i32 = "SetPropW";
+    priv fn mark_of(h: u64, name: u64) -> u64 = "GetPropW";
+    priv fn unmark(h: u64, name: u64) -> u64 = "RemovePropW";
     priv fn there(h: u64) -> i32 = "IsWindow";
     priv fn icon_free(i: u64) -> i32 = "DestroyIcon";
     priv fn icon_parts(i: u64, out: u64) -> i32 = "GetIconInfo";
@@ -232,6 +235,10 @@ priv fn tray_open(mut b: Bar, ask: bool) needs { Os, Shell, Care, TrayOs, std.Un
     // Programs that run as administrator may talk to it too.
     let _ = TrayOs.allow(h, 0x4Au32, 1u32, 0)
     let _ = Os.place(h, -1i64, 0i32, 0i32, 0i32, 0i32, 0x13u32)
+    // Where programs send the counts for their buttons. Explorer gets them as before, and badges.blood reads them there.
+    let _ = put_text(name, 60, "TaskbandHWND")
+    let band = TrayOs.mark_of(real[0], name)
+    if band != 0 { let _ = TrayOs.mark(h, name, band) }
     // Some programs look for the notification area inside.
     let _ = put_text(name, 20, "Static")
     let _ = Os.window(0u32, name, 0, 0x40000000u32, 0i32, 0i32, 0i32, 0i32, h, 0, module, 0)
@@ -251,6 +258,8 @@ priv fn tray_front(mut b: Bar, now: f64) needs { Os, TrayOs, std.Unsafe } {
 }
 priv fn tray_close(mut b: Bar) needs { Os, TrayOs, std.Unsafe } {
     if b.tray_window == 0 { return }
+    let _ = put_text(b.s.m + 1024, 60, "TaskbandHWND")
+    let _ = TrayOs.unmark(b.tray_window, b.s.m + 1024)
     let _ = Os.destroy(b.tray_window)
     b.tray_window = 0
     for i in b.tray { if i.picture != 0 { let _ = TrayOs.icon_free(i.picture) } }

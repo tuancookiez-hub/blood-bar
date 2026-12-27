@@ -48,7 +48,8 @@ Total: 111 feature lines, 105 planned and 6 left out.
 | [x] | Pinned and open apps, taken from the taskbar's pins at first | shown | 1 |
 | [x] | Click to open, switch or minimise; mark for open and active | shown | 1 |
 | [~] | Icon hops until the app's window appears | no | 1 |
-| [~] | App that wants attention lights up | no | 1 |
+| [x] | App that wants attention flashes orange, until it is opened | no | 1 |
+| [x] | The count or dot a program has on its taskbar icon, such as unread messages. Not Smooth's | no | 1 |
 | [~] | Live window previews on hover, close from there | no | 2 |
 | [~] | Drag a preview to move that window, also to another screen | no | 4 |
 | [~] | Drag apps to reorder | no | 2 |

@@ -169,11 +169,11 @@ pub fn keys_watch(pid: u64, wants: i64) needs { Os, Shell, Care, TrayOs, Keys, s
     }
     let _ = Keys.unhook(hook)
 }
-/// Starts or ends the watcher, as the user has it.
 /// The keys that are switched on in the settings.
 priv fn keys_chosen(b: Bar) -> i64 { (if b.conf.keys { WANTS_WIN | (if b.conf.key_n { WANTS_N } else { 0i64 }) | (if b.conf.key_a { WANTS_A } else { 0i64 }) | (if b.conf.key_b { WANTS_B } else { 0i64 }) | (if b.conf.key_s { WANTS_S } else { 0i64 }) } else { 0i64 }) | (if b.conf.tabs { WANTS_TABS } else { 0i64 }) | (if b.conf.is_on(WINTAB, false) { WANTS_WINTAB } else { 0i64 }) | (if b.conf.clips && b.conf.clips_key { WANTS_CLIPS } else { 0i64 }) | (if b.conf.volume { WANTS_VOLUME } else { 0i64 }) }
 /// `bloodbar --try` leaves alone what was switched on before it. Only what is switched on while trying is taken.
 pub fn keys_new(chosen: i64, held: i64) -> i64 { chosen - (chosen & held) }
+/// Starts or ends the watcher, as the user has it.
 priv fn keys_look(mut b: Bar, now: f64) needs { Os, Care, std.Unsafe } {
     let h = keys_window(b.s)
     b.keys_held = b.keys_held & keys_chosen(b)

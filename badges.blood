@@ -1,0 +1,255 @@
+/// The counts programs put on their button in the Windows taskbar, as Discord does for unread messages. Only Explorer is told of them, so a small copy
+/// of the program reads them off its buttons, the way a screen reader does. If Explorer hangs, that copy waits and not the bar. What it finds
+/// stands in the title of its unseen window: a line for each program, with the count or a dot, whether it calls, and its windows. The words themselves are not kept.
+namespace bloodbar
+
+priv const BADGES_WINDOW: str = "BloodBarBadges"
+priv const DOT: str = "\u{2022}"
+/// How long an icon flashes before the light stays on, in seconds.
+priv const FLASHES: f64 = 4.8
+
+/// What a program says about its sign, as short as it fits on an icon: the first number in it, or else a dot.
+pub fn badge_of(said: str) -> str {
+    if said.trim() == "" { return "" }
+    let n = ""
+    for c in signs(said) { if c >= 48u32 && c <= 57u32 { n.push_scalar(c) } else if n != "" { break } }
+    if n == "" { DOT } else if (std.text.parse_u64(n) ?? 1) == 0 { "" } else if n.len() > 2 { "99+" } else { n }
+}
+/// Discord counts one too few in these words: for one message it says "0 notifications", and from ten on "9". Without any it has words too.
+pub fn badge_told(id: str, says: str) -> str {
+    if !id.lower().starts_with("com.squirrel.discord") { return badge_of(says) }
+    if says == "No Notifications" { return "" }
+    let n = std.text.parse_u64(says.replace(" notifications", "")) ?? 100
+    if n == 100 { badge_of(says) } else if n >= 9 { "9+" } else { "${n + 1}" }
+}
+/// The taskbar puts its own words before those of the program: that it wants attention, or how far a download is. `own` are these words in the
+/// user's language, the one for attention first; %1 stands for a number. The answer is whether it wants attention, and what the program says.
+pub fn taskbar_says(help: str, own: Vec<str>) -> (bool, str) {
+    let (asks, rest) = (false, "")
+    for p in help.split(", ") {
+        let mine = false
+        for k in 0..own.len() {
+            let w = own[k].split("%1")
+            if own[k] == "" || !(if w.len() == 2 { p.len() > own[k].len() - 2 && p.starts_with(w[0]) && p.ends_with(w[1]) } else { p == own[k] }) { continue }
+            mine = true
+            if k == 0 { asks = true }
+        }
+        if !mine { if rest != "" { rest.push(", ") }; rest.push(p) }
+    }
+    (asks, rest)
+}
+/// What the reader tells of one program, and all of it taken apart again. No path can have these two signs in it, and control signs get lost on the way.
+pub fn sign_line(name: str, sign: str, asks: bool, windows: str) -> str { "$name|$sign|${if asks { "!" } else { "" }}|$windows<" }
+pub fn signs_told(text: str) -> Vec<Vec<str>> { [l.split("|") for l in text.split("<") if l != ""] }
+/// Is `id`, the way the taskbar names a program, this app?
+pub fn badge_fits(a: App, id: str) -> bool {
+    let t = id.lower()
+    if t == "" { return false }
+    if a.key == t || (a.id != "" && a.id.lower() == t) || same_program(a.key, t) { return true }
+    // Programs in Windows' own folders: {number of the folder}\folder\program.exe
+    if !t.starts_with("{") || !t.ends_with(".exe") { return false }
+    let parts = t.split("}")
+    parts.len() == 2 && parts[1].len() > 5 && a.key.ends_with(parts[1])
+}
+/// How bright the light behind an icon is, `since` seconds after the program asked for attention.
+pub fn flash_light(since: f64) -> f64 { if since < 0.0 || since >= FLASHES { 0.62 } else { 0.62 - 0.38 * std.f64.cos(since * 2.0 * std.f64.PI / 0.8) } }
+
+priv fn badges_window(s: Screen) -> u64 needs { Os, std.Unsafe } { let _ = put_text(s.m + 1024, 60, BADGES_WINDOW); Os.find_window(s.m + 1024, 0) }
+
+// ---- the bar ----
+priv struct BgState { next: f64 = 0.0, wait: f64 = 0.0 }
+/// Starts the copy that reads. Only the main bar does.
+priv fn badges_keep(mut b: Bar, now: f64) needs { Os, Care, std.Unsafe } {
+    if badges_window(b.s) != 0 || now < b.bg.wait { return }
+    b.bg.wait = now + 6.0
+    let _ = spawn(b.s, "--badges ${Care.own_number()}")
+}
+priv fn badges_look(mut b: Bar, now: f64) needs { Os, Shell, std.Unsafe } {
+    if now < b.bg.next { return }
+    b.bg.next = now + 0.5
+    let h = badges_window(b.s)
+    let text = ""
+    if h != 0 {
+        let at = Os.memory(8192)
+        if at == 0 { return }
+        put(at, 0u32)
+        if Shell.title(h, at, 4000i32) > 0i32 { text = get_text(at, 4000) }
+        Os.memory_free(at)
+    }
+    let found = signs_told(text)
+    for i in 0..b.apps.len() {
+        let (is, asks) = ("", false)
+        if b.apps[i].windows.len() > 0 { for f in found { if f.len() == 4 && (badge_fits(b.apps[i], f[0]) || b.apps[i].windows.any({ w => f[3].split(" ").contains("${w.id}") })) { is = f[1].clone(); asks = f[2] == "!" } } }
+        if is == b.apps[i].badge && asks == b.apps[i].asks { continue }
+        // Seen somewhere else, on the phone for example: then the light goes out here too. And it may have called before the bar was there.
+        if b.apps[i].asks && !asks { b.apps[i].calls = false }
+        if asks && !b.apps[i].asks && !b.apps[i].calls && !b.apps[i].windows.any({ w => w.front }) { b.apps[i].calls = true; b.apps[i].called = 0.0 }
+        b.apps[i].badge = is
+        b.apps[i].asks = asks
+        b.stale = true
+    }
+}
+priv fn flashing(b: Bar) -> bool needs { Os, std.Unsafe } { let now = b.s.now(); b.apps.any { a => a.calls && now - a.called < FLASHES + 0.1 } }
+/// The light behind an icon.
+priv fn flash_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Os, Com, std.Unsafe } {
+    if !b.apps[i].calls { return }
+    b.s.block(cx - 19.0, y - 19.0, 38.0, 38.0, inner_round(b.goo.round, 4.0), fade(0xffff9d2eu32, flash_light(b.s.now() - b.apps[i].called)))
+}
+/// The count at the upper right of an icon, with a pale rim, so that it stands out on every colour of the bar.
+priv fn badge_draw(mut b: Bar, i: u64, cx: f64, y: f64) needs { Com, std.Unsafe } {
+    let t = b.apps[i].badge.clone()
+    if t == "" { return }
+    let (x, top) = (cx + 11.0, y - 11.0)
+    if t == DOT { b.s.block(x - 5.5, top - 5.5, 11.0, 11.0, 5.5, 0xfffff3eeu32); b.s.block(x - 4.0, top - 4.0, 8.0, 8.0, 4.0, 0xffd3132cu32); return }
+    let w = std.f64.max(b.s.width(9.5, 700i32, t) + 7.0, 14.0)
+    b.s.block(x - w / 2.0 - 1.5, top - 8.5, w + 3.0, 17.0, 8.5, 0xfffff3eeu32)
+    b.s.block(x - w / 2.0, top - 7.0, w, 14.0, 7.0, 0xffd3132cu32)
+    b.s.write(x - w / 2.0 - 4.0, top - 8.0, w + 8.0, 16.0, 9.5, 700i32, 1i32, 0xffffffffu32, t)
+}
+
+// ---- the copy that reads ----
+priv const ID_AUTOMATION: (u64, u64) = (0x420160efff48dba4u64, 0x4e59ef3e105487aau64)
+priv const ID_AUTOMATION_WAYS: (u64, u64) = (0x452ad9d030cbe57du64, 0xee2548acc57a13abu64)
+/// How Windows itself finds out to which button of the taskbar a window belongs. Not documented, the same since Windows 8.
+priv const ID_SORTER: (u64, u64) = (0x4b5873a9660b90c8u64, 0x1b34557f5b35ae8cu64)
+priv const ID_SORTER_WAYS: (u64, u64) = (0x44b472dede25675au64, 0x40c1500417057393u64)
+priv const SAYS_ID: u64 = 30011
+priv const SAYS_HELP: u64 = 30013
+priv const SAYS_CLASS: u64 = 30012
+pub shareable extern service Badge { @indirect priv fn words(f: u64, text: u64) -> u64; }
+
+/// One text of an element, as it was fetched together with the element.
+priv fn said(me: u64, what: u64, m: u64, free: u64) -> str needs { Com, std.Unsafe } {
+    wipe(m, 24)
+    if Com.c2(at(me, 12), me, what, m) < 0i32 || get(m) & 0xFFFFu32 != 8u32 { return "" }
+    let p = get_long(m + 8)
+    let t = get_text(p, 300)
+    if p != 0 { let _ = Com.c0(free, p) }
+    t
+}
+/// The windows behind the button `name`.
+priv fn windows_of(s: Screen, sorter: u64, name: str) -> str needs { Os, Com, Shell, std.Unsafe } {
+    let (out, h, m) = ("", Shell.top(0), s.m + 768)
+    if sorter == 0 { return out }
+    for _ in 0..4000u64 {
+        if h == 0 || out.len() > 200 { break }
+        let w = h
+        h = Shell.relative(h, 2u32)
+        if Shell.visible(w) == 0i32 || Shell.long(w, -20i32) & 0x80i64 != 0i64 || Shell.title(w, s.m + 1024, 8i32) == 0i32 { continue }
+        wipe(m, 32)
+        let got = Com.c5(at(sorter, 5), sorter, w, m, m + 8, m + 12, m + 16)
+        let p = get_long(m)
+        if got >= 0i32 && p != 0 && get_text(p, 300).lower() == name.lower() { if out != "" { out.push(" ") }; out.push("$w") }
+        if p != 0 { Os.memory_free(p) }
+    }
+    out
+}
+priv fn badges_read(s: Screen, all: u64, every: u64, fetch: u64, free: u64, own: Vec<str>, sorter: u64) -> str needs { Os, Com, Shell, Care, std.Unsafe } {
+    let (out, ids): (str, Vec<str>) = ("", [])
+    let m = s.m + 512
+    for class in ["Shell_TrayWnd", SECOND] { for outer in bars_of(s, class) {
+        // While the taskbar is hidden only the part inside it that draws the buttons still tells of them.
+        let _ = put_text(s.m + 1024, 100, "Windows.UI.Composition.DesktopWindowContentBridge")
+        let inner = Care.next_window(outer, 0, s.m + 1024, 0)
+        let h = if inner != 0 { inner } else { outer }
+        put_long(m, 0)
+        if Com.c2(at(all, 6), all, h, m) < 0i32 { continue }
+        let bar = get_long(m)
+        if bar == 0 { continue }
+        put_long(m, 0)
+        let got = Com.c4(at(bar, 8), bar, 4, every, fetch, m)
+        let list = get_long(m)
+        let_go(bar)
+        if got < 0i32 || list == 0 { continue }
+        put(m, 0u32)
+        let _ = Com.c1(at(list, 3), list, m)
+        for i in 0..std.num.min(get(m).to_u64(), 300) {
+            put_long(m, 0)
+            if Com.c2(at(list, 4), list, i, m) < 0i32 { continue }
+            let one = get_long(m)
+            if one == 0 { continue }
+            let id = said(one, SAYS_ID, m, free)
+            if id.starts_with("Appid: ") {
+                let (asks, says) = taskbar_says(said(one, SAYS_HELP, m, free), own)
+                let name = id.replace("Appid: ", "")
+                let sign = badge_told(name, says)
+                if (sign != "" || asks) && !ids.contains(name) && out.len() + name.len() < 2600 {
+                    out.push(sign_line(name, sign, asks, windows_of(s, sorter, name)))
+                    ids.push(name)
+                }
+            }
+            let_go(one)
+        }
+        let_go(list)
+    } }
+    out
+}
+/// Windows' own words on its taskbar, in the language of the user. In English when it does not tell.
+priv fn taskbar_words(s: Screen) -> Vec<str> needs { Os, Com, Late, std.sys.Env, std.Unsafe } {
+    let known: Vec<(str, str)> = [("RequestingAttentionText", "Attention requested"), ("ProgressStateText", "Operation %1 percent complete"), ("ProgressStatePausedText", "Operation Paused"), ("ProgressStateErrorText", "Operation Failed"), ("ProgressStateNoProgressText", "Operation in progress")]
+    let read = late(s, "shlwapi.dll", ["SHLoadIndirectString"])
+    let from = "${std.sys.Env.var("SystemRoot") ?? "C:\\Windows"}\\SystemApps\\MicrosoftWindows.Client.Core_cw5n1h2txyewy\\resources.pri"
+    let (out, m): (Vec<str>, u64) = ([], Os.memory(4096))
+    for (name, english) in known {
+        let t = ""
+        if read.len() > 0 && m != 0 {
+            let _ = put_text(m, 1000, "@{$from?ms-resource://MicrosoftWindows.Client.Core/Taskbar/Resources/$name}")
+            put(m + 2048, 0u32)
+            if Com.c3(read[0], m, m + 2048, 500, 0) >= 0i32 { t = get_text(m + 2048, 500) }
+        }
+        out.push(if t == "" { english.clone() } else { t })
+    }
+    if m != 0 { Os.memory_free(m) }
+    out
+}
+/// Reads until the bar ends.
+pub fn badges_watch(pid: u64) needs { Badge, Os, Com, Shell, Care, Aloud, Late, TrayOs, std.sys.Env, std.Unsafe } {
+    let s = Screen.paper()
+    if badges_window(s) != 0 { return }
+    let bar = Shell.process(0x100000u32, 0i32, pid.to_u32())
+    if bar == 0 { return }
+    let _ = Os.com_start(0, 0u32)
+    let free = late(s, "oleaut32.dll", ["SysFreeString", "SysAllocString"])
+    if free.len() == 0 { return }
+    let (m, name, module) = (s.m, s.m + 1024, Os.module(0))
+    let _ = put_text(name, 60, BADGES_WINDOW)
+    wipe(m, 80)
+    put(m, 80u32)
+    put_long(m + 8, Os.plain_procedure().raw())
+    put_long(m + 24, module)
+    put_long(m + 64, name)
+    let _ = Os.class(m)
+    let h = Os.window(0x08000080u32, name, 0, 0x80000000u32, 0i32, 0i32, 0i32, 0i32, 0, 0, module, 0)
+    if h == 0 { return }
+    put_long(m + 512, 0)
+    if Os.com_make(put_id(m, ID_AUTOMATION), 0, 1u32, put_id(m + 16, ID_AUTOMATION_WAYS), m + 512) < 0i32 { return }
+    let all = get_long(m + 512)
+    put_long(m + 512, 0)
+    // Only the buttons of programs: that saves Explorer most of the work.
+    let _ = put_text(m + 1024, 100, "Taskbar.TaskListButtonAutomationPeer")
+    wipe(m, 24)
+    put(m, 8u32)
+    put_long(m + 8, Badge.words(free[1], m + 1024))
+    let _ = Com.c3(at(all, 23), all, SAYS_CLASS, m, m + 512)
+    let every = get_long(m + 512)
+    put_long(m + 512, 0)
+    let _ = Com.c1(at(all, 20), all, m + 512)
+    let fetch = get_long(m + 512)
+    if every == 0 || fetch == 0 { return }
+    let _ = Com.c1(at(fetch, 3), fetch, SAYS_ID)
+    let _ = Com.c1(at(fetch, 3), fetch, SAYS_HELP)
+    put_long(m + 512, 0)
+    let _ = Os.com_make(put_id(m, ID_SORTER), 0, 1u32, put_id(m + 16, ID_SORTER_WAYS), m + 512)
+    let sorter = get_long(m + 512)
+    let own = taskbar_words(s)
+    let (last, text) = ("", Os.memory(8192))
+    if text == 0 { return }
+    while TrayOs.there(h) != 0i32 {
+        let now = badges_read(s, all, every, fetch, free[0], own, sorter)
+        if now != last { let _ = put_text(text, 4000, now); let _ = Aloud.rename(h, text); last = now }
+        // 0 is the bar's end, anything else that it is time again, or a message: the bar sends one when a program calls.
+        put_long(m + 512, bar)
+        if Os.wait(1u32, m + 512, 2500u32, 0x04FFu32, 4u32) == 0u32 { return }
+        while Os.peek(m, 0, 0u32, 0u32, 1u32) != 0i32 { let _ = Os.translate(m); let _ = Os.dispatch(m) }
+    }
+}

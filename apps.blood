@@ -14,6 +14,8 @@ pub struct App {
     slide: Spring
     // Pinned in Start, which may be all that keeps it here.
     start: bool = false
+    // What it says on its icon, and since when it wants attention.
+    badge: str = "", called: f64 = 0.0, asks: bool = false
 }
 
 priv const EXPLORER: str = "c:\\windows\\explorer.exe"

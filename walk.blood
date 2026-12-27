@@ -76,7 +76,7 @@ priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
         out.push(Stop { name: "Start", x: start_x(b), y })
         for i in 0..b.apps.len() {
             let (x, n) = (app_x(b, i), b.apps[i].windows.len())
-            if x > -4000.0 { out.push(Stop { name: both_words(b.apps[i].name, if b.apps[i].calls { "wants attention" } else if n == 0 { "" } else if n == 1 { "open" } else { "$n windows" }), x, y }) }
+            if x > -4000.0 { out.push(Stop { name: both_words(b.apps[i].name, if b.apps[i].badge == DOT { "unread" } else if b.apps[i].badge != "" { "${b.apps[i].badge} unread" } else if b.apps[i].calls { "wants attention" } else if n == 0 { "" } else if n == 1 { "open" } else { "$n windows" }), x, y }) }
         }
         if b.more { out.push(Stop { name: "More apps", x: more_x(b), y }) }
     }

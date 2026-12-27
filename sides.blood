@@ -49,6 +49,7 @@ priv fn sides_look(mut b: Bar, now: f64) -> bool needs { Os, Shell, Care, Sides,
     b.sides_next = now + 1.0
     if b.s.side != "" { return side_window(b.s, "") != 0 && other_screens(b.s).contains(b.s.side) }
     keys_look(mut b, now)
+    badges_keep(mut b, now)
     // They were started for the other way round: beside the Windows taskbar, or in its place.
     if b.sides_whole != b.replaced { sides_close(b); b.sides_whole = b.replaced; return true }
     let here = b.conf.screens
