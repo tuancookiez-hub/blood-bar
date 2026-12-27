@@ -180,7 +180,7 @@ float field(float2 p, out float thin) {
         if (T.w < T.y + 6) d = join(d, drawn(p), 16);
         if (L.w > 0.5) {
             // How much free blood is here, taken as a distance to its surface.
-            float2 at = ((p - L.xy) / L.z + 0.5) / float2(512, 64);
+            float2 at = ((p - L.xy) / L.z + 0.5) / float2(512, 96);
             float much = 3 * free_blood.SampleLevel(smooth_, at, 0);
             // Where there is none the surface is far away, or its shadow would lie over everything.
             // Inside it rises like a dome, so that light plays on a drop as it does on the bar.

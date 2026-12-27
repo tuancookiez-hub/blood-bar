@@ -36,6 +36,18 @@ test "the grid shows where the blood is" {
     let at = ((400.0 - f.top) / CELL).to_u64() * COLS + ((600.0 - f.left) / CELL).to_u64()
     assert f.grid[at] > 15000u16 && f.grid[0] == 0u16
 }
+test "beyond the grid there is never blood, wherever the drops are" {
+    for x in [600.0f64, 1360.0, 1900.0, -700.0] {
+        let f = Fluid.new(600.0, 480.0)
+        f.pour(x, 400.0, 0.0, 0.0); f.pour(x + 5.0, 309.0, 0.0, 0.0); f.pour(x, 560.0, 0.0, 0.0)
+        f.spread()
+        let most = 0u16
+        for v in f.grid { if v > most { most = v } }
+        assert most > 15000u16
+        for c in 0..COLS { assert f.grid[c] == 0u16 && f.grid[(ROWS - 1) * COLS + c] == 0u16 }
+        for r in 0..ROWS { assert f.grid[r * COLS] == 0u16 && f.grid[r * COLS + COLS - 1] == 0u16 }
+    }
+}
 test "many drops stay finite" {
     let f = Fluid.new(600.0, 480.0)
     for _ in 0..20u64 { f.splash(600.0, 480.0, 40) }

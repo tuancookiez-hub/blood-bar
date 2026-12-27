@@ -727,11 +727,12 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
         b.goo.grown(mut v, s)
         top = std.f64.max(std.f64.min(top, s.panel.y - s.panel.tall - 40.0), 0.0)
     }
+    // First, since the grid goes where the drops are.
+    if free { b.fluid.spread() }
     v[48] = b.fluid.left.to_f32()
     v[49] = b.fluid.top.to_f32()
     v[50] = CELL.to_f32()
     v[51] = if free { 1.0f32 } else { 0.0f32 }
-    if free { b.fluid.spread() }
     b.s.begin(mut v, top, b.fluid.grid, free)
     b.s.lean(lift(b, y))
     for i in 0..ISLANDS { ba_copy(b, i) }

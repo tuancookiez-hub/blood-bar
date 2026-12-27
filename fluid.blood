@@ -7,7 +7,7 @@ pub struct Drop { x: f64, y: f64, vx: f64, vy: f64, near: f64 = 0.0, crowd: f64 
 
 /// The surface is worked out on a grid of this many points, this far apart.
 pub const COLS: u64 = 512
-pub const ROWS: u64 = 64
+pub const ROWS: u64 = 96
 pub const CELL: f64 = 3.0
 /// A point of the grid with 65535 stands for this much blood.
 pub const FULL: f64 = 3.0
@@ -140,16 +140,25 @@ fn Fluid.share(mut f: Fluid, dt: f64) {
     }
 }
 
-/// Works out how much blood is at each point of the grid.
+/// The bar can be wider than the grid, so the grid goes where the drops are. In whole cells, or they would shimmer.
+fn Fluid.follow(mut f: Fluid) {
+    let (a, b): (f64, f64) = (1.0e9, -1.0e9)
+    for p in f.drops { a = std.f64.min(a, p.x); b = std.f64.max(b, p.x) }
+    let (wide, edge) = (COLS.to_f64() * CELL, SIZE + CELL * 2.0)
+    if b < a || (a - edge >= f.left && b + edge <= f.left + wide) { return }
+    f.left = f.left + std.f64.floor(((a + b - wide) / 2.0 - f.left) / CELL + 0.5) * CELL
+}
+/// Works out how much blood is at each point of the grid. Its outermost points stay empty: what is there is what the picture shows everywhere beyond it.
 pub fn Fluid.spread(mut f: Fluid) {
+    f.follow()
     for i in 0..f.grid.len() { f.grid[i] = 0u16 }
     for p in f.drops {
         // Falling, they get smaller towards the end of the grid.
         let much = if f.down { std.f64.clamp((p.y - f.top - 12.0) / 60.0, 0.0, 1.0) } else { 1.0 }
         let (gx, gy) = ((p.x - f.left) / CELL, (p.y - f.top) / CELL)
         let r = SIZE / CELL
-        let (x0, x1) = (std.f64.max(0.0, std.f64.ceil(gx - r)), std.f64.min(COLS.to_f64() - 1.0, std.f64.floor(gx + r)))
-        let (y0, y1) = (std.f64.max(0.0, std.f64.ceil(gy - r)), std.f64.min(ROWS.to_f64() - 1.0, std.f64.floor(gy + r)))
+        let (x0, x1) = (std.f64.max(1.0, std.f64.ceil(gx - r)), std.f64.min(COLS.to_f64() - 2.0, std.f64.floor(gx + r)))
+        let (y0, y1) = (std.f64.max(1.0, std.f64.ceil(gy - r)), std.f64.min(ROWS.to_f64() - 2.0, std.f64.floor(gy + r)))
         if x1 < x0 || y1 < y0 { continue }
         for row in y0.to_u64()..=y1.to_u64() {
             for col in x0.to_u64()..=x1.to_u64() {

@@ -19,6 +19,10 @@ pub fn Spring.step(mut s: Spring, dt: f64, speed: f64) {
 pub fn Spring.put(mut s: Spring, x: f64) { s.x = x; s.v = 0.0 }
 pub fn Spring.rests(s: Spring) -> bool { std.f64.abs(s.v) < 0.08 && std.f64.abs(s.to - s.x) < 0.02 }
 
+/// How far to the side the tip of a drawn out piece can be from its foot. Further, and the foot is dragged along.
+pub const LEAN: f64 = 44.0
+/// So far from the end of an island a foot stays, or it would hang over its side.
+priv const FOOTING: f64 = 24.0
 /// Half the height of the bar.
 pub const HALF: f64 = 24.0
 pub const ROUND_AT_FIRST: f64 = 14.0
@@ -105,8 +109,8 @@ pub fn Goo.aim(mut g: Goo, px: f64, py: f64, hot: Option<f64>) {
     } else if pulls {
         // The pointer draws a piece of the bar itself out. What goes into it is missing beside it.
         g.alone = 0.0
-        if !g.pulled { g.pulled = true; g.foot.put(px); g.tx.put(px); g.ty.put(g.y - HALF + 3.0) }
-        g.foot.to = px
+        if !g.pulled { g.pulled = true; let at = g.footing(px); g.foot.put(at); g.tx.put(px); g.ty.put(g.y - HALF + 3.0) }
+        g.foot.to = g.footing(px)
         g.tx.to = px
         g.ty.to = py + 3.0
         g.ty.w = 24.0
@@ -135,6 +139,11 @@ pub fn Goo.aim(mut g: Goo, px: f64, py: f64, hot: Option<f64>) {
     }
 }
 
+/// Where on its island a piece drawn out at `px` stands.
+fn Goo.footing(g: Goo, px: f64) -> f64 {
+    for b in g.blobs { if std.f64.abs(px - b.x) < b.half + 8.0 { let room = std.f64.max(b.half - FOOTING, 0.0); return std.f64.clamp(px, b.x - room, b.x + room) } }
+    px
+}
 /// The piece that was drawn out goes back, or breaks: then its upper part comes off and the rest sinks into the bar.
 fn Goo.let_loose(mut g: Goo, breaks: bool) {
     let top = g.y - HALF
@@ -172,6 +181,7 @@ pub fn Goo.step(mut g: Goo, dt: f64) {
         g.fx.to = g.ax.x
         g.ax.step(d, k); g.ay.step(d, k); g.ar.step(d, k); g.fx.step(d, k); g.film.step(d, k)
         g.foot.step(d, k); g.tx.step(d, k); g.ty.step(d, k); g.dent.step(d, k)
+        if g.pulled { g.foot.x = std.f64.clamp(g.foot.x, g.tx.x - LEAN, g.tx.x + LEAN); g.dent_x = g.foot.x }
         g.open.step(d, k); g.side.step(d, k); g.glass.step(d, k)
     }
     g.beat_t = g.beat_t + dt
