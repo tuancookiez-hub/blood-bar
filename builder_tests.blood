@@ -40,3 +40,12 @@ test "every colour has its place on the strip" {
     for i in 0..100u64 { let h = i.to_f64() / 100.0; assert std.f64.abs(hue_of(hue_rgb(h)) - h) < 0.006 }
     assert hue_of(0x808080u32) == 0.0
 }
+test "a tile of the quick settings goes out, comes in and takes a place" {
+    let all: Vec<(u64, bool)> = [(5, true), (6, true), (7, false), (8, true)]
+    assert pl_text(qe_put(all, 6, false, 0)) == "5-!6-!7-8"
+    assert pl_text(qe_put(all, 7, true, 0)) == "5-6-7-8"
+    assert pl_text(qe_put(all, 7, true, 5)) == "7-5-6-8"
+    assert pl_text(qe_put(all, 5, true, 8)) == "6-!7-8-5"
+    assert qe_is_wide(4) && !qe_is_wide(5)
+}
+test "every step of the onboarding has its name at the top" { assert BR_STEPS.split("|").len() == BR_LAST + 1 }

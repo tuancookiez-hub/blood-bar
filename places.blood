@@ -1,12 +1,9 @@
-/// Putting things in their place in the welcome: the islands of the bar, the apps on it and the tiles of the quick settings. Each can be dragged,
+/// Putting things in their place in the welcome: the islands of the bar and the apps on it. Each can be dragged,
 /// and the bar follows at once.
 namespace bloodbar
 
-/// The rows it works on. The small tiles take two of them.
+/// The row with the apps.
 pub const PL_APPS: u64 = 5010010
-pub const PL_WIDE: u64 = 5010020
-pub const PL_SMALL: u64 = 5010021
-priv const PL_ACROSS: u64 = 6
 priv const PL_PULL: f64 = 6.0
 /// The two boxes with the apps: how tall, the room for the name above, and one place.
 pub const PL_BOX_TALL: f64 = 172.0
@@ -16,7 +13,7 @@ priv const PL_DEEP: u64 = 3
 priv const PL_WIDE_ALL: Vec<u64> = [1, 2, 3, 4]
 priv const PL_SMALL_ALL: Vec<u64> = [5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
-/// Something that can be dragged, and where it belongs. `row` is the row it is in; islands, apps and tiles never mix.
+/// Something that can be dragged, and where it belongs. `row` is the row it is in; islands and apps never mix.
 pub struct PlItem { key: str, x: f64, y: f64, w: f64, h: f64 }
 priv struct PlSlide { key: str, x: Spring, y: Spring }
 pub struct PlState { row: u64, key: str, x: f64, y: f64, off_x: f64, off_y: f64, moves: bool, slides: Vec<PlSlide> }
@@ -74,22 +71,15 @@ priv fn pl_key(n: u64) -> str { "#$n" }
 priv fn pl_number(key: str) -> u64 { std.text.parse_u64(key.replace("#", "")) ?? 0 }
 /// The islands that can be moved here, from left to right. The timer comes and goes beside the apps.
 priv fn pl_islands(b: Bar) -> Vec<u64> { [i for i in b.ba.order if i != CLOCKWORK] }
-priv fn pl_tiles(b: Bar, id: u64) -> Vec<QkTile> {
-    if id == BR_TILES {
-        let out: Vec<QkTile> = []
-        for i in pl_islands(b) {
-            if i == 3 { out.push(QkTile { sign: 0xE71Du32, title: "Apps", on: true, act: 3 }) }
-            for t in BR_SIGNS { if t.0 == i { out.push(QkTile { sign: t.1, title: t.2.clone(), on: b.conf.shown[i], act: i }) } }
-        }
-        return out
+priv fn pl_tiles(b: Bar) -> Vec<QkTile> {
+    let out: Vec<QkTile> = []
+    for i in pl_islands(b) {
+        if i == 3 { out.push(QkTile { sign: 0xE71Du32, title: "Apps", on: true, act: 3 }) }
+        for t in BR_SIGNS { if t.0 == i { out.push(QkTile { sign: t.1, title: t.2.clone(), on: b.conf.shown[i], act: i }) } }
     }
-    let all = pl_quick(b, id == PL_WIDE)
-    let (from, n) = if id == PL_WIDE { (0u64, all.len()) } else { ((id - PL_SMALL) * PL_ACROSS, PL_ACROSS) }
-    [QkTile { on: all[i].1, act: all[i].0, sub: "", more: 0, ..qk_tile(b, all[i].0) } for i in from..std.num.min(from + n, all.len())]
+    out
 }
-priv fn pl_is(id: u64) -> bool { id == BR_TILES || id == PL_APPS || (id >= PL_WIDE && id <= PL_SMALL + 1) }
-/// The first row of the group row `id` is in.
-priv fn pl_group(id: u64) -> u64 { if id == PL_SMALL + 1 { PL_SMALL } else { id } }
+priv fn pl_is(id: u64) -> bool { id == BR_TILES || id == PL_APPS }
 /// Row `id` of the panel: x, y, wide, tall.
 priv fn pl_place(b: Bar, id: u64) -> Option<(f64, f64, f64, f64)> {
     let p = panel_now(b)
@@ -116,11 +106,9 @@ priv fn pl_items(b: Bar, group: u64) -> Vec<PlItem> {
         }
         return out
     }
-    for r in 0..(if group == PL_SMALL { 2u64 } else { 1u64 }) {
-        let all = pl_tiles(b, group + r)
-        let each = (w + QK_GAP) / std.f64.max(all.len().to_f64(), 1.0)
-        for i in 0..all.len() { out.push(PlItem { key: pl_key(all[i].act), x: x + each * i.to_f64(), y: y + h * r.to_f64(), w: each - QK_GAP, h: h - QK_GAP }) }
-    }
+    let all = pl_tiles(b)
+    let each = (w + QK_GAP) / std.f64.max(all.len().to_f64(), 1.0)
+    for i in 0..all.len() { out.push(PlItem { key: pl_key(all[i].act), x: x + each * i.to_f64(), y, w: each - QK_GAP, h: h - QK_GAP }) }
     out
 }
 priv fn pl_under(b: Bar, group: u64) -> Option<PlItem> { for o in pl_items(b, group) { if b.px >= o.x && b.px < o.x + o.w && b.py >= o.y && b.py < o.y + o.h { return .Some(o.clone()) } }; .None }
@@ -162,8 +150,7 @@ priv fn pl_apps_save(b: Bar) needs { Os, std.Unsafe } {
     let _ = lines_write(b.s, b.home, "order.txt", [a.key.clone() for a in b.apps])
 }
 /// A click: an island or a tile comes or goes, an app changes its island.
-priv fn pl_click(mut b: Bar, id: u64) needs { Os, Com, std.Unsafe } {
-    let group = pl_group(id)
+priv fn pl_click(mut b: Bar, group: u64) needs { Os, Com, std.Unsafe } {
     let .Some(o) = pl_under(b, group) else { return }
     let was = pl_items(b, group)
     if group == PL_APPS {
@@ -175,14 +162,10 @@ priv fn pl_click(mut b: Bar, id: u64) needs { Os, Com, std.Unsafe } {
         return
     }
     let n = pl_number(o.key)
-    if group == BR_TILES {
-        if n == 3 { return }
-        let (x, y) = br_tile(b, n)
-        let on = !b.conf.shown[n]
-        br_turn(mut b, n, on, x, y, 0.0, true)
-        return
-    }
-    pl_quick_put(mut b, group == PL_WIDE, [(q.0, if q.0 == n { !q.1 } else { q.1 }) for q in pl_quick(b, group == PL_WIDE)])
+    if n == 3 { return }
+    let (x, y) = br_tile(b, n)
+    let on = !b.conf.shown[n]
+    br_turn(mut b, n, on, x, y, 0.0, true)
 }
 
 // ---- every colour ----
@@ -241,7 +224,7 @@ priv fn pl_grab(mut b: Bar) needs { Shell, std.Unsafe } {
     let .Some(i) = b.hover else { return }
     if i < b.sheet.rows.len() && b.sheet.rows[i].kind is .Hue { if !hue_button(b) { b.pl.row = BR_HUE; hue_along(mut b) }; return }
     if i >= b.sheet.rows.len() || !pl_is(b.sheet.rows[i].id) { return }
-    let group = pl_group(b.sheet.rows[i].id)
+    let group = b.sheet.rows[i].id
     let .Some(o) = pl_under(b, group) else { return }
     b.pl.row = group
     b.pl.key = o.key.clone()
@@ -281,20 +264,12 @@ priv fn pl_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
         let .Some(o) = over else { return }
         if o.key == key { return }
         let (n, m) = (pl_number(key), pl_number(o.key))
-        if group == BR_TILES {
-            let (list, after) = (pl_islands(b), false)
-            for i in list { if i == n { after = true; break }; if i == m { break } }
-            ba_reorder(mut b, ba_beside(b.ba.order, n, m, after))
-            b.conf.put("islands", ba_order_text(b.ba.order))
-            let (x, w) = b.ba.home[n]
-            if w > 0.0 { b.goo.pulse(x + w / 2.0, 0.3) }
-        } else {
-            let list = pl_quick(b, group == PL_WIDE)
-            let order = pl_put([pl_key(q.0) for q in list], key, o.key)
-            let out: Vec<(u64, bool)> = []
-            for k in order { for q in list { if pl_key(q.0) == k { out.push(q) } } }
-            pl_quick_put(mut b, group == PL_WIDE, out)
-        }
+        let (list, after) = (pl_islands(b), false)
+        for i in list { if i == n { after = true; break }; if i == m { break } }
+        ba_reorder(mut b, ba_beside(b.ba.order, n, m, after))
+        b.conf.put("islands", ba_order_text(b.ba.order))
+        let (x, w) = b.ba.home[n]
+        if w > 0.0 { b.goo.pulse(x + w / 2.0, 0.3) }
     }
     pl_glide(mut b, group, was)
 }
@@ -331,7 +306,7 @@ priv fn pl_app_draw(mut b: Bar, key: str, x: f64, y: f64, lit: bool, k: f64) nee
     }
 }
 priv fn pl_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64, over: bool) needs { Com, std.Unsafe } {
-    let group = pl_group(r.id)
+    let group = r.id
     let under = if over && !b.pl.moves { match pl_under(b, group) { .Some(o) => o.key.clone(), .None => "" } } else { "" }
     if r.id == PL_APPS {
         for music in [false, true] {
@@ -345,7 +320,7 @@ priv fn pl_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k:
         for o in pl_items(b, group) { if b.pl.moves && o.key == b.pl.key { continue }; let (dx, dy) = pl_late(b, o.key); pl_app_draw(mut b, o.key, o.x + dx, o.y + dy, o.key == under, k) }
         return
     }
-    let all = pl_tiles(b, r.id)
+    let all = pl_tiles(b)
     let each = (w + QK_GAP) / std.f64.max(all.len().to_f64(), 1.0)
     for i in 0..all.len() {
         let t = all[i].clone()
@@ -362,13 +337,10 @@ priv fn pl_draw_held(mut b: Bar, red: u32, k: f64) needs { Com, std.Unsafe } {
     if b.pl.row == PL_APPS { pl_app_draw(mut b, key, x, y, true, k); return }
     for o in pl_items(b, b.pl.row) {
         if o.key != key { continue }
-        for r in 0..2u64 {
-            if r == 1 && b.pl.row != PL_SMALL { break }
-            for t in pl_tiles(b, b.pl.row + r) {
-                if pl_key(t.act) != key { continue }
-                b.s.block(x, y, o.w, o.h, inner_round(b.goo.round, INSET), fade(if b.s.light { 0xffe8dcdeu32 } else { 0xff2a0a10u32 }, k))
-                qk_small(mut b, red, t, x, y, o.w, o.h, true, k)
-            }
+        for t in pl_tiles(b) {
+            if pl_key(t.act) != key { continue }
+            b.s.block(x, y, o.w, o.h, inner_round(b.goo.round, INSET), fade(if b.s.light { 0xffe8dcdeu32 } else { 0xff2a0a10u32 }, k))
+            qk_small(mut b, red, t, x, y, o.w, o.h, true, k)
         }
     }
 }

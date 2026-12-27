@@ -95,7 +95,9 @@ priv fn plan_now(s: Screen) -> u64 needs { Dials, std.Unsafe } {
 }
 
 priv fn quick_sheet(b: Bar, from: f64) -> Sheet {
-    let rows = qk_rows(b)
+    // The pencil opens the tiles that are not used, beside it.
+    let rows: Vec<Row> = [Row { id: QE_OPEN, sign: 0xE70Fu32, on: qe_on(b), ..Row.title("Quick settings") }]
+    for r in qk_rows(b) { rows.push(r.clone()) }
     if b.ear != "" { rows.push(Row.text("Uses the microphone", b.ear)) }
     if b.eye != "" { rows.push(Row.text("Uses the camera", b.eye)) }
     Sheet { which: .Quick, rows: st_tooth_in(b, rows), wide: 424.0, from }

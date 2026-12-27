@@ -1,0 +1,103 @@
+/// The strip of layouts at the top of the screen while a window is carried: let go over one of its places, the window takes that part of the
+/// screen, and the other parts are offered to the other windows one after another.
+namespace bloodbar
+
+/// A place in a layout is a zone as well: from here on, ten for each layout.
+pub const LY: u64 = 100
+priv const LY_WIDE: f64 = 98.0
+priv const LY_TALL: f64 = 62.0
+priv const LY_GAP: f64 = 12.0
+/// Under the very edge of the screen, which still means all of it.
+priv const LY_DOWN: f64 = 18.0
+
+priv fn ly_part(x: f64, y: f64, w: f64, h: f64) -> CgBox { CgBox { x, y, w, h } }
+/// The places of layout `l`, as parts of the screen: left, top, wide and tall.
+pub fn ly_cells(l: u64) -> Vec<CgBox> {
+    match l {
+        0 => [ly_part(0.0, 0.0, 0.5, 1.0), ly_part(0.5, 0.0, 0.5, 1.0)],
+        1 => [ly_part(0.0, 0.0, 2.0 / 3.0, 1.0), ly_part(2.0 / 3.0, 0.0, 1.0 / 3.0, 1.0)],
+        2 => [ly_part(0.0, 0.0, 0.5, 1.0), ly_part(0.5, 0.0, 0.5, 0.5), ly_part(0.5, 0.5, 0.5, 0.5)],
+        3 => [ly_part(0.0, 0.0, 0.5, 0.5), ly_part(0.5, 0.0, 0.5, 0.5), ly_part(0.0, 0.5, 0.5, 0.5), ly_part(0.5, 0.5, 0.5, 0.5)],
+        4 => [ly_part(0.0, 0.0, 1.0 / 3.0, 1.0), ly_part(1.0 / 3.0, 0.0, 1.0 / 3.0, 1.0), ly_part(2.0 / 3.0, 0.0, 1.0 / 3.0, 1.0)],
+        5 => [ly_part(0.0, 0.0, 0.25, 1.0), ly_part(0.25, 0.0, 0.5, 1.0), ly_part(0.75, 0.0, 0.25, 1.0)],
+        _ => []
+    }
+}
+/// Three beside each other need a screen that is wide enough, and one that stands upright gets none.
+pub fn ly_count(wide: f64, tall: f64) -> u64 { if tall > wide { 0 } else if wide < 1400.0 { 4 } else { 6 } }
+pub fn ly_is(z: u64) -> bool { z >= LY && z < LY + 60 && z % 10 < ly_cells((z - LY) / 10).len() }
+/// Both edges are rounded, so that neighbours meet without a gap.
+pub fn ly_box(z: u64, work: CgBox) -> CgBox {
+    let c = ly_cells((z - LY) / 10)[z % 10]
+    let (l, t) = (std.f64.floor(work.w * c.x + 0.5), std.f64.floor(work.h * c.y + 0.5))
+    let (r, b) = (std.f64.floor(work.w * (c.x + c.w) + 0.5), std.f64.floor(work.h * (c.y + c.h) + 0.5))
+    CgBox { x: work.x + l, y: work.y + t, w: r - l, h: b - t }
+}
+pub fn ly_rest(z: u64) -> Vec<u64> { let first = z - z % 10; [first + i for i in 0..ly_cells((z - LY) / 10).len() if first + i != z] }
+/// The strip on a screen with `work` left for windows, `n` layouts and scale `k`.
+pub fn ly_strip(work: CgBox, n: u64, k: f64) -> CgBox {
+    let w = (n.to_f64() * (LY_WIDE + LY_GAP) + LY_GAP) * k
+    CgBox { x: work.x + (work.w - w) / 2.0, y: work.y + LY_DOWN * k, w, h: (LY_TALL + LY_GAP * 2.0) * k }
+}
+/// Place `z` on the strip, measured from its corner.
+pub fn ly_mini(z: u64, k: f64) -> CgBox {
+    let (l, c) = ((z - LY) / 10, ly_cells((z - LY) / 10)[z % 10])
+    let x = LY_GAP + l.to_f64() * (LY_WIDE + LY_GAP)
+    CgBox { x: (x + c.x * LY_WIDE + 1.5) * k, y: (LY_GAP + c.y * LY_TALL + 1.5) * k, w: (c.w * LY_WIDE - 3.0) * k, h: (c.h * LY_TALL - 3.0) * k }
+}
+pub fn ly_all(n: u64) -> Vec<u64> { let out: Vec<u64> = []; for l in 0..n { for i in 0..ly_cells(l).len() { out.push(LY + l * 10 + i) } }; out }
+/// Which place on the strip (x, y) is over, or 0.
+pub fn ly_at(x: f64, y: f64, strip: CgBox, n: u64, k: f64) -> u64 {
+    for z in ly_all(n) { let q = ly_mini(z, k); if x >= strip.x + q.x - 2.0 * k && x < strip.x + q.x + q.w + 2.0 * k && y >= strip.y + q.y - 2.0 * k && y < strip.y + q.y + q.h + 2.0 * k { return z } }
+    0
+}
+
+/// Shows the strip on the screen the pointer is on, and says which place is under it.
+priv fn ly_look(mut b: Bar, x: f64, y: f64) -> u64 needs { Os, Shell, Cargo, std.Unsafe } {
+    if !b.conf.is_on("layouts", true) { return 0 }
+    let on = Os.monitor(cg_point(x, y), 2u32)
+    let (_, work, dpi) = cg_screen(b.s, on)
+    let k = dpi / 96.0
+    let n = ly_count(work.w / k, work.h / k)
+    if n == 0 { ly_end(mut b); return 0 }
+    if b.cg.strip == 0 { b.cg.strip = cg_window(b, 245u8) }
+    if b.cg.strip == 0 { return 0 }
+    let q = ly_strip(work, n, k)
+    let z = ly_at(x, y, q, n, k)
+    let fresh = b.cg.strip_on != on
+    if fresh {
+        b.cg.strip_on = on
+        let round = (std.f64.max(b.goo.round, 4.0) * k * 1.4).to_i32()
+        let _ = Os.region_set(b.cg.strip, Cargo.round(0i32, 0i32, q.w.to_i32() + 1i32, q.h.to_i32() + 1i32, round, round), 0i32)
+    }
+    // Above the outline, below the card.
+    let _ = Os.place(b.cg.strip, -1i64, q.x.to_i32(), q.y.to_i32(), q.w.to_i32(), q.h.to_i32(), 0x50u32)
+    if fresh || z != b.cg.strip_hot { b.cg.strip_hot = z; ly_paint(b, q, n, k, z) }
+    z
+}
+priv fn ly_fill(dc: u64, q: CgBox, round: f64, c: u32) needs { Os, Cargo } {
+    let shape = Cargo.round(q.x.to_i32(), q.y.to_i32(), (q.x + q.w).to_i32() + 1i32, (q.y + q.h).to_i32() + 1i32, round.to_i32(), round.to_i32())
+    let ink = Cargo.brush(c)
+    let _ = Cargo.fill(dc, shape, ink)
+    let _ = Os.delete(shape)
+    let _ = Os.delete(ink)
+}
+/// Windows wants red last.
+priv fn ly_turned(c: u32) -> u32 { ((c & 0xFFu32) << 16u32) | (c & 0xFF00u32) | ((c >> 16u32) & 0xFFu32) }
+priv fn ly_paint(b: Bar, q: CgBox, n: u64, k: f64, hot: u64) needs { Os, Cargo } {
+    let _ = Cargo.paint_now(b.cg.strip)
+    let dc = Os.dc(b.cg.strip)
+    if dc == 0 { return }
+    let (rim, round) = (2.0 * k, std.f64.max(b.goo.round, 4.0) * 1.4 * k)
+    ly_fill(dc, CgBox { x: rim, y: rim, w: q.w - rim * 2.0, h: q.h - rim * 2.0 }, std.f64.max(round - rim * 1.5, 2.0), if b.s.light { 0xE6E8F2u32 } else { 0x08052Au32 })
+    for z in ly_all(n) {
+        let near = hot != 0 && z / 10 == hot / 10
+        let c = if z == hot { ly_turned(accent(b, false) & 0xFFFFFFu32) } else if b.s.light { if near { 0xB4B6CAu32 } else { 0xCDCFDEu32 } } else if near { 0x3A3570u32 } else { 0x2A264Cu32 }
+        ly_fill(dc, ly_mini(z, k), 7.0 * k, c)
+    }
+    let _ = Os.dc_free(b.cg.strip, dc)
+}
+priv fn ly_end(mut b: Bar) needs { Os } { if b.cg.strip != 0 && b.cg.strip_on != 0 { let _ = Os.show(b.cg.strip, 0i32) }; b.cg.strip_on = 0; b.cg.strip_hot = 0 }
+
+/// The room that is being filled, on this screen in the bar's own measure: its middle, wide and tall.
+priv fn ly_room(b: Bar) -> Option<CgBox> { if b.switch.rooms.len() == 0 || b.switch.work.w <= 0.0 { return .None }; let (q, k) = (zone_box(b.switch.rooms[0], b.switch.work), b.s.scale); .Some(CgBox { x: (q.x + q.w / 2.0 - b.s.x.to_f64()) / k, y: (q.y + q.h / 2.0 - b.s.y.to_f64()) / k, w: q.w / k - 12.0, h: q.h / k - 12.0 }) }

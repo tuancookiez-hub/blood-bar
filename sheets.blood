@@ -98,7 +98,7 @@ priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
     if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
     Sheet { which: .AppMenu, rows, wide: 256.0, from: app_x(b, i) }
 }
-priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(ZO_ALL, "All windows"), Row.button(BR_EDIT, "Customize"), Row.button(TASKS, "Task Manager"), Row.button(BA_EXPLORER, "Restart Explorer"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 224.0, from } }
+priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(ZO_ALL, "All windows"), Row.button(BR_EDIT, "Onboarding"), Row.button(TASKS, "Task Manager"), Row.button(BA_EXPLORER, "Restart Explorer"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 224.0, from } }
 priv fn round_row(r: f64) -> Row { Row { text: "Roundness", note: "${r.to_u64()}", ..Row.slider(ROUND, r / HALF) } }
 /// The corners follow the slider while it is held.
 priv fn round_along(mut b: Bar) {
@@ -230,6 +230,7 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
         return true
     }
     if b.sheet.which is .Start {
+        if id == CLIPS_OPEN { b.start.ran = true; clips_begin(mut b); return true }
         if id == POWER { if power_at(b) is .Some(k) { start_power(mut b, k, b.s.now()) } else { b.start.ran = true; shut(mut b); let _ = open_as(b.s, "", "ms-settings:yourinfo", "") } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
         return true
     }
@@ -317,12 +318,14 @@ priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look, Os } {
     if b.sheet.which is .Preview { shown = std.f64.min(shown, std.f64.clamp(b.glide.seen.x, 0.0, 1.0)) }
     let first = b.sheet.clone()
     draw_rows(mut b, red, first, p, shown, 0)
-    pl_draw_held(mut b, red, std.f64.clamp(shown, 0.0, 1.0))
     if b.goo.side.x > 0.4 && b.child.rows.len() > 0 {
         let second = b.child.clone()
         let q = side_place(b)
         draw_rows(mut b, red, second, q.panel, shown, CHILD)
     }
+    // What is held lies above both panels.
+    pl_draw_held(mut b, red, std.f64.clamp(shown, 0.0, 1.0))
+    qe_draw_held(mut b, red, std.f64.clamp(shown, 0.0, 1.0))
 }
 priv fn eased(from: f64, to: f64, x: f64) -> f64 { let t = std.f64.clamp((x - from) / (to - from), 0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 /// The same for a menu that grows upwards out of the bar: its lowest row comes first.
@@ -361,7 +364,11 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
         if b.hover is .Some(n) && n == i + base && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Homes) && !(r.kind is .Hue) && !(r.kind is .Shelf) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
-            .Title => b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
+            .Title => {
+                b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
+                // A sign at the right that can be pressed.
+                if r.id == QE_OPEN { b.s.sign(x + w - 16.0, y + h / 2.0 - 8.0, 14.0, fade(if r.on { red } else { BONE }, k), r.sign) }
+            }
             .Text => {
                 b.s.write(x, y, w, h, 13.0, 400i32, 0i32, fade(DIM, k), r.text)
                 b.s.write(x, y, w, h, 13.0, 600i32, 2i32, fade(BONE, k), r.note)
@@ -418,8 +425,9 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 for j in 0..names.len() {
                     let cx = x + cw * j.to_f64()
                     let on = b.hover is .Some(n) && n == i + base && b.px >= cx && b.px < cx + cw
-                    b.s.block(cx + 2.0, y + 4.0, cw - 4.0, h - 8.0, inner_round(b.goo.round, INSET), fade(if on { 0x38ffffffu32 } else { 0x1cffffffu32 }, k))
-                    b.s.write(cx, y + 4.0, cw, h - 8.0, 12.5, 600i32, 1i32, fade(BONE, k), names[j])
+                    b.s.block(cx + 2.0, y + 4.0, cw - 4.0, h - 8.0, inner_round(b.goo.round, INSET), fade(if r.slot == j + 1 { red } else if on { 0x38ffffffu32 } else { 0x1cffffffu32 }, k))
+                    // The page one is on.
+                    b.s.write(cx, y + 4.0, cw, h - 8.0, 12.5, 600i32, 1i32, fade(if r.slot == j + 1 { 0xff1a0305u32 } else { BONE }, k), names[j])
                 }
             }
             .Picture => {
@@ -428,6 +436,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 if r.sign != 0u32 { b.s.sign(x - 1.0, y + h / 2.0 - 10.0, 16.0, fade(red, k), r.sign) }
                 if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 9.0, 18.0, k) }
                 b.s.write(x + 28.0, y, w - 28.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                if r.id == CLIPS_OPEN { b.s.write(x, y, w, h, 12.5, 400i32, 2i32, fade(DIM, k), r.note) }
             }
             .Thumb => {
                 b.s.write(x, y, w - 26.0, 28.0, 13.0, 600i32, 0i32, fade(BONE, k), r.text)

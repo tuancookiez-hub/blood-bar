@@ -12,8 +12,11 @@ priv const ID_DATA: (u64, u64) = (0x000000000000010Eu64, 0x46000000000000C0u64)
 priv const PULLS: f64 = 10.0
 
 /// `window` is the one on its way, `what` something copied that waits until its panel has gone.
-pub struct Load_ { held: bool, x: f64, y: f64, window: i64, what: Option<Copied>, ready: bool }
-pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64, what: .None, ready: false } }
+pub struct Load_ { held: bool, x: f64, y: f64, window: i64, what: Option<Copied>, ready: bool
+    // How the apps stood, and which were with the music, before one of them was dragged.
+    order: Vec<str>, with: Option<Vec<str>>
+}
+pub fn Load_.new() -> Load_ { Load_ { held: false, x: 0.0, y: 0.0, window: 0i64, what: .None, ready: false, order: [], with: .None } }
 
 /// Is the left button still down?
 priv fn holds(b: Bar) -> bool needs { Shell } { b.carry.held && (b.s.pretend is .Some(_) || Shell.key(1i32) < 0i16) }
@@ -27,6 +30,25 @@ priv fn carry_look(mut b: Bar) needs { Cargo, Os, Com, Shell, Look, Carry, std.U
         b.carry.held = false
         carry_copy(mut b, one)
         return
+    }
+    // An app pulled up out of the bar brings its window along. Sideways it only changes places.
+    if b.carry.held && b.drag != "" && b.my < b.goo.y - HALF - 34.0 && holds(b) {
+        let w = 0i64
+        for a in b.apps { if a.key == b.drag && a.windows.len() > 0 { w = a.windows[0].id } }
+        if w != 0i64 {
+            // On its way up it passed others by. Those keep their places, for this was no sorting.
+            if b.dragging { let order = b.carry.order.clone(); b.players = b.carry.with.clone(); put_in_order(mut b.apps, order) }
+            drop_app(mut b)
+            // Pointing at it opened its preview.
+            if is_open(b) { shut(mut b) }
+            b.press = -1i64
+            b.cg.hold_x = CG_WIDE / 2.0
+            b.cg.hold_y = 14.0
+            b.carry.window = w
+            let _ = Shell.key(27i32)
+            cg_begin(mut b, w)
+            return
+        }
     }
     if !b.carry.held || !is_open(b) || b.press < ON_ROW { return }
     if std.f64.abs(b.px - b.carry.x) < PULLS && std.f64.abs(b.raw - b.carry.y) < PULLS { return }

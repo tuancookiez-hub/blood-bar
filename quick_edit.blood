@@ -1,0 +1,145 @@
+/// Changing the quick settings where they are: the sign at the upper right opens a second panel beside them with the tiles that are not used.
+/// A tile is dragged in, out or to another place, and a click sends it to the other side.
+namespace bloodbar
+
+pub const QE: u64 = 5008100
+/// The sign in the head of the quick settings.
+pub const QE_OPEN: u64 = QE
+priv const QE_WIDE: u64 = QE + 10
+priv const QE_SMALL: u64 = QE + 20
+priv const QE_PULL: f64 = 6.0
+
+/// The tile that is held, where it was taken and where on it the pointer is.
+pub struct QeState { held: u64, x: f64, y: f64, off_x: f64, off_y: f64, moves: bool }
+pub fn QeState.new() -> QeState { QeState { held: 0, x: 0.0, y: 0.0, off_x: 0.0, off_y: 0.0, moves: false } }
+
+priv fn qe_on(b: Bar) -> bool { quick_open(b) && has_side(b) && b.child.which is .Tiles }
+pub fn qe_is_wide(n: u64) -> bool { n <= 4 }
+/// Tile `n` is shown or not. When `other` is a tile too, `n` takes its place.
+pub fn qe_put(list: Vec<(u64, bool)>, n: u64, on: bool, other: u64) -> Vec<(u64, bool)> {
+    let set = [(o.0, if o.0 == n { on } else { o.1 }) for o in list]
+    if other == 0 || other == n { return set }
+    let order = pl_put([pl_key(o.0) for o in set], pl_key(n), pl_key(other))
+    let out: Vec<(u64, bool)> = []
+    for k in order { for o in set { if pl_key(o.0) == k { out.push(o) } } }
+    out
+}
+/// The tiles that are not shown, in rows as in the panel itself.
+priv fn qe_left(b: Bar, wide: bool) -> Vec<Vec<u64>> {
+    let off = [o.0 for o in pl_quick(b, wide) if !o.1]
+    let at: u64 = 0
+    let rows: Vec<Vec<u64>> = []
+    for n in pl_split(off.len(), if wide { 2 } else { 4 }) { rows.push([off[i] for i in at..at + n]); at = at + n }
+    rows
+}
+priv fn qe_sheet(b: Bar) -> Sheet {
+    let rows: Vec<Row> = [Row.title("Customize"), Row.text("Drag tiles in, out, or into the order you like.", "")]
+    let (wide, small) = (qe_left(b, true), qe_left(b, false))
+    for i in 0..wide.len() { rows.push(Row { kind: .Wide, id: QE_WIDE + i, text: "", note: "", on: false }) }
+    for i in 0..small.len() { rows.push(Row { kind: .Small, id: QE_SMALL + i, text: "", note: "", on: false }) }
+    // Room to drop something, also when everything is in use.
+    if wide.len() + small.len() == 0 { rows.push(Row.text("Drop a tile here to take it out.", "")); rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: 60.0 }) }
+    Sheet { which: .Tiles, rows, wide: 424.0, from: 0.0 }
+}
+/// The numbers of the tiles in a row of either panel.
+priv fn qe_row(b: Bar, id: u64) -> Vec<u64> {
+    let (rows, at) = if id >= QE_SMALL { (qe_left(b, false), id - QE_SMALL) } else if id >= QE_WIDE { (qe_left(b, true), id - QE_WIDE) } else if id >= QK_SMALL { (pl_shown(b, false), id - QK_SMALL) } else { (pl_shown(b, true), id - QK) }
+    if at < rows.len() { rows[at].clone() } else { [] }
+}
+/// Every tile in both panels, with its place.
+priv fn qe_items(b: Bar) -> Vec<PlItem> {
+    let out: Vec<PlItem> = []
+    for side in [false, true] {
+        let (s, p) = if side { (b.child.clone(), side_place(b).panel) } else { (b.sheet.clone(), panel_now(b)) }
+        let (x, y, w) = (p.x - p.half + 18.0, p.y - p.tall + RIM, p.half * 2.0 - 36.0)
+        for r in s.rows {
+            let h = r.tall()
+            if r.kind is .Wide || r.kind is .Small {
+                let all = qe_row(b, r.id)
+                let each = (w + QK_GAP) / std.f64.max(all.len().to_f64(), 1.0)
+                for i in 0..all.len() { out.push(PlItem { key: pl_key(all[i]), x: x + each * i.to_f64(), y, w: each - QK_GAP, h: h - QK_GAP }) }
+            }
+            y = y + h
+        }
+    }
+    out
+}
+priv fn qe_under(b: Bar) -> u64 { for o in qe_items(b) { if b.px >= o.x && b.px < o.x + o.w && b.py >= o.y && b.py < o.y + o.h { return pl_number(o.key) } }; 0 }
+/// Both panels anew, and every tile glides from where it was.
+priv fn qe_set(mut b: Bar, n: u64, on: bool, other: u64) needs { Os, Com, std.Unsafe } {
+    let (was, wide) = (qe_items(b), qe_is_wide(n))
+    let list = pl_quick(b, wide)
+    let next = qe_put(list, n, on, other)
+    if pl_text(next) == pl_text(list) { return }
+    pl_quick_put(mut b, wide, next)
+    let (s, c) = (quick_sheet(b, b.sheet.from), qe_sheet(b))
+    b.sheet = move s
+    b.child = move c
+    b.hover = .None
+    let now = qe_items(b)
+    for q in now { for o in was { if o.key == q.key && !(b.qe.moves && q.key == pl_key(b.qe.held)) { pl_push(mut b, q.key, o.x - q.x, o.y - q.y) } } }
+    b.stale = true
+    arrange(mut b)
+}
+priv fn qe_toggle(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    if qe_on(b) { b.goo.side.to = 0.0; b.goo.side.w = 9.0; b.stale = true; save(b); arrange(mut b); return }
+    let s = qe_sheet(b)
+    grow_side(mut b, move s)
+}
+
+/// True when a tile was taken hold of. Then nothing else is pressed.
+priv fn qe_grab(mut b: Bar) -> bool needs { Shell, std.Unsafe } {
+    b.qe.held = 0
+    b.qe.moves = false
+    if !qe_on(b) || b.goo.side.x < 0.8 { return false }
+    let n = qe_under(b)
+    if n == 0 { return false }
+    b.qe.held = n
+    b.qe.x = b.px
+    b.qe.y = b.py
+    for o in qe_items(b) { if pl_number(o.key) == n { b.qe.off_x = b.px - o.x; b.qe.off_y = b.py - o.y } }
+    let _ = Shell.key(1i32)
+    true
+}
+priv fn qe_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    if b.qe.held == 0 { return }
+    if !qe_on(b) { b.qe = QeState.new(); return }
+    // The button may be let go where nobody tells.
+    if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { qe_drop(mut b); return }
+    if !b.qe.moves {
+        if std.f64.abs(b.px - b.qe.x) <= QE_PULL && std.f64.abs(b.py - b.qe.y) <= QE_PULL { return }
+        b.qe.moves = true
+    }
+    b.stale = true
+    let (n, p, q, over) = (b.qe.held, panel_now(b), side_place(b).panel, qe_under(b))
+    let (here, aside) = (std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall, std.f64.abs(b.px - q.x) <= q.half && std.f64.abs(b.py - q.y) <= q.tall)
+    let shown = pl_quick(b, qe_is_wide(n)).any({ o => o.0 == n && o.1 })
+    if aside { if shown { qe_set(mut b, n, false, 0) }; return }
+    // Outside of both it stays where it was last.
+    if !here { return }
+    // Wide ones and small ones keep to their own rows.
+    if over != 0 && over != n && qe_is_wide(over) == qe_is_wide(n) { qe_set(mut b, n, true, over) } else if !shown { qe_set(mut b, n, true, 0) }
+}
+/// Let go: it glides to its place. Without having moved it was a click, and changes sides.
+priv fn qe_drop(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (n, moved) = (b.qe.held, b.qe.moves)
+    let (x, y) = (b.px - b.qe.off_x, b.py - b.qe.off_y)
+    b.qe = QeState.new()
+    if n == 0 { return }
+    if moved { for o in qe_items(b) { if pl_number(o.key) == n { pl_push(mut b, o.key, x - o.x, y - o.y) } } }
+    else { let shown = pl_quick(b, qe_is_wide(n)).any({ o => o.0 == n && o.1 }); qe_set(mut b, n, !shown, 0) }
+    b.press = -1i64
+    b.unwritten = true
+    b.stale = true
+    save(b)
+}
+priv fn qe_draw_held(mut b: Bar, red: u32, k: f64) needs { Com, std.Unsafe } {
+    if !b.qe.moves || b.qe.held == 0 || !qe_on(b) { return }
+    for o in qe_items(b) {
+        if pl_number(o.key) != b.qe.held { continue }
+        let (x, y) = (b.px - b.qe.off_x, b.py - b.qe.off_y)
+        b.s.block(x, y, o.w, o.h, inner_round(b.goo.round, INSET), fade(if b.s.light { 0xffe8dcdeu32 } else { 0xff2a0a10u32 }, k))
+        let t = qk_tile(b, b.qe.held)
+        qk_small(mut b, red, t, x, y, o.w, o.h, true, k)
+    }
+}

@@ -30,6 +30,8 @@ pub struct CgState { card: u64 = 0, frame: u64 = 0, shade: u64 = 0, thumb: u64 =
     hold_x: f64 = 0.0, hold_y: f64 = 0.0, sizes: Vec<(u64, f64, f64, f64, f64)> = [], settle: Option<(u64, CgLand)> = .None, settle_at: f64 = 0.0
     // The zone that was taken and when to offer the rest; the rooms after that; and whether the list of all windows comes back.
     fill: u64 = 0, fill_at: f64 = 0.0, next: Vec<u64> = [], next_at: f64 = 0.0, again: bool = false, again_at: f64 = 0.0
+    // The strip of layouts, the screen it is on and the place under the pointer.
+    strip: u64 = 0, strip_on: u64 = 0, strip_hot: u64 = 0
 }
 
 /// The card is the preview itself, lifted off: its name and under it the picture.
@@ -93,7 +95,7 @@ priv fn cg_find(b: Bar, h: u64, x: f64, y: f64) -> Option<CgLand> needs { Os, Sh
         }
     }
     let k = dpi / std.f64.max(old_dpi, 1.0)
-    let z = zone_at(x, y, new_all, dpi / 96.0)
+    let z = if b.cg.strip_hot != 0 { b.cg.strip_hot } else { zone_at(x, y, new_all, dpi / 96.0) }
     if z != 0 && z != ZONE_ALL { let seen = zone_box(z, work); return .Some(CgLand { seen, place: cg_around(seen, e, k), full: false, zone: z }) }
     let (w, t) = ((place.w - e.0 - e.2) * k, (place.h - e.1 - e.3) * k)
     // Taken out of a zone it gets the size back that it had before.
@@ -244,6 +246,7 @@ priv fn cg_paint(b: Bar, w: i64) needs { Os, Shell, Cargo, std.Unsafe } {
 priv fn cg_end(mut b: Bar) needs { Os, Cargo } {
     let _ = Cargo.uncatch()
     if b.cg.thumb != 0 { let _ = Os.thumb_end(b.cg.thumb); b.cg.thumb = 0 }
+    ly_end(mut b)
     for h in [b.cg.card, b.cg.frame, b.cg.shade] { if h != 0 { let _ = Os.show(h, 0i32) } }
     b.cg.now = .None
     b.cg.drawn = .None
@@ -270,6 +273,7 @@ priv fn carry_window(mut b: Bar) needs { Os, Shell, Cargo, Carry, Keys, Inside, 
     }
     // Back over the bar it goes nowhere.
     let back = b.px >= 0.0 && b.px <= b.s.wide() && std.f64.abs(b.py - b.goo.y) <= HALF + 10.0
+    if back { ly_end(mut b) } else { let _ = ly_look(mut b, x, y) }
     b.cg.to = if back { .None } else { cg_find(b, h, x, y) }
     if b.cg.to is .Some(l) {
         // It opens out of the card and glides from place to place.

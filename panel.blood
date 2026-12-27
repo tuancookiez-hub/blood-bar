@@ -26,7 +26,7 @@ pub fn slider_at(p: Panel, x: f64) -> f64 { slider_after(p, x, 0.0) }
 pub fn Row.switch(id: u64, text: str, on: bool) -> Row { Row { kind: .Switch, id, text: text.clone(), note: "", on } }
 pub fn Row.tall(r: Row) -> f64 { if r.card { return if r.kind is .Switch && r.note != "" { 56.0 } else { 46.0 } }; match r.kind { .Title => 30.0, .Text => 28.0, .Button => 34.0, .Switch => 30.0, .Picture => 34.0, .Thumb | .Shelf => THUMB, .Slider => 38.0, .Field => 44.0, .Power => 40.0, .Icons => 40.0, .Meter => 42.0, .Head => 34.0, .Month => 196.0, .Chips => 40.0, .Shots => r.level, .Space => r.level, .Pick => 46.0, .Hello => 58.0, .Letter => 54.0, .Tiles => TILE, .Task => 36.0, .Dial => DIAL_TALL, .Walls => 444.0 / 5.0, .StWeek => ST_WEEK_TALL, .Level => HALF * 2.0 - RIM * 2.0, .Note => HALF * 2.0 - RIM * 2.0, .CoRow => co_tall(r), .Wide => QK_WIDE_TALL, .Small => QK_SMALL_TALL, .Fat => QK_FAT_TALL, .Tune => HM_TALL, .Homes => PL_BOX_TALL, .Hue => 46.0 } }
 
-pub enum Which { Nothing, AppMenu, BarMenu, Settings, Claude, Tray, Preview, Ask, Sound, Start, More, Notice, Disk, Memory, Processor, Calendar, Switch, Quick, Clips, Time, Walls, Wifi, Song, Colour, Build }
+pub enum Which { Nothing, AppMenu, BarMenu, Settings, Claude, Tray, Preview, Ask, Sound, Start, More, Notice, Disk, Memory, Processor, Calendar, Switch, Quick, Clips, Time, Walls, Wifi, Song, Colour, Build, Tiles }
 /// The mark on a row is this far from the edge on every side.
 pub const INSET: f64 = 8.0
 /// Room between the rows and the edge. The mark begins 1 inside its row.
@@ -49,8 +49,8 @@ pub fn Sheet.part(s: Sheet, p: Panel, i: u64) -> Panel {
 pub fn Sheet.place(s: Sheet, top: f64, screen: f64) -> Panel {
     // In the bar itself.
     if s.flat { return Panel { x: s.from, y: top + HALF, half: s.wide / 2.0, tall: HALF, from: s.from } }
-    // The list of windows stands in the middle of the screen.
-    if s.middle > 0.0 { return Panel { x: screen / 2.0, y: s.middle, half: s.wide / 2.0, tall: s.tall() / 2.0, from: screen / 2.0 } }
+    // The list of windows stands in the middle of the screen, or in the part of it that is being filled.
+    if s.middle > 0.0 { return Panel { x: s.from, y: s.middle, half: s.wide / 2.0, tall: s.tall() / 2.0, from: s.from } }
     // A message floats higher, free of the bar.
     place_at(s.from, s.wide / 2.0, s.tall() / 2.0, if s.which is .Notice { top - 26.0 } else { top - s.rise }, screen)
 }

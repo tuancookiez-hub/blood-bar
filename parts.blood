@@ -59,6 +59,7 @@ priv fn choice_at(b: Bar, i: u64) -> u64 {
 priv fn parts_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
     let k = choice_at(b, i)
     if k == 99 { return }
+    if id == BR_QUICK { shut(mut b); quick_begin(mut b); qe_toggle(mut b); return }
     if id < 5002000 { ba_press(mut b, id, k) }
     else if id < 5003000 { dy_press(mut b, id, k) }
     else if id < 5004000 { mu_press(mut b, id, k) }

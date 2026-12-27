@@ -9,13 +9,14 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 
 **The bar**
 - Islands for disks, memory, processor, apps, music, AI limits, the tray and the clock. Drag them into any order, or switch them off.
-- The first start puts the bar together with you: tick an island, and a tendril of blood runs down and forms it. Right-click the bar and choose Customize to do it again.
+- The first start puts the bar together with you: tick an island, and a tendril of blood runs down and forms it. Right-click the bar and choose Onboarding to do it again.
 - At the bottom or the top, on every screen, hiding by itself if you like. It steps aside for full-screen programs and for games you choose.
-- Live previews of windows. Pull one off the bar, or out of Alt+Tab, and drop it on any screen. An outline shows where it will stand; Escape leaves it where it was.
-- At a side it takes half of the screen, in a corner a quarter, at the top all of it, and the rest of the screen is offered to your other windows.
+- Live previews of windows. Pull an icon up out of the bar, or a window out of its preview or Alt+Tab, and drop it on any screen. An outline shows where it will stand; Escape leaves it where it was.
+- At a side it takes half of the screen, in a corner a quarter, at the top all of it. A strip of layouts at the top of the screen offers halves, thirds and quarters.
+  The part that is still empty then shows your other windows: click the one that goes there.
 - All windows as live pictures, open until you are done putting them in order: right-click the bar, All windows, or Win+Alt+Tab. Win+Tab and its desktops stay with Windows.
-- The setup puts the bar together by dragging: the order of the islands, and which apps live on the apps or the music island.
-  Right-click the bar, Customize, to do it again. Which quick settings there are, and their order, is chosen in the settings.
+- The onboarding has a tab for each section and can be left at any time. It puts the bar together by dragging: the order of the islands, and which apps live on the apps or the music island.
+- The pencil in the quick settings opens the tiles you do not use beside them: drag tiles in, out, or into order.
 - Hiding the taskbar, the Windows key, Alt+Tab and Win+Alt+Tab are separate switches in the first setup and under Settings, Shortcuts. All are off until you want them.
 - Right-click an app to pin it, end it, hide it or give it another icon. Ctrl + right-click does the same for tray icons.
 
@@ -31,7 +32,7 @@ taskbar or take its place. The only other language in here is the shader, `win/b
 **Tools**
 - A running timer has its own island, with pause. The song and its buttons are at the top of the clock's panel.
 - Quick settings as tiles and thick sliders: volume, microphone, brightness, dark mode, power, Wi-Fi and Bluetooth where the PC has them.
-- Clipboard history for texts, and for pictures and files if you want.
+- Clipboard history, opened from Start, the quick settings or Win+V, for texts, and for pictures and files if you want.
 - Limits of Claude and Codex, and of your own `limits.json`, as numbers or rings. Screen time per program and day.
 - Alt+Tab with live windows, in the middle of the screen and there at once, without an animation. Win+B puts the keyboard on the bar, and screen readers get names for everything on it.
 

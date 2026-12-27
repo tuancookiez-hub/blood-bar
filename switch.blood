@@ -4,8 +4,8 @@ namespace bloodbar
 
 pub struct Open { id: i64, key: str, title: str }
 /// `seen` are the places in `all` that fit what was typed, `at` is the chosen one of these.
-pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str, gx: Spring, gy: Spring, set: bool, stay: bool, rooms: Vec<u64> }
-pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "", gx: Spring.at(0.0, 26.0, 0.9), gy: Spring.at(0.0, 26.0, 0.9), set: false, stay: false, rooms: [] } }
+pub struct Switch { on: bool, since: f64, shown: bool, laid: bool, all: Vec<Open>, seen: Vec<u64>, at: u64, query: str, gx: Spring, gy: Spring, set: bool, stay: bool, rooms: Vec<u64>, work: CgBox }
+pub fn Switch.new() -> Switch { Switch { on: false, since: 0.0, shown: false, laid: false, all: [], seen: [], at: 0, query: "", gx: Spring.at(0.0, 26.0, 0.9), gy: Spring.at(0.0, 26.0, 0.9), set: false, stay: false, rooms: [], work: CgBox { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } } }
 
 /// Room for the title over a picture.
 priv const SHOT_HEAD: f64 = 34.0
@@ -68,7 +68,7 @@ priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside,
     let c = code.to_u32()
     if c == TELL_CLIPS { clips_begin(mut b); return }
     if c == TELL_ALL { if b.switch.on && b.switch.stay { switch_end(mut b, false) } else { all_begin(mut b, []) }; return }
-    if c > TELL_FILL && c < TELL_FILL + 8u32 { b.cg.fill = (c - TELL_FILL).to_u64(); b.cg.fill_at = b.s.now() + 0.45; return }
+    if c > TELL_FILL && c < TELL_FILL + 200u32 { b.cg.fill = (c - TELL_FILL).to_u64(); b.cg.fill_at = b.s.now() + 0.45; return }
     if c >= 601u32 && c <= 603u32 { volume_key(mut b, c); return }
     if c >= 604u32 && c <= 606u32 {
         let mine = is_open(b) && if c == 604u32 { b.sheet.which is .Quick } else if c == 605u32 { b.sheet.which is .Tray } else { b.sheet.which is .Start }
@@ -133,13 +133,15 @@ priv fn app_by_number(mut b: Bar, n: u64) needs { Os, Com, Shell, Keys, Inside, 
 priv fn switch_page(b: Bar) -> (u64, u64) { (b.switch.at / SHOTS_MOST * SHOTS_MOST, switch_grid(b).0) }
 /// How many are on the page with the chosen one.
 priv fn switch_here(b: Bar) -> u64 { let (n, first) = (b.switch.seen.len(), b.switch.at / SHOTS_MOST * SHOTS_MOST); if n > first { std.num.min(n - first, SHOTS_MOST) } else { 1 } }
-priv fn switch_grid(b: Bar) -> (u64, f64, f64) { shot_grid(switch_here(b), b.s.wide() * 0.86 - 36.0, b.s.tall() - 220.0 - RIM * 2.0 - 30.0) }
+priv fn switch_grid(b: Bar) -> (u64, f64, f64) { if ly_room(b) is .Some(q) { return shot_grid(switch_here(b), q.w - 36.0, q.h - RIM * 2.0 - 30.0) }; shot_grid(switch_here(b), b.s.wide() * 0.86 - 36.0, b.s.tall() - 220.0 - RIM * 2.0 - 30.0) }
 priv fn switch_sheet(b: Bar) -> Sheet {
     let n = b.switch.seen.len()
     let (beside, wide, tall) = switch_grid(b)
     let rows = (switch_here(b) + beside - 1) / beside
     let name = if b.switch.at < n { b.switch.all[b.switch.seen[b.switch.at]].title.clone() } else { "No window fits" }
     let head = if b.switch.rooms.len() > 0 { "${zone_words(b.switch.rooms[0])}: $name" } else if b.switch.query == "" { name } else { "\u{201C}${b.switch.query}\u{201D}   $name" }
+    // What is left of the screen is the panel itself, as in Windows.
+    if ly_room(b) is .Some(q) { return Sheet { which: .Switch, rows: [Row.title(if n == 0 { "No window fits" } else { "Choose what goes here" }), Row { level: q.h - RIM * 2.0 - 30.0, kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: q.w, from: q.x, middle: if b.s.flip { b.s.tall() - q.y } else { q.y } } }
     Sheet { which: .Switch, rows: [Row.title(head), Row { level: tall * rows.to_f64(), kind: .Shots, id: SHOTS, text: "", note: "", on: false }], wide: std.f64.max(beside.to_f64() * wide, 300.0) + 36.0, from: b.s.wide() / 2.0, middle: b.s.tall() / 2.0 }
 }
 priv fn switch_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
@@ -174,7 +176,10 @@ priv fn switch_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, 
 priv fn shot_at(b: Bar, beside: u64, k: u64) -> (f64, f64) {
     let p = panel_now(b)
     let (_, wide, tall) = switch_grid(b)
-    (p.x - wide * beside.to_f64() / 2.0 + wide * (k % beside).to_f64(), p.y - p.tall + RIM + 30.0 + tall * (k / beside).to_f64())
+    let rows = (switch_here(b) + beside - 1) / beside
+    // In the middle of the room there is.
+    let down = std.f64.max(p.tall * 2.0 - RIM * 2.0 - 30.0 - tall * rows.to_f64(), 0.0) / 2.0
+    (p.x - wide * beside.to_f64() / 2.0 + wide * (k % beside).to_f64(), p.y - p.tall + RIM + 30.0 + down + tall * (k / beside).to_f64())
 }
 priv fn switch_pictures(mut b: Bar) needs { Os, std.Unsafe } {
     if !thumb_home(mut b) { return }

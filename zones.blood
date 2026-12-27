@@ -29,6 +29,7 @@ pub fn zone_at(x: f64, y: f64, all: CgBox, k: f64) -> u64 {
 /// The place of a zone in the part of the screen that is left for windows. On a screen that stands upright halves lie above each other.
 pub fn zone_box(z: u64, work: CgBox) -> CgBox {
     let (w, h) = (std.f64.floor(work.w / 2.0), std.f64.floor(work.h / 2.0))
+    if ly_is(z) { return ly_box(z, work) }
     if z == 0 || z == ZONE_ALL { return work }
     if z <= 2 {
         if work.h > work.w { return CgBox { x: work.x, y: if z == 1 { work.y } else { work.y + h }, w: work.w, h: if z == 1 { h } else { work.h - h } } }
@@ -38,11 +39,17 @@ pub fn zone_box(z: u64, work: CgBox) -> CgBox {
     CgBox { x: if right { work.x + w } else { work.x }, y: if below { work.y + h } else { work.y }, w: if right { work.w - w } else { w }, h: if below { work.h - h } else { h } }
 }
 /// What is left of the screen once `z` is taken.
-pub fn zone_rest(z: u64) -> Vec<u64> { if z == 1 { [2] } else if z == 2 { [1] } else if z >= 4 && z <= 7 { [n for n in 4u64..8 if n != z] } else { [] } }
+pub fn zone_rest(z: u64) -> Vec<u64> { if ly_is(z) { ly_rest(z) } else if z == 1 { [2] } else if z == 2 { [1] } else if z >= 4 && z <= 7 { [n for n in 4u64..8 if n != z] } else { [] } }
 pub fn zone_covers(a: CgBox, b: CgBox) -> bool { let (w, h) = (std.f64.min(a.x + a.w, b.x + b.w) - std.f64.max(a.x, b.x), std.f64.min(a.y + a.h, b.y + b.h) - std.f64.max(a.y, b.y)); w > 24.0 && h > 24.0 }
 pub fn zone_same(a: CgBox, b: CgBox) -> bool { std.f64.abs(a.x - b.x) < 14.0 && std.f64.abs(a.y - b.y) < 14.0 && std.f64.abs(a.w - b.w) < 28.0 && std.f64.abs(a.h - b.h) < 28.0 }
 priv fn zone_words(z: u64) -> str { match z { 1 => "Fill the left half", 2 => "Fill the right half", 4 => "Fill the upper left", 5 => "Fill the upper right", 6 => "Fill the lower left", _ => "Fill the lower right" } }
 
+/// Does a window with this frame stand in any zone?
+pub fn zone_stands(q: CgBox, work: CgBox) -> bool {
+    for z in 1u64..8 { if z != ZONE_ALL && zone_same(q, zone_box(z, work)) { return true } }
+    for z in ly_all(6) { if zone_same(q, zone_box(z, work)) { return true } }
+    false
+}
 /// The visible frame of a window, without its unseen edges.
 priv fn zo_frame(s: Screen, h: u64) -> Option<CgBox> needs { Shell, std.Unsafe } { if Shell.attribute(h, 9u32, s.m + 80, 16u32) == 0i32 { .Some(cg_box(s.m + 80)) } else { .None } }
 /// The part left for windows on the screen of this bar.
@@ -77,7 +84,7 @@ priv fn zo_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Cargo, Carry, Keys
         if f.len() < 5 || (std.text.parse_u64(f[1]) ?? 0) & 2 == 2 { continue }
         n = n + 1
         if n > 5 { break }
-        if zo_frame(b.s, std.text.parse_u64(f[0]) ?? 0) is .Some(q) { for z in 1u64..8 { if z != ZONE_ALL && zone_same(q, zone_box(z, work)) { rooms = [r for r in rooms if !zone_covers(zone_box(r, work), q)] } } }
+        if zo_frame(b.s, std.text.parse_u64(f[0]) ?? 0) is .Some(q) { if zone_stands(q, work) { rooms = [r for r in rooms if !zone_covers(zone_box(r, work), q)] } }
     }
     if rooms.len() > 0 { all_begin(mut b, rooms) }
 }
@@ -92,10 +99,11 @@ priv fn all_begin(mut b: Bar, rooms: Vec<u64>) needs { Os, Com, Shell, std.Unsaf
     if rooms.len() > 0 {
         // Those that stand in a zone here stay where they are.
         let work = zo_work(b.s)
+        b.switch.work = work
         let keep: Vec<Open> = []
         for o in b.switch.all {
             let stands = false
-            if Shell.small(o.id.to_u64()) == 0i32 { if zo_frame(b.s, o.id.to_u64()) is .Some(q) { for z in 1u64..8 { if z != ZONE_ALL && zone_same(q, zone_box(z, work)) { stands = true } } } }
+            if Shell.small(o.id.to_u64()) == 0i32 { if zo_frame(b.s, o.id.to_u64()) is .Some(q) { stands = zone_stands(q, work) } }
             if !stands { keep.push(o.clone()) }
         }
         b.switch.all = keep
