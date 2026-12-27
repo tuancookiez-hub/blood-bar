@@ -35,6 +35,13 @@ def move(x, y): send(0x8001, int((x + .5) * 65536 / u.GetSystemMetrics(0)), int(
 def glide(a, b, n=30):
     for i in range(1, n + 1): move(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n)
 def click(x, y, long=.08): move(x, y); time.sleep(.25); send(2); time.sleep(long); send(4); time.sleep(1.4)
+def under():
+    """What is really under the mouse, and in front."""
+    q = W.POINT(); u.GetCursorPos(C.byref(q)); u.WindowFromPoint.restype = P; u.GetForegroundWindow.restype = P; out = [(q.x, q.y)]
+    for h in (u.WindowFromPoint(q), u.GetForegroundWindow()):
+        c, t, w, n = C.create_unicode_buffer(99), C.create_unicode_buffer(99), W.RECT(), W.DWORD(); u.GetClassNameW(P(h), c, 99); u.InternalGetWindowText(P(h), t, 99); u.GetWindowRect(P(h), C.byref(w)); u.GetWindowThreadProcessId(P(h), C.byref(n))
+        out.append((c.value, t.value[:40], (w.left, w.top, w.right, w.bottom), n.value))
+    return out
 def panels(): return sorted(b for b in boxes() if b[2] - b[0] == 424 and b[3] - b[1] > 90)
 def small():
     for l in open(SET, encoding="utf-8"):
@@ -52,13 +59,23 @@ subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process WWAHost,Use
 os.makedirs(HOME, exist_ok=True); open(SET, "w").write("glass = off\n")
 subprocess.Popen([exe, "--try"]); time.sleep(16)
 bar = boxes(); print("islands", bar); quick = None
-for b in [b for b in bar if b[3] - b[1] < 60][::-1]:
-    click(b[2] - min(24, (b[2] - b[0]) // 2), (b[1] + b[3]) // 2); p = panels(); q = W.POINT(); u.GetCursorPos(C.byref(q)); print('island', b, 'mouse', q.x, q.y, 'panels', [x for x in boxes() if x[3] - x[1] > 60]); picture(f'at{b[0]}')
+# The island with only the sliders sign is 36 wide. Where it stands is read just before the click: another program's window makes the bar wider.
+def clear():
+    """Windows opens its own Start on a new account, over everything else."""
+    for _ in range(6):
+        if not any(o[0] == "Windows.UI.Core.CoreWindow" for o in under()[1:]): return
+        u.keybd_event(27, 0, 0, 0); time.sleep(.05); u.keybd_event(27, 0, 2, 0); time.sleep(1.5)
+    print("still in front", under())
+move(960, 1000); time.sleep(.5); clear()
+for go in range(4):
+    clear()
+    b = [b for b in boxes() if b[2] - b[0] == 36 and b[3] - b[1] < 60]
+    if b: click((b[0][0] + b[0][2]) // 2, (b[0][1] + b[0][3]) // 2); time.sleep(2)
+    p = panels(); print("try", go, b, p, under(), flush=True)
+    if not p: picture(f"nothing{go}")
     if len(p) == 1:
-        click(p[0][2] - 28, p[0][1] + 22)
-        print('after the pencil', [x for x in boxes() if x[3] - x[1] > 60])
+        click(p[0][2] - 28, p[0][1] + 22); time.sleep(4)
         if len(panels()) == 2: quick = p[0]; break
-    u.keybd_event(27, 0, 0, 0); u.keybd_event(27, 0, 2, 0); time.sleep(1.2)
 say(f"quick settings and the second panel are open: {panels()}", quick is not None)
 def reopen():
     global quick
