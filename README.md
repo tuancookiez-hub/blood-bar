@@ -97,7 +97,7 @@ There is no updater, so new versions are on the [releases page](https://github.c
 
 It is written in [Blood](https://blood-lang.org), all but the shader that draws the liquid, `win/blood.hlsl`. No browser inside, no game engine, no C.
 
-You need Windows 11, Blood 0.0.24, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC; change them to yours.
+You need Windows 11, Blood 0.0.25, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC; change them to yours.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/blood-bar
