@@ -294,11 +294,17 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
 }
 
 priv fn in_side(b: Bar) -> bool { if !has_side(b) { return false }; let p = side_place(b).panel; std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall }
+/// Was the left button pressed elsewhere? `key` is what Windows says of it: negative while it is down, 1 when it was pressed for a moment. A press that
+/// began on the bar or a panel is not one, wherever the pointer goes with it: a tile on its way to the other panel crosses the gap between them.
+pub fn pressed_elsewhere(key: i16, began_here: bool) -> bool { key != 0i16 && !(key < 0i16 && began_here) }
 /// Closes the panel after a press elsewhere, or Escape.
 priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
     // In a test the real mouse belongs to somebody else.
     if !is_open(b) || b.sliding || b.tray_drag != 0 || b.sheet.which is .Ask || b.sheet.which is .Notice || b.s.pretend is .Some(_) { return }
-    let (left, right, escape) = (Shell.key(1i32) != 0i16, Shell.key(2i32) != 0i16, Shell.key(27i32) != 0i16)
+    let button = Shell.key(1i32)
+    let (left, right, escape) = (pressed_elsewhere(button, b.carry.held), Shell.key(2i32) != 0i16, Shell.key(27i32) != 0i16)
+    // It may have been let go where nobody tells.
+    if button >= 0i16 { b.carry.held = false }
     let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
     let inside = std.f64.abs(b.px - p.x) <= p.half && std.f64.abs(b.py - p.y) <= p.tall || in_side(b)
     let on_bar = std.f64.abs(b.py - b.goo.y) <= HALF && b.goo.blobs.any({ o => std.f64.abs(b.px - o.x) <= o.half })

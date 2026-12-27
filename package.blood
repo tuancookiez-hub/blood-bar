@@ -1,6 +1,6 @@
 Package {
     name: "bloodbar"
-    version: "0.3.3"
+    version: "0.3.4"
     entry: "bloodbar.main"
     // Only Windows' own libraries, and no C. None of them is an internet library.
     ffi: Ffi {

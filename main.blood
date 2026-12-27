@@ -781,7 +781,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             // Whoever uses the bar can see it, and gets more time to answer.
             if b.ask_until > 0.0 { b.ask_until = b.s.now() + ASKS }
             
-            if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if (app_at(b) is .Some(_) || is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch || b.sheet.which is .Build)) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
+            if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if (app_at(b) is .Some(_) || is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch || b.sheet.which is .Build || b.sheet.which is .Quick)) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if e[3] == 0i32 && qe_grab(mut b) { b.press = -1i64; continue }
             if e[3] == 0i32 { pl_grab(mut b) }

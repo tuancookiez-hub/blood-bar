@@ -39,7 +39,7 @@ $p = Start-Process $Exe '--install' -PassThru; if (-not $p.WaitForExit(60000)) {
 Say "install answers $($p.ExitCode)" ($p.ExitCode -eq 0)
 Start-Sleep 12
 Say 'the program was copied' (Test-Path $own); Say 'it is in Start' (Test-Path $start)
-Say "Installed apps knows version $((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion)" ((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion -eq '0.3.3')
+Say "Installed apps knows version $((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion)" ((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion -eq '0.3.4')
 Say 'the bar runs' (Runs)
 Picture '1-first-start'
 Start-Sleep 20; Say 'it still runs 20 seconds later' (Runs)
