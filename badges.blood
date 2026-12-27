@@ -57,14 +57,34 @@ pub fn flash_light(since: f64) -> f64 { if since < 0.0 || since >= FLASHES { 0.6
 priv fn badges_window(s: Screen) -> u64 needs { Os, std.Unsafe } { let _ = put_text(s.m + 1024, 60, BADGES_WINDOW); Os.find_window(s.m + 1024, 0) }
 
 // ---- the bar ----
-priv struct BgState { next: f64 = 0.0, wait: f64 = 0.0 }
+/// `whose` is the app that has a picture of its own for its badge, `file` which one.
+priv struct BgState { next: f64 = 0.0, wait: f64 = 0.0, whose: str = "", file: str = "" }
+priv const BADGE_SLOT: u64 = 204
+/// Discord's own pictures lie beside its program: 1 to 9, then 9+, then the dot. Its name on the taskbar says in which folder: com.squirrel.Discord.Discord.
+pub fn discord_folder(id: str) -> str { let p = id.split("."); if p.len() == 4 && p[0] == "com" && p[1] == "squirrel" && p[2].starts_with("Discord") { p[2].clone() } else { "" } }
+pub fn discord_picture(sign: str) -> u64 { if sign == DOT { 11 } else if sign == "9+" { 10 } else { std.text.parse_u64(sign) ?? 0 } }
+priv fn badge_file(b: Bar, id: str, sign: str) -> str needs { Shell, std.Unsafe } {
+    let (folder, n) = (discord_folder(id), discord_picture(sign))
+    if folder == "" || n == 0 || n > 11 { return "" }
+    let root = "${b.home.replace("\\BloodBar", "")}\\$folder"
+    let found = ""
+    for (version, is) in inside(root, b.s.m) {
+        if !is || !version.starts_with("app-") { continue }
+        for (part, too) in inside("$root\\$version\\modules", b.s.m) {
+            if !too || !part.starts_with("discord_desktop_core") { continue }
+            let dir = "$root\\$version\\modules\\$part\\discord_desktop_core\\app\\images\\badges"
+            if inside(dir, b.s.m).any({ f => f.0 == "badge-$n.ico" }) { found = "$dir\\badge-$n.ico" }
+        }
+    }
+    found
+}
 /// Starts the copy that reads. Only the main bar does.
 priv fn badges_keep(mut b: Bar, now: f64) needs { Os, Care, std.Unsafe } {
     if badges_window(b.s) != 0 || now < b.bg.wait { return }
     b.bg.wait = now + 6.0
     let _ = spawn(b.s, "--badges ${Care.own_number()}")
 }
-priv fn badges_look(mut b: Bar, now: f64) needs { Os, Shell, std.Unsafe } {
+priv fn badges_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     if now < b.bg.next { return }
     b.bg.next = now + 0.5
     let h = badges_window(b.s)
@@ -78,12 +98,19 @@ priv fn badges_look(mut b: Bar, now: f64) needs { Os, Shell, std.Unsafe } {
     }
     let found = signs_told(text)
     for i in 0..b.apps.len() {
-        let (is, asks) = ("", false)
-        if b.apps[i].windows.len() > 0 { for f in found { if f.len() == 4 && (badge_fits(b.apps[i], f[0]) || b.apps[i].windows.any({ w => f[3].split(" ").contains("${w.id}") })) { is = f[1].clone(); asks = f[2] == "!" } } }
+        let (is, asks, id) = ("", false, "")
+        if b.apps[i].windows.len() > 0 { for f in found { if f.len() == 4 && (badge_fits(b.apps[i], f[0]) || b.apps[i].windows.any({ w => f[3].split(" ").contains("${w.id}") })) { is = f[1].clone(); asks = f[2] == "!"; id = f[0].clone() } } }
         if is == b.apps[i].badge && asks == b.apps[i].asks { continue }
         // Seen somewhere else, on the phone for example: then the light goes out here too. And it may have called before the bar was there.
         if b.apps[i].asks && !asks { b.apps[i].calls = false }
         if asks && !b.apps[i].asks && !b.apps[i].calls && !b.apps[i].windows.any({ w => w.front }) { b.apps[i].calls = true; b.apps[i].called = 0.0 }
+        if is != b.apps[i].badge && discord_folder(id) != "" {
+            // As large as it is shown, so that no dot of it is smeared.
+            let file = badge_file(b, id, is)
+            let good = file != "" && b.s.shell_picture(BADGE_SLOT, file, (16.0 * b.s.scale + 0.5).to_u64(), 0x104)
+            b.bg.whose = if good { b.apps[i].key.clone() } else { "" }
+            b.bg.file = file
+        }
         b.apps[i].badge = is
         b.apps[i].asks = asks
         b.stale = true
@@ -95,15 +122,18 @@ priv fn flash_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Os, Com, std.Unsafe 
     if !b.apps[i].calls { return }
     b.s.block(cx - 19.0, y - 19.0, 38.0, 38.0, inner_round(b.goo.round, 4.0), fade(0xffff9d2eu32, flash_light(b.s.now() - b.apps[i].called)))
 }
-/// The count at the upper right of an icon, as large, as red and in the same place as on the Windows taskbar. Only a dot is a white one in the same circle.
-priv fn badge_draw(mut b: Bar, i: u64, cx: f64, y: f64) needs { Com, std.Unsafe } {
+/// On whole dots of the screen, so that edges stay sharp.
+priv fn on_dots(b: Bar, v: f64) -> f64 { std.f64.floor(v * b.s.scale + 0.5) / b.s.scale }
+/// The count at the upper right of an icon whose corner is at (left, high), as large, as red and in the same place as on the Windows taskbar.
+priv fn badge_draw(mut b: Bar, i: u64, left: f64, high: f64) needs { Com, std.Unsafe } {
     let t = b.apps[i].badge.clone()
     if t == "" { return }
-    let (x, top) = (cx + 10.0, y - 11.0)
-    b.s.block(x - 7.0, top - 7.0, 14.0, 14.0, 7.0, 0xfff35a5au32)
-    if t == DOT { b.s.block(x - 2.5, top - 2.5, 5.0, 5.0, 2.5, 0xffffffffu32); return }
+    let (x, y) = (on_dots(b, left + 14.0), on_dots(b, high - 7.0))
+    if b.bg.whose == b.apps[i].key && b.bg.whose != "" { b.s.icon(BADGE_SLOT, x, y, 16.0, 1.0); return }
+    b.s.block(x + 1.0, y + 1.0, 14.0, 14.0, 7.0, 0xfff35a5au32)
+    if t == DOT { b.s.block(x + 5.0, y + 5.0, 6.0, 6.0, 3.0, 0xffffffffu32); return }
     let size = if t.len() == 1 { 11.5 } else if t.len() == 2 { 9.0 } else { 7.0 }
-    b.s.write(x - 12.0, top - 8.0, 24.0, 16.0, size, 600i32, 1i32, 0xffffffffu32, t)
+    b.s.write(x - 4.0, y, 24.0, 16.0, size, 600i32, 1i32, 0xffffffffu32, t)
 }
 
 // ---- the copy that reads ----

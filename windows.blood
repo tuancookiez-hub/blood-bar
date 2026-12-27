@@ -205,8 +205,8 @@ pub struct Screen {
 priv const TALL: f64 = 9000.0
 /// The part of it for the bar and the panels above it. The rest is cut off until the list needs it, so that Windows need not mix it in.
 priv const STRIP: f64 = 692.0
-/// The last 12 are for what was copied, see copies.blood.
-priv const ICONS: u64 = 204
+/// 12 from 192 on are for what was copied, see copies.blood. The last is for a badge, see badges.blood.
+priv const ICONS: u64 = 205
 /// From here on the pictures in Start.
 priv const ICONS_START: u64 = 128
 priv const BIG: u64 = 262144
@@ -706,6 +706,14 @@ pub fn Screen.line(s: Screen, x0: f64, y0: f64, x1: f64, y1: f64, w: f64, c: u32
 
 /// `what` is a file, or shell:AppsFolder\ and an app's name.
 pub fn Screen.icon_load(mut s: Screen, slot: u64, what: str) -> bool needs { Os, Com, std.Unsafe } { s.shell_picture(slot, what, 64, if what.ends_with(".jpg") || what.ends_with(".png") { 0x108 } else { 0x104 }) }
+/// Is a colour of this dot stronger than the dot is solid?
+pub fn is_raw(c: u32) -> bool { let a = c >> 24u32; (c & 255u32) > a || ((c >> 8u32) & 255u32) > a || ((c >> 16u32) & 255u32) > a }
+pub fn weakened(c: u32) -> u32 {
+    let a = c >> 24u32
+    let out = a << 24u32
+    for shift in [0u32, 8u32, 16u32] { out = out | ((((c >> shift) & 255u32) * a / 255u32) << shift) }
+    out
+}
 /// `how`: 0x4 only its icon, 0x8 only its picture, 0x20 cut to a square, 0x100 made larger if need be.
 pub fn Screen.shell_picture(mut s: Screen, slot: u64, what: str, size: u64, how: u64) -> bool needs { Os, Com, std.Unsafe } {
     let (m, out) = (s.m, s.m + 512)
@@ -733,6 +741,11 @@ pub fn Screen.shell_picture(mut s: Screen, slot: u64, what: str, size: u64, how:
     let read = Os.pixels(dc, b, 0u32, h.to_u32(), pixels, m, 0u32)
     let _ = Os.dc_free(0, dc)
     let good = false
+    // Files of icons come with their colours as they are, everything else with them already as weak as the dot is solid. Mixed up, clear dots turn white.
+    let n = w.to_u64() * h.to_u64()
+    let (some, raw) = (false, false)
+    if read != 0i32 && n <= 65536 { for i in 0..n { let c = get(pixels + i * 4); if c >> 24u32 != 0u32 { some = true }; if is_raw(c) { raw = true } } }
+    if some && raw { for i in 0..n { put(pixels + i * 4, weakened(get(pixels + i * 4))) } }
     if read != 0i32 { good = s.icon_pixels(slot, pixels, w.to_u64(), h.to_u64()) }
     Os.memory_free(pixels)
     good

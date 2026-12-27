@@ -34,3 +34,8 @@ test "Discord counts one too few" {
     assert badge_told(d, "No Notifications") == "" && badge_told(d, "Unread messages") == DOT && badge_told(d, "") == ""
     assert badge_told("Mail", "4 notifications") == "4" && badge_of("0 unread") == "" && badge_of("10 new") == "10"
 }
+test "Discord's own pictures" {
+    assert discord_folder("com.squirrel.Discord.Discord") == "Discord" && discord_folder("com.squirrel.DiscordPTB.DiscordPTB") == "DiscordPTB" && discord_folder("com.squirrel.slack.slack") == "" && discord_folder("x") == ""
+    assert discord_picture("1") == 1 && discord_picture("9") == 9 && discord_picture("9+") == 10 && discord_picture(DOT) == 11 && discord_picture("") == 0
+}
+test "clear dots stay clear" { assert is_raw(0x01ffffffu32) && weakened(0x01ffffffu32) == 0x01010101u32 && !is_raw(0x80808080u32) && weakened(0xfff35a5au32) == 0xfff35a5au32 && weakened(0u32) == 0u32 }

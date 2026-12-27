@@ -743,8 +743,11 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
         let size = ICON * grow
         let up = 3.0 * (grow - 1.0) / 0.17 + if hop > 0.0 { 8.0 * std.f64.abs(std.f64.sin(hop * 5.5)) } else { 0.0 }
         flash_draw(b, i, cx, y)
-        b.s.icon(b.apps[i].slot, cx - size / 2.0, y - size / 2.0 - up, size, 1.0)
-        badge_draw(mut b, i, cx, y - up)
+        // At rest on whole dots of the screen: in between it would be blurred.
+        let rests = size == ICON && up == 0.0 && !held && b.apps[i].slide.x == 0.0
+        let (left, high) = if rests { (on_dots(b, cx - size / 2.0), on_dots(b, y - size / 2.0)) } else { (cx - size / 2.0, y - size / 2.0 - up) }
+        b.s.icon(b.apps[i].slot, left, high, size, 1.0)
+        badge_draw(mut b, i, left + (size - ICON) / 2.0, high + (size - ICON) / 2.0)
         let n = b.apps[i].windows.len()
         if n > 0 {
             let front = b.apps[i].windows.any { w => w.front }
@@ -827,6 +830,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             b.keeps_room = !op_room(b)
             resize(mut b)
             for i in 0..b.apps.len() { ba_icon_load(mut b, i) }
+            if b.bg.whose != "" { let file = b.bg.file.clone(); if !b.s.shell_picture(BADGE_SLOT, file, (16.0 * b.s.scale + 0.5).to_u64(), 0x104) { b.bg.whose = "" } }
             for i in b.tray { if i.slot != 0 && i.picture != 0 { let _ = b.s.icon_from(i.slot, i.picture) } }
             b.start.pictures = Vec.filled<(str, f64)>(PICTURES, ("", 0.0))
             b.media.cover = false
