@@ -259,6 +259,8 @@ pub fn covered(s: Screen) -> bool needs { Os, Shell, std.Unsafe } {
     let _ = Shell.class_of(h, m + 1024, 64i32)
     let class = get_text(m + 1024, 64)
     if class == "Progman" || class == "WorkerW" { return false }
+    // A tool window is no game: screenshot programs lay one over the screen while a part of it is chosen.
+    if (Shell.long(h, -20i32) & 0x80i64) != 0i64 { return false }
     put(m, 40u32)
     let _ = Os.monitor_info(s.monitor(), m)
     // A maximised window hangs over the edges a little, and for a moment over the bar too while the Windows taskbar goes.
