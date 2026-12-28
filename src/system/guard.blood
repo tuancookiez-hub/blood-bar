@@ -62,9 +62,15 @@ pub fn hide_taskbar(s: Screen, home: str) -> bool needs { Os, Shell, Care, std.U
     for h in taskbars(s) { set_state(s, h, BY_ITSELF) }
     // Windows ends all programs when the user signs out, often before the taskbar is back, and Explorer remembers how it was. So the next
     // sign-in puts it right, if the bar does not come then.
-    key_text(s.m, "${RUN}Once", MENDS, "\"${own_file(s)}\" --guard 0")
+    mend_later(s)
     cover_taskbar(s)
     true
+}
+/// Windows uses the entry up when Explorer starts, so it is made again when it is gone.
+priv fn mend_later(s: Screen) needs { Shell, Care, std.Unsafe } {
+    let _ = put_text(s.m + 1024, 200, "${RUN}Once")
+    let _ = put_text(s.m + 2048, 100, MENDS)
+    if Shell.registry(-2147483647i64, s.m + 1024, s.m + 2048, 2u32, 0, 0, 0) != 0i32 { key_text(s.m, "${RUN}Once", MENDS, "\"${own_file(s)}\" --guard 0") }
 }
 /// Hides again what Explorer has shown.
 pub fn cover_taskbar(s: Screen) needs { Os, Shell, Care, std.Unsafe } {
@@ -216,5 +222,6 @@ priv fn look_after(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe, TrayOs 
     }
     if !guard_start(b.s) { give_back(mut b); return }
     cover_taskbar(b.s)
+    mend_later(b.s)
     tray_look(mut b)
 }

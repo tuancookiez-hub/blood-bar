@@ -133,7 +133,7 @@ priv fn unpin_app(mut b: Bar, key: str) needs { Os, std.Unsafe } {
 }
 
 // ---- the colour ----
-/// The name in the file, in the settings, and the bright form of it for words and marks. The liquid itself is coloured in win/blood.hlsl.
+/// The name in the file, in the settings, and the bright form of it for words and marks. The liquid itself is coloured in src/liquid/blood.hlsl.
 pub const COLOURS: Vec<(str, str, u32)> = [("blood", "Blood", 0xffff5a5cu32), ("ink", "Ink", 0xff6fa8ffu32), ("venom", "Venom", 0xff86dd5cu32), ("violet", "Violet", 0xffc48affu32)]
 priv fn accent(b: Bar, glass: bool) -> u32 { if b.op.bright != 0u32 { b.op.bright } else if glass { 0xff8fc7ffu32 } else { COLOURS[b.conf.colour].2 } }
 

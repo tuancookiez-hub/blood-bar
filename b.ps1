@@ -9,18 +9,18 @@ $env:PATH = "E:\blood-tools\blood-0.0.25\x\bin;$L\bin;$env:PATH"
 $env:BLOOD_CC = "$L\bin\clang.exe"
 Remove-Item env:BLOOD_STD_STORE -ErrorAction SilentlyContinue
 Set-Location $PSScriptRoot
-# The program that runs on the graphics card is compiled ahead and kept in shaders.blood.
-if (-not (Test-Path shaders.blood) -or (Get-Item shaders.blood).LastWriteTime -lt (Get-Item win\blood.hlsl).LastWriteTime) {
+# The program that runs on the graphics card is compiled ahead and kept in src\liquid\shaders.blood.
+if (-not (Test-Path src\liquid\shaders.blood) -or (Get-Item src\liquid\shaders.blood).LastWriteTime -lt (Get-Item src\liquid\blood.hlsl).LastWriteTime) {
   $fxc = (Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\fxc.exe' | Select-Object -Last 1).FullName
-  $text = "// Made by b.ps1 from win/blood.hlsl.`nnamespace bloodbar`n"
+  $text = "// Made by b.ps1 from src/liquid/blood.hlsl.`nnamespace bloodbar`n"
   foreach ($s in 'vs', 'ps') {
     $out = "$env:TEMP\bb_${PID}_$s.cso"
-    & $fxc /nologo /O3 /Qstrip_debug /Qstrip_reflect /T "${s}_5_0" /E $s /Fo $out win\blood.hlsl | Out-Null
+    & $fxc /nologo /O3 /Qstrip_debug /Qstrip_reflect /T "${s}_5_0" /E $s /Fo $out src\liquid\blood.hlsl | Out-Null
     if ($LASTEXITCODE -ne 0) { exit 1 }
     $hex = [BitConverter]::ToString([IO.File]::ReadAllBytes($out)).Replace('-', '').ToLower()
     $text += "priv const SHADER_$($s.ToUpper()): str = `"$hex`"`n"
   }
-  [IO.File]::WriteAllText("$PWD\shaders.blood", $text)
+  [IO.File]::WriteAllText("$PWD\src\liquid\shaders.blood", $text)
 }
 # The compiler's own runtime goes into the program: VCRUNTIME140.dll is not on every PC. Blood asks for the shared one by name, so a folder that is
 # looked at first has the one to build in under those names.

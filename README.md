@@ -8,7 +8,7 @@
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
 
-One file of 2.4 MB. Free, open source, and it never goes online.
+One file of 2.5 MB. Free, open source, and it never goes online.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
@@ -36,7 +36,7 @@ To remove it, use *Installed apps* in Windows, or `bloodbar --uninstall`.
 
 | | |
 |---|---|
-| <img src="docs/assets/message.webp" width="100%" alt="A message parts the islands of the bar."><br>**Messages part the bar.** Blood fills the gap. Right-click one to quiet its app. | <img src="docs/assets/quick.webp" width="100%" alt="Quick settings, with a volume slider that fills with blood."><br>**Quick settings, filled with blood.** Volume, brightness, dark mode, power, Wi-Fi and Bluetooth. |
+| <img src="docs/assets/message.webp" width="100%" alt="A message parts the islands of the bar."><br>**Messages part the bar.** Blood fills the gap. To quiet an app, right-click its message in the clock's panel. | <img src="docs/assets/quick.webp" width="100%" alt="Quick settings, with a volume slider that fills with blood."><br>**Quick settings, filled with blood.** Volume, brightness, dark mode, power, Wi-Fi and Bluetooth. |
 | <img src="docs/assets/start.webp" width="100%" alt="Start finds a program and works out 15% of 80."><br>**Start finds and counts.** Programs, settings, files, `15% of 80`, `timer 10`. | <img src="docs/assets/clips.webp" width="100%" alt="The clipboard history, opened from Start and searched."><br>**A clipboard that remembers.** Search what you copied. Off until you want it. |
 
 **Need a window somewhere else? Just pull it out.** Pull an icon up out of the bar, or a window out of its preview or Alt+Tab. Pick a layout at the top of the screen, then click
@@ -52,9 +52,10 @@ what goes in the part that is still empty.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
 - **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
 - **Every screen,** at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
-- **Keyboard and screen readers:** `Win+B` puts the keyboard on the bar, and everything on it has a name.
+- **Keyboard and screen readers:** `Win+B` puts the keyboard on the bar, once you let it take that key, and everything on it has a name.
+- **Starts with Windows** if you like, at once and not behind slower programs.
 
-Every feature, and which of them were tried: [FEATURES.md](FEATURES.md).
+The features, and which of them were tried: [FEATURES.md](FEATURES.md).
 
 <h2 id="make-it-yours"><img src="docs/assets/yours.webp" width="100%" alt="Make it yours"></h2>
 
@@ -72,7 +73,7 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 - Hiding the taskbar, the Windows key, Alt+Tab and Win+Alt+Tab are **separate switches**, all off at first.
 - When you hide the taskbar, you have **30 seconds** to change your mind.
 - A second small process **brings it back** when Blood Bar ends or crashes.
-- By hand: `bloodbar --restore`.
+- By hand: `bloodbar --restore`. It ends the bar and puts the taskbar back.
 
 <h2 id="local-only"><img src="docs/assets/local.webp" width="100%" alt="Local only"></h2>
 
@@ -80,7 +81,10 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 own browser, and only when you click one.
 
 Off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time and `Win+V`.
+If you use Claude Code, the bar reads your limits from its file on this PC.
 While Start is open it reads the names of files in your user folder, and keeps them in memory only. That can be switched off.
+
+Its own files are in `%LOCALAPPDATA%\BloodBar`: settings, lists, your `limits.json`, and the folders `calendars` and `icons`.
 
 There is no updater, so new versions are on the [releases page](https://github.com/tuancookiez-hub/blood-bar/releases).
 
@@ -88,7 +92,7 @@ There is no updater, so new versions are on the [releases page](https://github.c
 
 | | |
 |---|---|
-| Program | one file, 2.4 MB, nothing beside it |
+| Program | one file, 2.5 MB, nothing beside it |
 | Processor at rest | about 1% of one core |
 | While a message slides in | 20 to 30% of one core, for a second or two |
 
@@ -96,9 +100,9 @@ There is no updater, so new versions are on the [releases page](https://github.c
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-It is written in [Blood](https://blood-lang.org), all but the shader that draws the liquid, `win/blood.hlsl`. No browser inside, no game engine, no C.
+It is written in [Blood](https://blood-lang.org), all but the shader that draws the liquid, `src/liquid/blood.hlsl`. No browser inside, no game engine, no C.
 
-You need Windows 11, Blood 0.0.25, LLVM 21 and the Visual Studio 2022 build tools. `b.ps1` holds the folders of the author's PC; change them to yours.
+You need Windows 11, Blood 0.0.25, LLVM 21, the Visual Studio 2022 build tools and the Windows SDK. `b.ps1` holds the folders of the author's PC; change them to yours.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/blood-bar
@@ -107,6 +111,20 @@ powershell -ExecutionPolicy Bypass -File b.ps1 test
 powershell -ExecutionPolicy Bypass -File b.ps1 dist
 .\dist\bloodbar.exe --try
 ```
+
+| Where | What |
+|---|---|
+| `src/bar` | the bar itself: `main` runs it, then apps, badges, previews, tray and keyboard walk |
+| `src/liquid` | how the blood moves and looks, and its shader |
+| `src/panels` | what opens above the bar: menus, quick settings, messages, clipboard, limits |
+| `src/start` | Start, search and its answers |
+| `src/day` | calendar, appointments, to-dos and timers |
+| `src/sound` | volume and music |
+| `src/arrange` | Alt+Tab, layouts, and windows pulled out of the bar |
+| `src/settings` | settings, colours and the onboarding |
+| `src/system` | windows and files, the keys, the guard of the taskbar, installing and starting |
+| `tests` | `b.ps1 test` runs them |
+| `tools` | trials with real clicks, for throwaway computers only |
 
 <h2 id="not-done-yet"><img src="docs/assets/not-yet.webp" width="100%" alt="Not done yet"></h2>
 
@@ -122,7 +140,8 @@ Something broke? [Tell me](https://github.com/tuancookiez-hub/blood-bar/issues),
 <h2 id="credits"><img src="docs/assets/credits.webp" width="100%" alt="Credits"></h2>
 
 The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is under the GPL 3.0, and so is
-this. An independent project, not connected with Smooth, Microsoft or the Blood team.
+this. How programs send their tray icons was learned from Smooth and from [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache 2.0).
+An independent project, not connected with any of them, with Microsoft or with the Blood team.
 
 ## Contributing
 

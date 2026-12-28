@@ -348,7 +348,7 @@ pub fn swollen(open: f64, p: Panel, bar_top: f64, y: f64) -> f64 {
     let from = std.f64.min(1.0 - 30.0 / std.f64.max(p.half, 60.0), 0.93)
     std.f64.clamp((y - edge + 2.0) / 7.0, 0.0, 1.0) * std.f64.clamp((open - from) / 0.04, 0.0, 1.0)
 }
-/// How far the row at `y` of the second panel can be seen: only where the flesh is already. The numbers are those of `grown` in win/blood.hlsl.
+/// How far the row at `y` of the second panel can be seen: only where the flesh is already. The numbers are those of `grown` in src/liquid/blood.hlsl.
 priv fn reached(b: Bar, y: f64) -> f64 {
     let g = side_place(b)
     let (wide, high) = (eased(0.22, 0.88, b.goo.side.x), eased(0.34, 0.97, b.goo.side.x))

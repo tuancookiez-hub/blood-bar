@@ -12,6 +12,7 @@ public static class W {
 }
 '@
 $script:bad = 0
+$version = [regex]::Match((Get-Content -Raw "$PSScriptRoot\..\package.blood"), 'version: "([^"]+)"').Groups[1].Value
 function Say($what, $good) { if (-not $good) { $script:bad++ }; Write-Output ("{0}  {1}" -f $(if ($good) { 'ok ' } else { 'BAD' }), $what) }
 function Picture($name) {
   $b = [Windows.Forms.SystemInformation]::VirtualScreen; $p = New-Object Drawing.Bitmap $b.Width, $b.Height
@@ -39,7 +40,7 @@ $p = Start-Process $Exe '--install' -PassThru; if (-not $p.WaitForExit(60000)) {
 Say "install answers $($p.ExitCode)" ($p.ExitCode -eq 0)
 Start-Sleep 12
 Say 'the program was copied' (Test-Path $own); Say 'it is in Start' (Test-Path $start)
-Say "Installed apps knows version $((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion)" ((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion -eq '0.3.7')
+Say "Installed apps knows version $((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion)" ((Get-ItemProperty $listed -ErrorAction Ignore).DisplayVersion -eq $version)
 Say 'the bar runs' (Runs)
 Picture '1-first-start'
 Start-Sleep 20; Say 'it still runs 20 seconds later' (Runs)

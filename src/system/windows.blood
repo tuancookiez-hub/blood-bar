@@ -553,7 +553,7 @@ pub fn Screen.show(mut s: Screen, on: bool) needs { Os } {
     if on { s.put_windows() }
 }
 
-/// Draws the liquid from `top` down. `v` is laid out as `Bar` in win/blood.hlsl; `grid` is the free blood, when `free`.
+/// Draws the liquid from `top` down. `v` is laid out as `Bar` in src/liquid/blood.hlsl; `grid` is the free blood, when `free`.
 pub fn Screen.begin(mut s: Screen, mut v: Vec<f32>, top: f64, grid: Vec<u16>, free: bool) needs { Com, std.Unsafe } {
     let (c, m) = (s.context, s.m)
     if c == 0 { return }
