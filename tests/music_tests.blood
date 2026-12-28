@@ -29,7 +29,7 @@ test "the wave, its other place and the microphone are off until they are chosen
     c.put("wave place", "edge")
     c.put("wave microphone", "on")
     // Without the wave the microphone is not asked, whatever else the file says.
-    assert mu_edge(Config.read(c.lines())) && !mu_voiced(Config.read(c.lines()))
+    assert mu_edge(Config.read(c.lines())) && mu_voiced(Config.read(c.lines()))
     c.flip("wave", false)
     assert mu_voiced(Config.read(c.lines()))
     c.put("wave place", "cover")
@@ -88,7 +88,8 @@ test "the voice rises at once and goes slowly" {
     for _ in 0..60u64 { w = mu_voice_after(w, 0.0, 0.08) }
     assert w == 0.0
     // Its place opens in whole steps and never wider than it is.
-    assert voice_wide(0.0) == 0.0 && voice_wide(1.0) == VOICE_WIDE && voice_wide(3.0) == VOICE_WIDE && voice_wide(0.5) == 23.0
+    assert voice_wide(0.0) == 0.0 && voice_wide(1.0) == VOICE_WIDE && voice_wide(3.0) == VOICE_WIDE && voice_wide(0.5) == 18.0
+    assert voice_level(0.0) == 0 && voice_level(0.5) == 10 && voice_level(7.0) == 20
 }
 test "swells come from the right when that is chosen" {
     let c = Config.new()

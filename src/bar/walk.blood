@@ -92,6 +92,7 @@ priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
             let pins = tray_pins(b)
             for k in 0..pins.len() { if k < b.pins { out.push(Stop { name: if b.tray[pins[k]].tip == "" { "Icon without a name" } else { b.tray[pins[k]].tip.clone() }, x: pin_x(b, k), y }) } }
         }
+        if b.mu.wide >= 1.0 { out.push(Stop { name: both_words(if b.mu.mic == 2 { "Microphone, muted" } else { "Microphone, in use" }, b.ear), x: sound_x(b) - mu_voice_wide(b), y }) }
         if b.sound.any() { out.push(Stop { name: if b.sound.muted { "Quick settings, muted" } else { "Quick settings, volume ${percent(b.sound.level)}" }, x: sound_x(b), y }) }
     }
     if b.parts[6].1 > 0.0 {

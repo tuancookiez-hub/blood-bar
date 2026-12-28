@@ -78,7 +78,7 @@ Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 35 are tried, 
 | Done | Feature |
 |---|---|
 | [~] | Song, artist, cover, moving sound wave on the cover, as bars along the edge, or as blood that rises with the beat |
-| [x] | The level of your microphone beside the cover, off at first |
+| [x] | The level of your microphone beside the speaker, while a program uses it, off at first |
 | [~] | Play, pause, next, previous, position, several players |
 | [~] | Bar colour from the album cover, scrolling long titles |
 | [~] | Volume shown in the bar when it changes, instead of the Windows bubble |

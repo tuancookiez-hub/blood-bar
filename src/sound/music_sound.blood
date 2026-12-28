@@ -48,8 +48,6 @@ priv const MU_RISE: f64 = 20.0
 pub fn mu_edge(c: Config) -> bool { c.get("wave place", "cover") == "edge" }
 /// Or is it the surface of the island itself that moves?
 pub fn mu_bleeds(c: Config) -> bool { c.get("wave place", "cover") == "blood" }
-/// Is the microphone wanted as well?
-pub fn mu_voiced(c: Config) -> bool { c.is_on("wave", false) && c.is_on("wave microphone", false) }
 priv fn mu_silence() -> Vec<f64> { Vec.filled<f64>(MU_TRAIL, 0.0) }
 /// Everything moves one place on. False when that changed nothing.
 pub fn mu_push(mut trail: Vec<f64>, peak: f64) -> bool {
@@ -80,32 +78,8 @@ pub fn mu_heights(trail: Vec<f64>) -> Vec<u64> {
 }
 /// The upper end of a bar: it stands on the side of the island that faces the desktop.
 pub fn mu_foot(y: f64, flip: bool, tall: f64) -> f64 { if flip { y + HALF - 1.0 } else { y - HALF + 1.0 - tall } }
-priv fn mu_listens(b: Bar) -> bool { mu_voiced(b.conf) && b.media.playing && lo_lively(b) }
-/// How loud the microphone is, or 0 when it is muted: its meter goes on then. The meter tells one number, never a sound, and stands at 0
-/// until another program uses the microphone. The bar never opens it itself.
-priv fn mu_voice(mut b: Bar, now: f64) -> f64 needs { Com, std.Unsafe } {
-    if !mu_listens(b) || b.mu.mic != 1 { let_go(b.mu.ear); b.mu.ear = 0; b.mu.ear_next = 0.0; return 0.0 }
-    // Windows does not write down every program that listens, so without a known one the meter is still asked, once a second.
-    if b.ear == "" && b.mu.heard == 0.0 && now < b.mu.ear_ask { return 0.0 }
-    b.mu.ear_ask = now + 1.0
-    // Taken anew now and then, as another microphone may have become the usual one, or this one was pulled out.
-    if now >= b.mu.ear_next { let_go(b.mu.ear); b.mu.ear = mu_device(b.sound.maker, 1, 0, ID_LOUD, b.s.m); b.mu.ear_next = now + 2.0 }
-    let peak = mu_meter(b.mu.ear, b.s.m)
-    if peak < 0.0 { let_go(b.mu.ear); b.mu.ear = 0; return 0.0 }
-    peak
-}
-/// Listens to the voice, and lets the ring around the cover follow it.
-priv fn mu_hear(mut b: Bar, now: f64, dt: f64) needs { Com, std.Unsafe } {
-    if now >= b.mu.voice_next { b.mu.heard = mu_voice(mut b, now); b.mu.voice_next = now + 0.08 }
-    let spoke = b.mu.voice > 0.0
-    // One that is muted or gone is silent at once.
-    b.mu.voice = if b.mu.ear == 0 { 0.0 } else { mu_voice_after(b.mu.voice, b.mu.heard, dt) }
-    if b.mu.voice > 0.0 || spoke { b.stale = true }
-}
 priv fn mu_flat(mut b: Bar) {
     b.mu.trail = mu_silence()
-    b.mu.voice = 0.0
-    b.mu.heard = 0.0
     b.mu.flow = Flow.new()
     b.stale = true
     mu_seen(mut b)
@@ -170,25 +144,22 @@ priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
         b.mu.wave_at = 0.0
         for s in mut b.mu.bars { s.put(0.0); s.to = 0.0 }
         mu_flat(mut b)
-        for o in [b.mu.meter, b.mu.ear] { let_go(o) }
+        let_go(b.mu.meter)
         b.mu.meter = 0
-        b.mu.ear = 0
         return
     }
     let peak = if b.media.playing { mu_peak(mut b) } else { 0.0 }
     let (dt, still) = (std.f64.clamp(now - b.mu.wave_at, 0.0, 0.12), peak < MU_QUIET)
     b.mu.wave_at = now
-    mu_hear(mut b, now, dt)
-    let speaks = b.mu.voice > 0.0
     if mu_bleeds(b.conf) {
         mu_flow_step(mut b, peak, dt)
-        b.mu.wave_next = now + if !b.mu.flow.rests() { FLOW_BEAT } else if speaks { MU_BEAT } else if peak < 0.0 && b.mu.ear == 0 { 3.0 } else { 0.25 }
+        b.mu.wave_next = now + if !b.mu.flow.rests() { FLOW_BEAT } else if peak < 0.0 { 3.0 } else { 0.25 }
         return
     }
     if mu_edge(b.conf) {
         let music = mu_push(mut b.mu.trail, peak)
         mu_seen(mut b)
-        b.mu.wave_next = now + if music || speaks { MU_BEAT } else if peak < 0.0 && b.mu.ear == 0 { 3.0 } else { 0.25 }
+        b.mu.wave_next = now + if music { MU_BEAT } else if peak < 0.0 { 3.0 } else { 0.25 }
         return
     }
     let rests = true
@@ -199,7 +170,7 @@ priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
         if mu_high(b, i) != b.mu.drawn[i] { b.stale = true }
     }
     // Silence is listened to less often, and drawn not at all.
-    b.mu.wave_next = now + if speaks { MU_BEAT } else if peak < 0.0 && b.mu.ear == 0 { 3.0 } else if still && rests { 0.25 } else { MU_BEAT }
+    b.mu.wave_next = now + if peak < 0.0 { 3.0 } else if still && rests { 0.25 } else { MU_BEAT }
 }
 /// The height of a bar in half steps, from 0 to 20.
 priv fn mu_high(b: Bar, i: u64) -> u64 { (std.f64.clamp(if !lo_lively(b) { MU_SHAPE[i].2 } else { b.mu.bars[i].x }, 0.0, 1.0) * 20.0 + 0.5).to_u64() }

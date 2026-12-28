@@ -1,0 +1,69 @@
+/// The microphone beside the speaker: a sign and an upright level that fills while you speak. It is there while a program uses the microphone.
+/// The bar never opens the microphone itself. Windows' own meter tells one number, how loud it is, never a sound.
+namespace bloodbar
+
+/// How much wider the island gets for it.
+priv const VOICE_WIDE: f64 = 36.0
+/// How long it stays after the last word, when Windows does not say who listens.
+priv const VOICE_STAYS: f64 = 6.0
+priv const VOICE_BEAT: f64 = 0.08
+priv const VOICE_STEPS: f64 = 20.0
+
+pub fn mu_voiced(c: Config) -> bool { c.is_on("wave microphone", false) }
+priv fn mu_listens(b: Bar) -> bool { mu_voiced(b.conf) && b.mu.mic != 0 }
+/// In whole steps, so that nothing gets blurred.
+priv fn mu_voice_wide(b: Bar) -> f64 { voice_wide(b.mu.wide) }
+pub fn voice_wide(open: f64) -> f64 { let k = std.f64.clamp(open, 0.0, 1.0); std.f64.floor(VOICE_WIDE * k * k * (3.0 - 2.0 * k)) }
+priv fn mu_widens(b: Bar) -> bool { b.mu.wide > 0.0 && b.mu.wide < 1.0 }
+/// Opens the place and closes it. True when the islands have to be set anew.
+priv fn mu_make_room(mut b: Bar, now: f64) -> bool {
+    if mu_listens(b) && (b.ear != "" || b.mu.voice > 0.0) { b.mu.wide_until = now + VOICE_STAYS }
+    let to = if mu_listens(b) && now < b.mu.wide_until { 1.0 } else { 0.0 }
+    let dt = if lo_lively(b) { std.f64.clamp(now - b.mu.wide_at, 0.0, 0.05) } else { 1.0 }
+    b.mu.wide_at = now
+    if b.mu.wide == to { return false }
+    let was = mu_voice_wide(b)
+    b.mu.wide = if b.mu.wide < to { std.f64.min(b.mu.wide + dt * 4.0, to) } else { std.f64.max(b.mu.wide - dt * 4.0, to) }
+    mu_voice_wide(b) != was
+}
+/// How loud the microphone is, or 0 when it is muted: its meter goes on then.
+priv fn mu_voice(mut b: Bar, now: f64) -> f64 needs { Com, std.Unsafe } {
+    if !mu_listens(b) || b.mu.mic != 1 || b.sink.to > 0.5 { let_go(b.mu.ear); b.mu.ear = 0; b.mu.ear_next = 0.0; return 0.0 }
+    // Windows does not write down every program that listens, so without a known one the meter is still asked, once a second.
+    if b.ear == "" && b.mu.heard == 0.0 && now < b.mu.ear_ask { return 0.0 }
+    b.mu.ear_ask = now + 1.0
+    // Taken anew now and then, as another microphone may have become the usual one, or this one was pulled out.
+    if now >= b.mu.ear_next { let_go(b.mu.ear); b.mu.ear = mu_device(b.sound.maker, 1, 0, ID_LOUD, b.s.m); b.mu.ear_next = now + 2.0 }
+    let peak = mu_meter(b.mu.ear, b.s.m)
+    if peak < 0.0 { let_go(b.mu.ear); b.mu.ear = 0; return 0.0 }
+    peak
+}
+/// Listens to the voice. A picture is only asked for when the level has moved a step.
+priv fn mu_hear(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
+    if now < b.mu.voice_next { return }
+    let dt = std.f64.clamp(now - b.mu.voice_at, 0.0, 0.2)
+    b.mu.voice_at = now
+    b.mu.voice_next = now + VOICE_BEAT
+    b.mu.heard = mu_voice(mut b, now)
+    // One that is muted or gone is silent at once.
+    b.mu.voice = if b.mu.ear == 0 { 0.0 } else { mu_voice_after(b.mu.voice, b.mu.heard, dt) }
+    let level = voice_level(b.mu.voice)
+    if level != b.mu.level { b.mu.level = level; b.stale = true }
+}
+/// It rises at once and goes slowly, so that it does not flicker between two words.
+pub fn mu_voice_after(voice: f64, heard: f64, dt: f64) -> f64 {
+    let to = if heard < MU_QUIET { 0.0 } else { std.f64.sqrt(std.f64.min(heard, 1.0)) }
+    let now = voice + (to - voice) * std.f64.min(dt * if to > voice { 20.0 } else { 6.0 }, 1.0)
+    if now < 0.01 { 0.0 } else { now }
+}
+pub fn voice_level(voice: f64) -> u64 { (std.f64.clamp(voice, 0.0, 1.0) * VOICE_STEPS + 0.5).to_u64() }
+priv fn mu_voice_draw(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
+    let k = std.f64.clamp((b.mu.wide - 0.6) / 0.4, 0.0, 1.0)
+    if k <= 0.0 || b.parts[SYSTEM].1 <= 0.0 { return }
+    let (left, y, muted) = (sound_x(b) - 9.0 - mu_voice_wide(b), b.goo.y, b.mu.mic == 2)
+    b.s.sign(left, y - 9.0, 14.0, fade(if muted { DIM } else { BONE }, k), 0xE720u32)
+    b.s.block(left + 20.0, y - 10.0, 4.0, 20.0, 2.0, fade(0x30ffffffu32, k))
+    if b.mu.level > 0 { let tall = std.f64.max(20.0 * b.mu.level.to_f64() / VOICE_STEPS, 4.0); b.s.block(left + 20.0, y + 10.0 - tall, 4.0, tall, 2.0, fade(red, k)) }
+    // Muted: it is struck out.
+    if muted { b.s.block(left - 1.0, y - 0.9, 19.0, 1.8, 0.9, fade(red, k)) }
+}

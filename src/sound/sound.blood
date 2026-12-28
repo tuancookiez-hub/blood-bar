@@ -184,7 +184,7 @@ priv const VOICE: u64 = 400
 priv const VOICES: u64 = 4
 
 /// The middle of the speaker, beside the clock.
-priv fn sound_x(b: Bar) -> f64 { b.parts[SYSTEM].0 + PAD + 4.0 + if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 } }
+priv fn sound_x(b: Bar) -> f64 { b.parts[SYSTEM].0 + PAD + 4.0 + mu_voice_wide(b) + if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 } }
 /// The sign of the quick settings, beside the speaker. Both open them.
 priv fn sliders_x(b: Bar) -> f64 { sound_x(b) + if b.sound.any() { TRAY_WIDE } else { 0.0 } }
 priv fn on_sound(b: Bar) -> bool { b.parts[SYSTEM].1 > 0.0 && b.px >= sound_x(b) - TRAY_WIDE / 2.0 && b.px <= sliders_x(b) + TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
