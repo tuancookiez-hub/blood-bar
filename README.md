@@ -8,7 +8,7 @@
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
 
-One file of 2.5 MB. Free, open source, and it never goes online.
+One file of 2.6 MB. Free, open source, and it never goes online.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
@@ -48,7 +48,7 @@ what goes in the part that is still empty.
 - **Alt+Tab** with live windows. Type to filter, `Delete` closes.
 - **All windows** at once, open until you are done sorting: `Win+Alt+Tab`. `Win+Tab` and its desktops stay with Windows.
 - **Your day:** calendar, your own appointments and `.ics` files, reminders, to-dos and timers.
-- **Music:** the song, its place in time, and the volume of every program. If you like, a wave that moves with it, on the cover, as bars along the edge, or as the blood of the island itself.
+- **Music:** the song, its place in time, the volume of its player, and of every other program. If you like, a wave that moves with it, on the cover, as bars along the edge, or as the blood of the island itself.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
 - **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
 - **Every screen,** at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
@@ -94,7 +94,7 @@ There is no updater, so new versions are on the [releases page](https://github.c
 
 | | |
 |---|---|
-| Program | one file, 2.5 MB, nothing beside it |
+| Program | one file, 2.6 MB, nothing beside it |
 | Processor at rest | about 1% of one core |
 | While a message slides in | 20 to 30% of one core, for a second or two |
 
