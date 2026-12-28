@@ -87,9 +87,11 @@ priv fn mu_flat(mut b: Bar) {
 /// Where the row begins and ends.
 priv fn mu_reach(b: Bar) -> (f64, f64) { let ((x, w), pad) = (b.parts[4], std.f64.max(b.goo.round, 16.0)); (x + pad, x + w - pad) }
 /// Panels grow where the row stands. While one is there the row is neither drawn nor worth a picture.
-priv fn mu_hidden(b: Bar) -> bool {
+priv fn mu_hidden(b: Bar) -> bool { let (from, to) = mu_reach(b); mu_under(b, from, to) }
+/// Is a panel over this stretch of the bar?
+priv fn mu_under(b: Bar, from: f64, to: f64) -> bool {
     if b.goo.open.x <= 0.02 || b.sheet.rows.len() == 0 { return false }
-    let ((from, to), p) = (mu_reach(b), panel_now(b))
+    let p = panel_now(b)
     if p.x + p.half + 12.0 > from && p.x - p.half - 12.0 < to { return true }
     if b.goo.side.x <= 0.02 || b.child.rows.len() == 0 { return false }
     let q = side_place(b).panel
@@ -131,11 +133,13 @@ priv fn mu_peak(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
     if peak < 0.0 { let_go(b.mu.meter); b.mu.meter = 0 }
     peak
 }
+/// The wave has a switch of its own, so calm motion only makes it calmer. It stands still when Windows has its animations off.
+priv fn mu_moves(b: Bar) -> bool { !b.lo.still }
 /// Lets the bars follow the sound. A picture is only asked for when one of them has moved.
 priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
     if now < b.mu.wave_next { return }
     // On the main screen only: the same wave twice is too much.
-    let on = b.conf.is_on("wave", false) && lo_lively(b) && b.s.side == ""
+    let on = b.conf.is_on("wave", false) && mu_moves(b) && b.s.side == ""
     // After the last note the blood still comes to rest.
     let ebbs = mu_bleeds(b.conf) && !b.mu.flow.rests()
     if !on || !(b.media.playing || ebbs) || b.parts[4].1 <= 0.0 || b.sink.to > 0.5 {
@@ -174,11 +178,11 @@ priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
     b.mu.wave_next = now + if peak < 0.0 { 3.0 } else if still && rests { 0.25 } else { MU_BEAT }
 }
 /// The height of a bar in half steps, from 0 to 20.
-priv fn mu_high(b: Bar, i: u64) -> u64 { (std.f64.clamp(if !lo_lively(b) { MU_SHAPE[i].2 } else { b.mu.bars[i].x }, 0.0, 1.0) * 20.0 + 0.5).to_u64() }
+priv fn mu_high(b: Bar, i: u64) -> u64 { (std.f64.clamp(if !mu_moves(b) { MU_SHAPE[i].2 } else { b.mu.bars[i].x }, 0.0, 1.0) * 20.0 + 0.5).to_u64() }
 /// The bars lie on the corner of the cover beside the title, so the island needs no more room. Without a cover they have its place to themselves.
 priv fn mu_bars(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
     if !b.media.playing || !b.conf.is_on("wave", false) || b.s.side != "" { return }
-    if mu_edge(b.conf) { if lo_lively(b) { mu_row(mut b, red) }; return }
+    if mu_edge(b.conf) { if mu_moves(b) { mu_row(mut b, red) }; return }
     if mu_bleeds(b.conf) { return }
     let (x, w) = b.parts[4]
     let (left, size, y) = (x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, if b.media.cover { 1.0f64 } else { 1.8f64 }, b.goo.y)

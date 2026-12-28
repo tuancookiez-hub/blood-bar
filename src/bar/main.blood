@@ -731,6 +731,8 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     v[83] = cb.to_f32()
     ba_album(b, mut v)
     mu_flow_numbers(b, mut v)
+    mu_talk_numbers(b, mut v)
+    if mu_talks(b) { top = std.f64.max(std.f64.min(top, y - HALF - FLOW_RISE - 12.0), 0.0) }
     if mu_flows(b) { top = std.f64.max(std.f64.min(top, y - HALF - FLOW_ROOM), 0.0) }
     v[84] = if b.s.flip { 1.0f32 } else { 0.0f32 }
     if b.goo.side.x > 0.005 && b.child.rows.len() > 0 && b.sheet.rows.len() > 0 {
@@ -971,7 +973,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
             if b.goo.dries() && now - dried > 0.25 { b.goo.age(std.f64.min(now - dried, 1.0)); dried = now; if b.goo.clot > 0.0 { b.stale = true } }
             if going || b.stale { b.s.frame_wait(); draw(mut b, mut v) }
             going = false
-            b.s.sleep(if !mu_flows(b) && !mu_widens(b) && (b.goo.y - b.my > 400.0 || b.my > b.s.tall() + 200.0) { 100u32 } else { 25u32 })
+            b.s.sleep(if !mu_flows(b) && !mu_talks(b) && !mu_widens(b) && (b.goo.y - b.my > 400.0 || b.my > b.s.tall() + 200.0) { 100u32 } else { 25u32 })
         }
     }
 }

@@ -80,16 +80,32 @@ test "a slow computer does not break the blood" {
     let f = Flow.new()
     for i in 0..100u64 { f.step(if i % 2 == 0 { 1.0 } else { 0.0 }, 0.12); for h in f.high { assert h >= 0.0 && h <= 1.0 } }
 }
-test "the voice rises at once and goes slowly" {
-    let v = mu_voice_after(0.0, 0.5, 0.08)
-    assert v > 0.6 && v <= 1.0
-    let w = mu_voice_after(v, 0.0, 0.08)
-    assert w < v && w > v * 0.4
-    for _ in 0..60u64 { w = mu_voice_after(w, 0.0, 0.08) }
-    assert w == 0.0
+test "calm keeps the wave, lower and without drops, and quick is quicker" {
+    let runs: Vec<(f64, u64)> = []
+    for mood in 0..3u64 {
+        let f = Flow.new()
+        f.mood = mood
+        f.shown = 1.0
+        let (top, drops) = (0.0f64, 0u64)
+        for i in 0..300u64 {
+            f.step(if i % 16 < 3 { 0.8 } else { 0.06 }, 0.03)
+            for k in 0..FLOW { top = std.f64.max(top, f.tall(k)) }
+            for k in f.flecks { if k.r > 0.0 { drops = drops + 1 } }
+        }
+        runs.push((top, drops))
+    }
+    assert runs[2].0 > 1.0 && runs[2].0 > runs[0].0 * 0.35 && runs[2].0 < runs[0].0 * 0.95 && runs[2].1 == 0
+    assert runs[1].0 > 5.0 && runs[1].1 > 0
+}
+test "the voice has numbers of its own" {
+    let f = Flow.new()
+    f.shown = 1.0
+    for _ in 0..4u64 { f.step(0.5, 0.03) }
+    let v = Vec.filled<f32>(NUMBERS, 0.0f32)
+    f.voice(mut v, 300.0, 50.0)
+    assert v[212] == 300.0f32 && v[213] == 50.0f32 && v[164] == 0.0f32 && v[168] == 0.0f32
     // Its place opens in whole steps and never wider than it is.
-    assert voice_wide(0.0) == 0.0 && voice_wide(1.0) == VOICE_WIDE && voice_wide(3.0) == VOICE_WIDE && voice_wide(0.5) == 18.0
-    assert voice_level(0.0) == 0 && voice_level(0.5) == 10 && voice_level(7.0) == 20
+    assert voice_wide(0.0) == 0.0 && voice_wide(1.0) == VOICE_WIDE && voice_wide(3.0) == VOICE_WIDE && voice_wide(0.5) == 15.0
 }
 test "swells come from the right when that is chosen" {
     let c = Config.new()

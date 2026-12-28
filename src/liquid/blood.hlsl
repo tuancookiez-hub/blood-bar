@@ -24,6 +24,8 @@ cbuffer Bar : register(b0) {
     float4 Z;                        // music in the blood: the middle and half the width of its island, how far the swells are on their way, and 1 when they show
     float4 ZA[8];                    // how high they stand, from the middle outwards
     float4 ZB[3];                    // drops thrown off by loud beats: place and radius. The last number of the first is 1 when the swells come from the right
+    float4 ZT;                       // the same for the voice, on the island with the microphone
+    float4 ZU[8];
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -165,14 +167,16 @@ float running(float2 p, float4 d, float4 e, float phase) {
 }
 // How high the music lifts the surface at `x`, and how steep it is there. Swells begin in the middle and run to both ends, or come in at
 // the right and cross the island.
-float wave(int i) { uint n = (uint)clamp(i, 0, 31); return ZA[n >> 2][n & 3]; }
-float surge(float x, out float steep) {
-    float off = x - Z.x, w = sqrt(off * off + 49), far = abs(off) / Z.y, gone = far, run = 28 / Z.y * off / w, s = (w - 7) / Z.y * 28;
-    bool right = ZB[0].w > 0.5;
+float wave(int i, bool voice) { uint n = (uint)clamp(i, 0, 31); return voice ? ZU[n >> 2][n & 3] : ZA[n >> 2][n & 3]; }
+float surge(float x, float4 Z, bool voice, out float steep) {
+    float off = x - Z.x, w = sqrt(off * off + 49), far = abs(off) / Z.y, gone = far;
+    // On a short island fewer of them fit, or they would be thin spikes.
+    float fit = clamp(Z.y / 4.6, 6, 28), run = fit / Z.y * off / w, s = (w - 7) / Z.y * fit;
+    bool right = !voice && ZB[0].w > 0.5;
     if (right) { gone = (1 - off / Z.y) * 0.5; run = -14 / Z.y; s = gone * 28; }
     s += 1 - Z.z;
     int i = (int)floor(s);
-    float h = s - i, a = wave(i - 1), b = wave(i), c = wave(i + 1), e = wave(i + 2);
+    float h = s - i, a = wave(i - 1, voice), b = wave(i, voice), c = wave(i + 1, voice), e = wave(i + 2, voice);
     // From the middle it runs out to nothing long before the corners, or the island gets shoulders.
     float bell = saturate(1 - far * far), ends = right ? smoothstep(1, 0.35, far) * (1 - 0.3 * gone) : bell * bell;
     steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * run * ends;
@@ -184,9 +188,14 @@ float field(float2 p, out float thin) {
     thin = 0;
     [unroll] for (int i = 0; i < 7; i++) d = min(d, box(p, B[i], J.y));
     d = min(d, min(box(p, B8, J.y), box(p, B9, J.y)));
+    if (ZT.w > 0.01 && abs(p.x - ZT.x) < ZT.y) {
+        float slope, over = d - surge(p.x, ZT, true, slope);
+        over *= lerp(1 / sqrt(1 + slope * slope), 1, smoothstep(2, 12, over));
+        d = lerp(d, over, smoothstep(T.y + 30, T.y + 6, p.y));
+    }
     if (Z.w > 0.01 && abs(p.x - Z.x) < Z.y) {
         // Only the upper side moves. On a steep swell the way to the surface is shorter than straight down. Further away its shape is lost.
-        float steep, up = d - surge(p.x, steep);
+        float steep, up = d - surge(p.x, Z, false, steep);
         up *= lerp(1 / sqrt(1 + steep * steep), 1, smoothstep(2, 12, up));
         d = lerp(d, up, smoothstep(T.y + 30, T.y + 6, p.y));
         [unroll] for (int m = 0; m < 3; m++) if (ZB[m].z > 0.1) d = join(d, length((p - ZB[m].xy) * float2(1, 0.84)) - ZB[m].z, 12);

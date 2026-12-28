@@ -10,8 +10,8 @@ Only the newest version gets fixes.
 - **It can take over keys.** For the Windows key, Alt+Tab and Win+1 to 9 a second process watches the keyboard, each only when you switch it on. It writes nothing down.
 - **Reading private things is off until you switch it on:** notifications, login codes, the clipboard, recent files and screen time. Notifications and what you copied stay in
   memory and are gone when the bar ends. It skips what password managers mark as private.
-- **It never opens the microphone.** With "Microphone beside the speaker" switched on, for its level, it reads how loud the microphone is from Windows' own meter: one number
-  at a time, and only the last one is kept, in memory. The meter stands still unless another program uses the microphone.
+- **It never opens the microphone.** With "Microphone beside the speaker" switched on, it reads how loud the microphone is from Windows' own meter: one number
+  at a time, with the last second or two of them in memory only. The meter stands still unless another program uses the microphone.
 - **For Claude's limits** it reads the file that Claude Code keeps in your user folder, `.claude.json`, and takes only the limits from it.
 - **What it does keep is plain text** in its own folder: settings, to-dos, your appointments, and screen time if it is on. Other programs that run as you can read it.
 - **It hides the Windows taskbar** if you want that. A second process brings it back when Blood Bar crashes, and `bloodbar --restore` does it by hand. A way to lose the

@@ -13,7 +13,8 @@ priv const FLOW_ROOM: f64 = 62.0
 @derive(Copy)
 pub struct Fleck { x: f64 = 0.0, y: f64 = 0.0, vx: f64 = 0.0, vy: f64 = 0.0, r: f64 = 0.0 }
 /// `high` begins where the music is now. `low` and `loud` are how quiet and how loud it was of late. `shown` goes to 0 when a panel is in the way.
-pub struct Flow { high: Vec<f64>, phase: f64, low: f64, loud: f64, flecks: Vec<Fleck>, wait: f64, turn: f64, shown: f64, right: bool = false }
+/// `mood` is the motion that was chosen: 0 lively, 1 quick, which is brisker, 2 calm, which is lower, softer and without drops.
+pub struct Flow { high: Vec<f64>, phase: f64, low: f64, loud: f64, flecks: Vec<Fleck>, wait: f64, turn: f64, shown: f64, right: bool = false, mood: u64 = 0, pace: f64 = 1.0 }
 pub fn Flow.new() -> Flow { Flow { high: Vec.filled<f64>(FLOW, 0.0), phase: 0.0, low: 0.0, loud: 0.0, flecks: [Fleck {}, Fleck {}, Fleck {}], wait: 0.0, turn: 0.0, shown: 0.0 } }
 pub fn Flow.rests(f: Flow) -> bool { !f.high.any({ h => h > 0.0 }) && !f.flecks.any({ k => k.r > 0.0 }) }
 priv fn flow_dice(n: f64) -> f64 { std.f64.fract(std.f64.abs(std.f64.sin(n * 12.9898)) * 43758.5453) }
@@ -28,9 +29,9 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
         level = std.f64.clamp((now - f.low) / std.f64.max(0.15, f.loud - f.low), 0.0, 1.0)
     }
     let jump = level - f.high[0]
-    f.high[0] = f.high[0] + jump * std.f64.min(dt * if jump > 0.0 { 16.0 } else { 9.0 }, 1.0)
+    f.high[0] = f.high[0] + jump * std.f64.min(dt * if f.mood == 2 { 11.0 } else if jump > 0.0 { 16.0 } else if f.mood == 1 { 14.0 } else { 9.0 }, 1.0)
     // Across the whole island it is twice as far, so they are slower there and keep more of their shape.
-    f.phase = f.phase + dt / if f.right { FLOW_STEP * 1.5 } else { FLOW_STEP }
+    f.phase = f.phase + dt * f.pace * (if f.mood == 1 { 1.6 } else if f.mood == 2 { 0.6 } else { 1.0 }) / if f.right { FLOW_STEP * 1.5 } else { FLOW_STEP }
     while f.phase >= 1.0 {
         f.phase = f.phase - 1.0
         // They get rounder on their way, most of all where they rise.
@@ -45,19 +46,28 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
             let vy = k.vy + 420.0 * dt
             let y = k.y + vy * dt
             f.flecks[i] = Fleck { x: k.x + k.vx * dt, y, vx: k.vx, vy, r: if y >= 0.0 { 0.0 } else { k.r } }
-        } else if jump > 0.35 && f.wait <= 0.0 {
+        } else if jump > 0.35 && f.wait <= 0.0 && f.mood != 2 {
             f.turn = (f.turn + 1.0) % 1000.0
             f.wait = 0.1
             f.flecks[i] = Fleck { x: if f.right { 0.85 - flow_dice(f.turn) * 0.45 } else { (flow_dice(f.turn) - 0.5) * 1.1 }, y: -10.0, vx: if f.right { -0.2 - flow_dice(f.turn + 0.5) * 0.7 } else { (flow_dice(f.turn + 0.5) - 0.5) * 0.5 }, vy: -(80.0 + level * 40.0), r: 3.4 + 2.2 * flow_dice(f.turn + 0.2) }
         }
     }
 }
+pub fn Flow.tall(f: Flow, i: u64) -> f64 { f.high[i] * FLOW_RISE * f.shown * if f.mood == 2 { 0.95 } else { 1.0 } }
+/// The same for the voice, which throws off no drops.
+pub fn Flow.voice(f: Flow, mut v: Vec<f32>, x: f64, half: f64) {
+    set_four(mut v, 212, x, half, f.phase, f.shown)
+    // On a short island a high swell would be a pointed roof.
+    let low = std.f64.clamp(half / 95.0, 0.35, 0.9)
+    for i in 0..FLOW { v[216 + i] = (f.tall(i) * low).to_f32() }
+}
 /// What the shader reads. `x` is the middle, `half` how far it goes to both sides, and `top` the edge of the bar.
 pub fn Flow.numbers(f: Flow, mut v: Vec<f32>, x: f64, half: f64, top: f64) {
     set_four(mut v, 164, x, half, f.phase, f.shown)
-    for i in 0..FLOW { v[168 + i] = (f.high[i] * FLOW_RISE * f.shown).to_f32() }
+    for i in 0..FLOW { v[168 + i] = f.tall(i).to_f32() }
     for i in 0..f.flecks.len() { let k = f.flecks[i]; set_four(mut v, 200 + i * 4, x + k.x * half, top + k.y, k.r * f.shown, if i == 0 && f.right { 1.0 } else { 0.0 }) }
 }
+pub fn Flow.show(mut f: Flow, on: bool, dt: f64) { f.shown = if on { std.f64.min(f.shown + dt * 5.0, 1.0) } else { std.f64.max(f.shown - dt * 5.0, 0.0) } }
 pub fn mu_from_right(c: Config) -> bool { c.get("wave from", "middle") == "right" }
 /// Whether there is anything of it to be seen.
 priv fn mu_flows(b: Bar) -> bool { b.mu.flow.shown > 0.0 && !b.mu.flow.rests() }
@@ -67,10 +77,10 @@ priv fn mu_flow_numbers(b: Bar, mut v: Vec<f32>) {
 }
 priv fn mu_flow_step(mut b: Bar, peak: f64, dt: f64) {
     let seen = mu_flows(b)
-    let to = if mu_hidden(b) { 0.0 } else { 1.0 }
-    let f = b.mu.flow.shown
-    b.mu.flow.shown = if f < to { std.f64.min(f + dt * 5.0, to) } else { std.f64.max(f - dt * 5.0, to) }
+    b.mu.flow.show(!mu_hidden(b), dt)
     b.mu.flow.right = mu_from_right(b.conf)
+    b.mu.flow.mood = b.lo.motion
+    b.mu.flow.pace = b.lo.pace
     b.mu.flow.step(peak, dt)
     // Also once when it has gone.
     if seen || mu_flows(b) { b.stale = true }
