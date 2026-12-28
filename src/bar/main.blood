@@ -729,6 +729,8 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     v[82] = cg.to_f32()
     v[83] = cb.to_f32()
     ba_album(b, mut v)
+    mu_flow_numbers(b, mut v)
+    if mu_flows(b) { top = std.f64.max(std.f64.min(top, y - HALF - FLOW_ROOM), 0.0) }
     v[84] = if b.s.flip { 1.0f32 } else { 0.0f32 }
     if b.goo.side.x > 0.005 && b.child.rows.len() > 0 && b.sheet.rows.len() > 0 {
         let s = side_place(b)
@@ -744,7 +746,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     b.s.begin(mut v, top, b.fluid.grid, free)
     b.s.lean(lift(b, y))
     for i in 0..ISLANDS { ba_copy(b, i) }
-    if b.media.any() && b.media.cover && !ba_under(b, 4, knob_x(b, 0) - SONG - 30.0) { let (x, w) = b.parts[4]; b.s.picture_round(COVER, SIDE.to_f64(), x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, y - 17.0, 34.0, inner_round(b.goo.round, 7.0)) }
+    if b.media.any() && b.media.cover && !ba_under(b, 4, knob_x(b, 0) - SONG - 30.0) { let (x, w) = b.parts[4]; mu_ring(mut b, x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, y - 17.0, 34.0); b.s.picture_round(COVER, SIDE.to_f64(), x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, y - 17.0, 34.0, inner_round(b.goo.round, 7.0)) }
     for i in 0..b.apps.len() {
         let held = b.dragging && b.apps[i].key == b.drag
         let (cx, grow, hop, calls) = (if held { b.px } else { app_x(b, i) + b.apps[i].slide.x }, b.apps[i].grow.x, b.apps[i].hop, b.apps[i].calls)
@@ -967,7 +969,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
             if b.goo.dries() && now - dried > 0.25 { b.goo.age(std.f64.min(now - dried, 1.0)); dried = now; if b.goo.clot > 0.0 { b.stale = true } }
             if going || b.stale { b.s.frame_wait(); draw(mut b, mut v) }
             going = false
-            b.s.sleep(if b.goo.y - b.my > 400.0 || b.my > b.s.tall() + 200.0 { 100u32 } else { 25u32 })
+            b.s.sleep(if !mu_flows(b) && (b.goo.y - b.my > 400.0 || b.my > b.s.tall() + 200.0) { 100u32 } else { 25u32 })
         }
     }
 }

@@ -48,7 +48,7 @@ what goes in the part that is still empty.
 - **Alt+Tab** with live windows. Type to filter, `Delete` closes.
 - **All windows** at once, open until you are done sorting: `Win+Alt+Tab`. `Win+Tab` and its desktops stay with Windows.
 - **Your day:** calendar, your own appointments and `.ics` files, reminders, to-dos and timers.
-- **Music:** the song, its place in time, and the volume of every program. If you like, a wave that moves with it, on the cover or along the edge.
+- **Music:** the song, its place in time, and the volume of every program. If you like, a wave that moves with it, on the cover, as bars along the edge, or as the blood of the island itself.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
 - **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
 - **Every screen,** at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.

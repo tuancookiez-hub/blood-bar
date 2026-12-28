@@ -33,7 +33,9 @@ test "the wave, its other place and the microphone are off until they are chosen
     c.flip("wave", false)
     assert mu_voiced(Config.read(c.lines()))
     c.put("wave place", "cover")
-    assert !mu_edge(Config.read(c.lines())) && !mu_voiced(Config.read(c.lines()))
+    assert !mu_edge(Config.read(c.lines())) && !mu_bleeds(Config.read(c.lines()))
+    c.put("wave place", "blood")
+    assert mu_bleeds(Config.read(c.lines())) && !mu_edge(Config.read(c.lines()))
     assert !mu_edge(Config.read(["x wave place = nonsense"])) && !mu_voiced(Config.read(["x wave = on", "x wave place = edge", "x wave microphone = maybe"]))
 }
 test "loudness moves along the island and ends in silence" {
@@ -58,4 +60,31 @@ test "the bars along the edge stay inside their room" {
 }
 test "the row stands on the side of the desktop, also with the bar at the top" {
     assert mu_foot(200.0, false, 12.0) + 12.0 == 200.0 - HALF + 1.0 && mu_foot(200.0, true, 12.0) == 200.0 + HALF - 1.0
+}
+test "the blood rises with the music, stays in its room and comes to rest" {
+    let f = Flow.new()
+    f.step(0.0, 0.03)
+    assert f.rests()
+    let (top, drops) = (0.0f64, 0u64)
+    for i in 0..400u64 {
+        // Two beats a second.
+        f.step(if i % 16 < 3 { 0.8 } else { 0.06 }, 0.03)
+        for h in f.high { assert h >= 0.0 && h <= 1.0; top = std.f64.max(top, h) }
+        for k in f.flecks { if k.r > 0.0 { drops = drops + 1; assert k.y - k.r > 20.0 - FLOW_ROOM && std.f64.abs(k.x) < 1.0 } }
+    }
+    assert top > 0.5 && drops > 0 && !f.rests()
+    for _ in 0..200u64 { f.step(0.0, 0.03) }
+    assert f.rests()
+}
+test "a slow computer does not break the blood" {
+    let f = Flow.new()
+    for i in 0..100u64 { f.step(if i % 2 == 0 { 1.0 } else { 0.0 }, 0.12); for h in f.high { assert h >= 0.0 && h <= 1.0 } }
+}
+test "the ring of the voice grows at once and goes slowly" {
+    let v = mu_voice_after(0.0, 0.5, 0.08)
+    assert v > 0.6 && mu_ring_steps(v) > 10
+    let w = mu_voice_after(v, 0.0, 0.08)
+    assert w < v && w > v * 0.4
+    for _ in 0..60u64 { w = mu_voice_after(w, 0.0, 0.08) }
+    assert w == 0.0 && mu_ring_steps(w) == 0 && mu_ring_steps(5.0) == 30
 }

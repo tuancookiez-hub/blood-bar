@@ -21,6 +21,9 @@ cbuffer Bar : register(b0) {
     float4 Y;                        // how many tendrils run down from a panel to islands that form, and the time
     float4 D[7];                     // of each: what was ticked, and where it leaves the panel
     float4 E[7];                     // where it lands, how far it has come, how far its end has followed, and how far the blood in the panel is
+    float4 Z;                        // music in the blood: the middle and half the width of its island, how far the swells are on their way, and 1 when they show
+    float4 ZA[8];                    // how high they stand, from the middle outwards
+    float4 ZB[3];                    // drops thrown off by loud beats: place and radius
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -160,12 +163,29 @@ float running(float2 p, float4 d, float4 e, float phase) {
     if (bead > 0.1) best = join(best, length((p - last) * float2(1, 0.86)) - bead, 8);
     return best;
 }
+// How high the music lifts the surface at `x`, and how steep it is there. Swells begin in the middle and run to both ends.
+float wave(int i) { uint n = (uint)clamp(i, 0, 31); return ZA[n >> 2][n & 3]; }
+float surge(float x, out float steep) {
+    float off = x - Z.x, w = sqrt(off * off + 49), s = (w - 7) / Z.y * 28 + 1 - Z.z;
+    int i = (int)floor(s);
+    float h = s - i, a = wave(i - 1), b = wave(i), c = wave(i + 1), e = wave(i + 2);
+    float ends = smoothstep(1, 0.7, abs(off) / Z.y) * (1 - 0.3 * abs(off) / Z.y);
+    steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * 28 / Z.y * off / w * ends;
+    return ((a + 4 * b + c) + h * (3 * (c - a) + h * (3 * (a - 2 * b + c) + h * (e - 3 * c + 3 * b - a)))) / 6 * ends;
+}
 // Distance to the blood, and how much of it is a thin thread or drop.
 float field(float2 p, out float thin) {
     float d = 1e5;
     thin = 0;
     [unroll] for (int i = 0; i < 7; i++) d = min(d, box(p, B[i], J.y));
     d = min(d, min(box(p, B8, J.y), box(p, B9, J.y)));
+    if (Z.w > 0.01 && abs(p.x - Z.x) < Z.y) {
+        // Only the upper side moves. On a steep swell the way to the surface is shorter than straight down. Further away its shape is lost.
+        float steep, up = d - surge(p.x, steep);
+        up *= lerp(1 / sqrt(1 + steep * steep), 1, smoothstep(2, 12, up));
+        d = lerp(d, up, smoothstep(T.y + 30, T.y + 6, p.y));
+        [unroll] for (int m = 0; m < 3; m++) if (ZB[m].z > 0.1) d = join(d, length((p - ZB[m].xy) * float2(1, 0.84)) - ZB[m].z, 12);
+    }
     if (G < 0.99) {
         if (Q.z > 0) d -= 3.6 * beat(p);
         // Blood that was taken is missing: the upper edge sinks there, and a little of the lower one.
@@ -255,7 +275,8 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     // Fade above the rim near panels so their contents keep the normal tint.
     if (V.y >= 0) {
         float island = smoothstep(5, -7, abs(p.x - B[4].x) - B[4].z);
-        float rim = smoothstep(T.y - 20, T.y - 4, p.y);
+        // Swells and drops of the music keep the colour too.
+        float high = 56 * saturate(Z.w * 4), rim = smoothstep(T.y - 20 - high, T.y - 4 - high, p.y);
         float tint = island * rim;
         if (T.w < T.y + 6) {
             float foot = smoothstep(5, -7, abs(T.x - B[4].x) - B[4].z);

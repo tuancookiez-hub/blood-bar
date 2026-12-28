@@ -30,8 +30,10 @@ pub struct MuState {
     app: str, players: Vec<(str, str)>, wide_title: str, wide_artist: str
     // How loud the output is just now, for the wave.
     meter: u64, meter_of: str, bars: Vec<Spring>, drawn: Vec<u64>, wave_at: f64, wave_next: f64
-    // The same along the edge: the last seconds of the music and of the microphone, the newest at the end, and how high each is drawn.
-    trail: Vec<f64>, voice: Vec<f64>, tall: Vec<u64>, dots: Vec<u64>, ear: u64, ear_next: f64, ear_ask: f64
+    // The same along the edge: the last seconds, the newest at the end, and how high each is drawn. And as blood.
+    trail: Vec<f64>, tall: Vec<u64>, flow: Flow
+    // The voice: how loud it was last, how large its ring is, and what of that was drawn. `ear` is the meter of the microphone.
+    heard: f64, voice: f64, ring: u64, voice_next: f64, ear: u64, ear_next: f64, ear_ask: f64
     // The microphone: 0 there is none, 1 it hears, 2 it is muted.
     mic: u64, mic_next: f64, quick: bool
 }
@@ -40,7 +42,7 @@ pub fn MuState.new() -> MuState {
         next: 0.0, place: 0.0, long: 0.0, first: 0.0, at: 0.0, rate: 1.0, seeks: false, deep: 0.0, soon: 0.0, trust: 0.0, title: "", artist: "", playing: false
         hold: -1.0, held: "", seek: -1.0, line: 0, app: "", players: [], wide_title: "", wide_artist: ""
         meter: 0, meter_of: "", bars: [Spring.at(0.0, 15.0, 0.7), Spring.at(0.0, 21.0, 0.6), Spring.at(0.0, 18.0, 0.65), Spring.at(0.0, 13.0, 0.75)], drawn: [0, 0, 0, 0], wave_at: 0.0, wave_next: 0.0
-        trail: mu_silence(), voice: mu_silence(), tall: mu_heights(mu_silence()), dots: mu_heights(mu_silence()), ear: 0, ear_next: 0.0, ear_ask: 0.0
+        trail: mu_silence(), tall: mu_heights(mu_silence()), flow: Flow.new(), heard: 0.0, voice: 0.0, ring: 0, voice_next: 0.0, ear: 0, ear_next: 0.0, ear_ask: 0.0
         mic: 0, mic_next: 0.0, quick: false
     }
 }
@@ -87,16 +89,16 @@ priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     if page != PAGE_MOTION { return [] }
     let on = b.conf.is_on("wave", false)
     let rows = [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", on), "Uses more of the processor while music plays")]
-    if on { rows.push(pick(MU_PLACE, "Where the wave moves", "Cover|Edge", if mu_edge(b.conf) { 1 } else { 0 })) }
-    if on && mu_edge(b.conf) { rows.push(with_note(Row.switch(MU_VOICE, "Your microphone too", mu_voiced(b.conf)), "Moves while music plays and a program uses it. Nothing is recorded")) }
+    if on { rows.push(pick(MU_PLACE, "Look of the wave", "Cover|Bars|Blood", if mu_edge(b.conf) { 1 } else if mu_bleeds(b.conf) { 2 } else { 0 })) }
+    if on { rows.push(with_note(Row.switch(MU_VOICE, "Your microphone too", mu_voiced(b.conf)), "A ring around the cover, while a program uses it. Nothing is recorded")) }
     rows
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
 priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     let now = b.s.now()
     if id == MU_WAVE { b.conf.flip("wave", false); b.mu.wave_next = 0.0 }
-    else if id == MU_PLACE { b.conf.put("wave place", if k == 1 { "edge" } else { "cover" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
-    else if id == MU_VOICE { b.conf.flip("wave microphone", false); b.mu.voice = mu_silence(); b.mu.wave_next = 0.0; b.mu.mic_next = 0.0 }
+    else if id == MU_PLACE { b.conf.put("wave place", if k == 1 { "edge" } else if k == 2 { "blood" } else { "cover" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
+    else if id == MU_VOICE { b.conf.flip("wave microphone", false); b.mu.voice = 0.0; b.mu.heard = 0.0; b.mu.wave_next = 0.0; b.mu.mic_next = 0.0 }
     else if id == MU_MIC {
         // What counts is what Windows says afterwards.
         b.mu.mic = mu_mic(b.sound.maker, b.s.m, if b.mu.mic == 1 { 1 } else { 0 })
