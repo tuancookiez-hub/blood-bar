@@ -39,13 +39,16 @@ priv fn shelf_under(b: Bar, x: f64) -> u64 {
     let w = p.half * 2.0 - 36.0 + SHELF_GAP
     std.num.min(qk_place(x - (p.x - p.half + 18.0), w, (w / SHELF_WIDE).round().to_u64()), std.num.max(b.menu_windows.len(), 1) - 1)
 }
+/// Is it the window in place `i` of the preview that wants attention?
+priv fn window_calls(b: Bar, i: u64) -> bool { i < b.menu_windows.len() && b.apps.any({ a => a.key == b.menu_key && a.callers.contains(b.menu_windows[i]) }) }
 priv fn shelf_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64, over: bool) needs { Com, std.Unsafe } {
     let (names, here, round) = (r.text.split("\t"), shelf_under(b, b.px), inner_round(b.goo.round, INSET))
     for i in 0..names.len() {
         let (tx, tw) = (x + SHELF_WIDE * i.to_f64(), SHELF_WIDE - SHELF_GAP)
         if tx + tw > x + w + 2.0 { break }
         let lit = over && here == i
-        b.s.block(tx, y, tw, h, round, fade(if lit { 0x34ffffffu32 } else { 0x16ffffffu32 }, k))
+        let calls = window_calls(b, i)
+        b.s.block(tx, y, tw, h, round, fade(if calls { if lit { 0xccff9d2eu32 } else { 0xa0ff9d2eu32 } } else if lit { 0x34ffffffu32 } else { 0x16ffffffu32 }, k))
         b.s.write(tx + 10.0, y, tw - 40.0, 28.0, 13.0, 600i32, 0i32, fade(BONE, k), names[i])
         b.s.sign(tx + tw - 22.0, y + 7.0, 10.0, fade(if lit && b.px > tx + tw - 32.0 && b.py < y + 28.0 { BONE } else { DIM }, k), 0xE8BBu32)
     }

@@ -5,8 +5,10 @@ namespace bloodbar
 
 priv const BADGES_WINDOW: str = "BloodBarBadges"
 priv const DOT: str = "\u{2022}"
-/// How long an icon flashes before the light stays on, in seconds.
-priv const FLASHES: f64 = 4.8
+/// One flash, as measured on the Windows taskbar: on quickly, held, out slowly, a pause. After three the light stays on.
+priv const BLINK: f64 = 1.67
+priv const FLASHES: f64 = BLINK * 3.0 + 0.15
+priv const LIT: f64 = 0.8
 
 /// What a program says about its sign, as short as it fits on an icon: the first number in it, or else a dot.
 pub fn badge_of(said: str) -> str {
@@ -52,7 +54,11 @@ pub fn badge_fits(a: App, id: str) -> bool {
     parts.len() == 2 && parts[1].len() > 5 && a.key.ends_with(parts[1])
 }
 /// How bright the light behind an icon is, `since` seconds after the program asked for attention.
-pub fn flash_light(since: f64) -> f64 { if since < 0.0 || since >= FLASHES { 0.62 } else { 0.62 - 0.38 * std.f64.cos(since * 2.0 * std.f64.PI / 0.8) } }
+pub fn flash_light(since: f64) -> f64 {
+    if since < 0.0 || since >= FLASHES { return LIT }
+    let t = since - BLINK * std.f64.floor(since / BLINK)
+    LIT * std.f64.clamp(if t < 0.15 { t / 0.15 } else { 1.0 - (t - 0.83) / 0.5 }, 0.0, 1.0)
+}
 
 priv fn badges_window(s: Screen) -> u64 needs { Os, std.Unsafe } { let _ = put_text(s.m + 1024, 60, BADGES_WINDOW); Os.find_window(s.m + 1024, 0) }
 
@@ -102,7 +108,7 @@ priv fn badges_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
         if b.apps[i].windows.len() > 0 { for f in found { if f.len() == 4 && (badge_fits(b.apps[i], f[0]) || b.apps[i].windows.any({ w => f[3].split(" ").contains("${w.id}") })) { is = f[1].clone(); asks = f[2] == "!"; id = f[0].clone() } } }
         if is == b.apps[i].badge && asks == b.apps[i].asks { continue }
         // Seen somewhere else, on the phone for example: then the light goes out here too. And it may have called before the bar was there.
-        if b.apps[i].asks && !asks { b.apps[i].calls = false }
+        if b.apps[i].asks && !asks { b.apps[i].calls = false; b.apps[i].callers = [] }
         if asks && !b.apps[i].asks && !b.apps[i].calls && !b.apps[i].windows.any({ w => w.front }) { b.apps[i].calls = true; b.apps[i].called = 0.0 }
         if is != b.apps[i].badge && discord_folder(id) != "" {
             // As large as it is shown, so that no dot of it is smeared.
@@ -116,7 +122,16 @@ priv fn badges_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
         b.stale = true
     }
 }
-priv fn flashing(b: Bar) -> bool needs { Os, std.Unsafe } { let now = b.s.now(); b.apps.any { a => a.calls && now - a.called < FLASHES + 0.1 } }
+priv fn flashing(b: Bar) -> bool needs { Os, std.Unsafe } { let now = b.s.now(); b.apps.any { a => (a.calls && now - a.called < FLASHES + 0.1) || std.f64.abs(a.glow.x - glow_for(a, now)) > 0.01 } }
+priv fn glow_for(a: App, now: f64) -> f64 { if a.calls { flash_light(now - a.called) } else { 0.0 } }
+/// While an app calls its light follows the flashes. Once it is answered the light fades, in about half a second.
+priv fn glow_step(mut b: Bar, dt: f64) needs { Os, std.Unsafe } {
+    let (now, still) = (b.s.now(), b.lo.still)
+    for a in mut b.apps {
+        let to = glow_for(a, now)
+        if a.calls || still { a.glow.put(to); a.glow.to = to } else { a.glow.to = 0.0; a.glow.step(dt, 1.0); if a.glow.x < 0.01 { a.glow.put(0.0) } }
+    }
+}
 /// The plate behind an icon, as on the Windows taskbar: for the app in front, weaker under the pointer, none for the others.
 pub fn plate_for(front: bool, pointed: bool) -> f64 { if front { 1.0 } else if pointed { 0.7 } else { 0.0 } }
 priv fn plates_aim(mut b: Bar) {
@@ -126,11 +141,14 @@ priv fn plates_aim(mut b: Bar) {
 priv const PLATE: f64 = 40.0
 /// So much of the plate behind it is seen when an app has several windows.
 priv const BEHIND: f64 = 5.0
-/// Orange while the app calls. With several windows a second plate looks out from behind the first.
-priv fn plate_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Os, Com, std.Unsafe } {
-    let k = if b.apps[i].calls { 1.0 } else { std.f64.clamp(b.apps[i].plate.x, 0.0, 1.0) }
-    if k < 0.01 { return }
-    let (body, edge) = if b.apps[i].calls { let c = fade(0xffff9d2eu32, flash_light(b.s.now() - b.apps[i].called)); (c, c) } else { (fade(0x18ffffffu32, k), fade(0x1affffffu32, k)) }
+/// Orange over it while the app calls. With several windows a second plate looks out from behind the first.
+priv fn plate_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Com, std.Unsafe } {
+    let (k, glow) = (std.f64.clamp(b.apps[i].plate.x, 0.0, 1.0), std.f64.clamp(b.apps[i].glow.x, 0.0, 1.0))
+    if k >= 0.01 { plate_one(b, i, cx, y, fade(0x18ffffffu32, k), fade(0x1affffffu32, k)) }
+    if glow >= 0.01 { plate_one(b, i, cx, y, fade(CALLS, glow), fade(CALLS, glow * 0.4)) }
+}
+priv const CALLS: u32 = 0xffff9d2eu32
+priv fn plate_one(b: Bar, i: u64, cx: f64, y: f64, body: u32, edge: u32) needs { Com, std.Unsafe } {
     let (x, top, dot) = (on_dots(b, cx - PLATE / 2.0), on_dots(b, y - PLATE / 2.0), 1.0 / b.s.scale)
     let r = std.f64.min(inner_round(b.goo.round, 4.0), 6.0)
     let many = b.apps[i].windows.len() > 1

@@ -460,6 +460,8 @@ priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsaf
     // While the bar is being put together its islands are only looked at.
     if is_open(b) && b.sheet.which is .Build { return }
     let thing = thing_at(b)
+    // Its windows are there already, to pick from.
+    if button == 0i32 && is_open(b) && b.sheet.which is .Preview && app_at(b) is .Some(i) && b.apps[i].key == b.menu_key && b.apps[i].click() is .Look(_) { return }
     if button != 1i32 && pin_at(b) is .Some(i) {
         if is_open(b) { shut(mut b) }
         let id = b.tray[i].id + TRAY_ROW
@@ -522,6 +524,18 @@ priv fn use_app(mut b: Bar, i: u64, button: i32) needs { Os, Com, Shell, std.Uns
     match what {
         .Show(w) => raise(b, w)
         .Minimise(w) => put_away(w)
+        .Look(w) => {
+            // Under the pointer its windows are shown. By keyboard, or without previews, the one that calls comes at once.
+            if b.op.previews && !b.walk.on && app_at(b) is .Some(n) && n == i {
+                let s = preview_sheet(mut b, i)
+                b.linger = b.apps[i].key.clone()
+                b.lingered = true
+                b.away = 0.0
+                preview_show(mut b, move s)
+                return
+            }
+            raise(b, w)
+        }
         .Launch => { if open_file(b.s, b.apps[i].launch) { b.apps[i].hop = 6.0 } }
     }
     b.rescan = b.s.now() + 0.15
@@ -755,7 +769,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
         if n > 0 {
             let front = b.apps[i].windows.any { w => w.front }
             let w = if front { 16.0 } else if n > 1 { 9.0 } else { 4.0 }
-            b.s.block(cx - w / 2.0, y + 16.5, w, 3.0, 1.5, if calls { 0xffffb84du32 } else if front { red } else { 0xc0b9a7a0u32 })
+            b.s.block(cx - w / 2.0, y + 16.5, w, 3.0, 1.5, if calls || b.apps[i].glow.x > 0.3 { 0xffffb84du32 } else if front { red } else { 0xc0b9a7a0u32 })
         }
     }
     if b.more && !ba_under(b, 3, more_x(b)) { b.s.sign(more_x(b) - 10.0, y - 10.0, 16.0, if b.apps.any({ a => a.calls || a.badge != "" }) { 0xffffb84du32 } else { BONE }, 0xE712u32) }
@@ -824,7 +838,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] != 0i32 || thing_at(b) == b.press { click(mut b, e[3]) } }
         else if kind == WINDOWS { b.rescan = b.s.now() + 0.05 }
         else if kind == FLASH {
-            for i in 0..b.apps.len() { if b.apps[i].windows.any({ w => w.id == e[1].to_i64() && !w.front }) { if !b.apps[i].calls { b.apps[i].calls = true; b.apps[i].called = b.s.now(); let h = badges_window(b.s); if h != 0 && b.s.side == "" { let _ = Os.post(h, 0x400u32, 0, 0i64) } }; b.stale = true } }
+            for i in 0..b.apps.len() { if b.apps[i].windows.any({ w => w.id == e[1].to_i64() && !w.front }) { if !b.apps[i].callers.contains(e[1].to_i64()) { b.apps[i].callers.push(e[1].to_i64()) }; if !b.apps[i].calls { b.apps[i].calls = true; b.apps[i].called = b.s.now(); let h = badges_window(b.s); if h != 0 && b.s.side == "" { let _ = Os.post(h, 0x400u32, 0, 0i64) } }; b.stale = true } }
         }
         else if kind == RESET {
             thumbs_hide(mut b)
@@ -941,6 +955,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
             let t = b.s.now()
             let dt = if going { std.f64.min(t - last, 0.05) } else { 0.006 }
             let (gap, slid) = (b.parting.x, ba_moving(b) || br_moving(b))
+            glow_step(mut b, dt)
             step(mut b, dt, if going && dt > 0.0 { (b.px - was) / dt } else { 0.0 })
             if gap != b.parting.x || slid { arrange(mut b) }
             was = b.px

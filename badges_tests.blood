@@ -9,7 +9,7 @@ test "whose sign it is" {
     let p = new_app("c:\\program files\\mail\\mail.exe", "", "Mail", "", false)
     assert badge_fits(p, "{6D809377-6AF0-444B-8957-A3773F02200E}\\Mail\\mail.exe") && !badge_fits(p, "{6D809377-6AF0-444B-8957-A3773F02200E}\\Other\\other.exe")
 }
-test "the light flashes and then stays" { assert flash_light(0.0) < 0.3 && flash_light(0.4) > 0.95 && flash_light(FLASHES + 5.0) == 0.62 }
+test "the light flashes as on the Windows taskbar and then stays" { assert flash_light(0.0) < 0.01 && flash_light(0.5) == LIT && flash_light(1.45) == 0.0 && flash_light(BLINK + 0.5) == LIT && flash_light(FLASHES - 0.001) > LIT * 0.98 && flash_light(FLASHES + 5.0) == LIT }
 test "Windows' own words are not the program's" {
     let own: Vec<str> = ["Attention requested", "Operation %1 percent complete", "Operation Paused"]
     let (a, x) = taskbar_says("Attention requested, 3 unread", own)
@@ -40,3 +40,22 @@ test "Discord's own pictures" {
 }
 test "clear dots stay clear" { assert is_raw(0x01ffffffu32) && weakened(0x01ffffffu32) == 0x01010101u32 && !is_raw(0x80808080u32) && weakened(0xfff35a5au32) == 0xfff35a5au32 && weakened(0u32) == 0u32 }
 test "the plate is for the app in front and the one pointed at" { assert plate_for(true, false) == 1.0 && plate_for(true, true) == 1.0 && plate_for(false, true) == 0.7 && plate_for(false, false) == 0.0 }
+test "the light stays until the window that calls is opened" {
+    let apps = pinned_apps("C:\\p\\X.lnk\tC:\\x\\x.exe\t\tX\t1\n")
+    let far = "5\t0\tC:\\x\\x.exe\t\tA\n6\t0\tC:\\x\\x.exe\t\tB\n"
+    update_apps(mut apps, far)
+    apps[0].calls = true; apps[0].callers = [6i64]
+    update_apps(mut apps, far)
+    assert apps[0].calls && apps[0].click() is .Look(6)
+    update_apps(mut apps, "5\t1\tC:\\x\\x.exe\t\tA\n6\t0\tC:\\x\\x.exe\t\tB\n")
+    assert apps[0].calls && apps[0].click() is .Look(6)
+    update_apps(mut apps, "6\t1\tC:\\x\\x.exe\t\tB\n5\t0\tC:\\x\\x.exe\t\tA\n")
+    assert !apps[0].calls && apps[0].callers.len() == 0
+    apps[0].calls = true; apps[0].callers = [5i64]
+    update_apps(mut apps, "6\t1\tC:\\x\\x.exe\t\tB\n")
+    assert !apps[0].calls
+    // Lit from before the bar was there: nobody knows by which window.
+    update_apps(mut apps, far); apps[0].calls = true
+    update_apps(mut apps, far); assert apps[0].calls
+    update_apps(mut apps, "5\t1\tC:\\x\\x.exe\t\tA\n6\t0\tC:\\x\\x.exe\t\tB\n"); assert !apps[0].calls
+}

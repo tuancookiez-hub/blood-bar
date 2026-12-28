@@ -18,6 +18,8 @@ pub struct App {
     start: bool = false
     // What it says on its icon, and since when it wants attention.
     badge: str = "", called: f64 = 0.0, asks: bool = false
+    // Which of its windows want attention, when that is known, and how bright the orange light behind it is just now.
+    callers: Vec<i64> = [], glow: Spring = Spring { x: 0.0, v: 0.0, to: 0.0, w: 11.0, z: 1.0 }
 }
 
 priv const EXPLORER: str = "c:\\windows\\explorer.exe"
@@ -98,19 +100,29 @@ pub fn update_apps(mut apps: Vec<App>, windows: str) {
             apps.push(new_app(key, f[3], if store { f[4].clone() } else { name_of(f[2]) }, from, false))
         }
         apps[at].windows.push(w)
-        if w.front { apps[at].calls = false }
     }
+    for a in mut apps { a.answered() }
     let i: u64 = 0
     while i < apps.len() {
         if apps[i].windows.len() == 0 && !apps[i].pinned && !apps[i].start && apps[i].hop <= 0.0 { let _ = apps.remove(i) catch { _ => { break } } } else { i = i + 1 }
     }
 }
 
-pub enum Click { Launch, Show(i64), Minimise(i64) }
+/// A window that calls is answered once it is in front or gone. Another window of the same app does not answer for it, unless nobody knows which one calls.
+fn App.answered(mut a: App) {
+    if !a.calls { a.callers = []; return }
+    if a.callers.len() == 0 { a.calls = !a.windows.any({ w => w.front }); return }
+    a.callers = [c for c in a.callers if a.windows.any({ w => w.id == c && !w.front })]
+    a.calls = a.callers.len() > 0
+}
 
-/// What a click on the app does: open it, bring its last window up, go through its windows, or put its only one away.
+pub enum Click { Launch, Show(i64), Minimise(i64), Look(i64) }
+
+/// What a click on the app does: open it, bring its last window up, go through its windows, put its only one away, or show them all when one calls.
 pub fn App.click(a: App) -> Click {
     if a.windows.len() == 0 { return .Launch }
+    // With several windows the user picks, and sees which one calls.
+    if a.calls && a.windows.len() > 1 { return .Look(if a.callers.len() > 0 { a.callers[0] } else { a.windows[0].id }) }
     if !a.windows[0].front { return .Show(a.windows[0].id) }
     if a.windows.len() == 1 { .Minimise(a.windows[0].id) } else { .Show(a.windows[a.windows.len() - 1].id) }
 }
