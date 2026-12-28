@@ -19,12 +19,14 @@ pub struct Start {
     pictures: Vec<(str, f64)>
     // Whether it is open, had the keyboard, who had that before, and whether a program was started.
     on: bool, typed: bool, before: u64, ran: bool
-    // The menu of the power button: when it was opened and closed, the row that is lit, and whether by the arrow keys.
-    power: bool, power_at: f64, power_shut: f64, power_over: u64, power_keys: bool
+    // The menu of a corner: which, when it was opened and closed, the row that is lit, and whether by the arrow keys.
+    corner: u64, corner_at: f64, corner_shut: f64, corner_over: u64, corner_keys: bool
+    // Who uses this PC, and the file with the picture.
+    me: str, face: str
 }
 priv const PICTURES: u64 = 64
 pub fn Start.new() -> Start {
-    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], moved: false, query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, power: false, power_at: 0.0, power_shut: 0.0, power_over: 0, power_keys: false }
+    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], moved: false, query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, corner: 0, corner_at: 0.0, corner_shut: 0.0, corner_over: 0, corner_keys: false, me: "", face: "" }
 }
 
 // ---- finding ----
@@ -126,13 +128,20 @@ priv const START_ROWS: u64 = 9
 /// Beside the place of a program.
 priv const PROGRAM: u64 = 5000
 priv const POWER: u64 = 18
-/// The menu of the power button. What was pressed in it is noted as this and below.
-priv const ON_POWER: i64 = -10
-priv const POWER_NONE: u64 = 99
+/// The menus of the two corners at the bottom. What was pressed in one is noted as this and below.
+priv const POWER_MENU: u64 = 1
+priv const ACCOUNT_MENU: u64 = 2
+priv const ACCOUNTS: Vec<(u32, str)> = [(0xE713u32, "Account settings"), (0xE748u32, "Switch user"), (0xF3B1u32, "Sign out")]
+priv const ACCOUNT_BOX: f64 = 250.0
+/// The picture and the name above the rows.
+priv const ACCOUNT_HEAD: f64 = 62.0
+priv const FACE: str = "face"
+priv const ON_CORNER: i64 = -10
+priv const CORNER_NONE: u64 = 99
 priv const POWER_BOX: f64 = 168.0
-priv const POWER_ROW: f64 = 36.0
-priv const POWER_PAD: f64 = 5.0
-priv const POWER_FADE: f64 = 0.12
+priv const CORNER_ROW: f64 = 36.0
+priv const CORNER_PAD: f64 = 5.0
+priv const CORNER_FADE: f64 = 0.12
 priv const POWERS: Vec<(u32, str)> = [(0xE72Eu32, "Lock"), (0xE708u32, "Sleep"), (0xF3B1u32, "Sign out"), (0xE777u32, "Restart"), (0xE7E8u32, "Shut down")]
 priv const POWER_WIDE: f64 = 36.0
 
@@ -168,7 +177,7 @@ priv fn grid_sheet(b: Bar) -> Sheet {
     // The menu of the power button needs room above it.
     let tall = 0.0
     for r in rows { tall = tall + r.tall() }
-    while tall < POWERS.len().to_f64() * POWER_ROW + POWER_PAD * 2.0 + 10.0 { let empty = Row { kind: .Picture, id: 0, text: "", note: "", on: false }; tall = tall + empty.tall(); rows.push(empty) }
+    while tall < POWERS.len().to_f64() * CORNER_ROW + CORNER_PAD * 2.0 + 10.0 { let empty = Row { kind: .Picture, id: 0, text: "", note: "", on: false }; tall = tall + empty.tall(); rows.push(empty) }
     rows.push(Row { kind: .Power, id: POWER, text: "", note: "", on: false })
     Sheet { which: .Start, rows, wide: 620.0, from: start_x(b) }
 }
@@ -243,7 +252,7 @@ priv fn start_find(mut b: Bar) {
 priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside } {
     b.start.query = ""
     b.start.moved = false
-    b.start.power = false
+    b.start.corner = 0
     b.start.found = find(b.start.programs, "")
     b.start.chosen = 0
     b.start.first = 0
@@ -283,15 +292,15 @@ priv fn start_wheel(mut b: Bar, turned: f64) {
     start_show(mut b)
 }
 /// A sign was typed.
-priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look, CoOs, Power } {
+priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look, CoOs, Power, Late } {
     if !start_open(b) { return }
-    if power_open(b) {
-        if c == 13u32 { if b.start.power_keys && b.start.power_over < POWERS.len() { let k = b.start.power_over; power_do(mut b, k) }; return }
-        power_close(mut b)
+    if corner_open(b) {
+        if c == 13u32 { if b.start.corner_keys && b.start.corner_over < corner_rows(b.start.corner).len() { let k = b.start.corner_over; corner_do(mut b, k) }; return }
+        corner_close(mut b)
         if c == 27u32 { return }
     }
     // The same Escape is seen in two places.
-    if c == 27u32 { if b.s.now() - b.start.power_shut > 0.5 { shut(mut b) }; return }
+    if c == 27u32 { if b.s.now() - b.start.corner_shut > 0.5 { shut(mut b) }; return }
     if c == 13u32 && start_grid(b) && !b.op.all_apps { return }
     if c == 13u32 { if b.start.chosen < b.start.found.len() { let i = b.start.found[b.start.chosen]; start_run(mut b, i) }; return }
     // Control and Enter: as administrator.
@@ -311,7 +320,7 @@ priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look,
     else { return }
     start_find(mut b)
 }
-priv fn start_key(mut b: Bar, key: i32) { if power_open(b) { power_key(mut b, key); return }; if start_open(b) { let row = start_page(b).1.to_i64(); if key == 38i32 { start_move(mut b, -row) } else if key == 40i32 { start_move(mut b, row) } else if row > 1i64 && key == 37i32 { start_move(mut b, -1i64) } else if row > 1i64 && key == 39i32 { start_move(mut b, 1i64) } } }
+priv fn start_key(mut b: Bar, key: i32) { if corner_open(b) { corner_key(mut b, key); return }; if start_open(b) { let row = start_page(b).1.to_i64(); if key == 38i32 { start_move(mut b, -row) } else if key == 40i32 { start_move(mut b, row) } else if row > 1i64 && key == 37i32 { start_move(mut b, -1i64) } else if row > 1i64 && key == 39i32 { start_move(mut b, 1i64) } } }
 
 /// Loads the missing pictures one by one, and gives the keyboard back when the panel has gone.
 priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
@@ -322,8 +331,20 @@ priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, 
         if mine && !b.start.ran && b.start.before != 0 { give_keyboard(b.s, b.start.before) }
         return
     }
-    if b.start.power && now - b.start.power_at < POWER_FADE + 0.1 { b.stale = true }
+    if b.start.corner > 0 && now - b.start.corner_at < CORNER_FADE + 0.1 { b.stale = true }
     if mine { b.start.typed = true } else if b.start.typed { shut(mut b); return }
+    if b.start.face != "" {
+        let slot = picture_slot(b, FACE)
+        if slot != 0 { b.start.pictures[slot - ICONS_START].1 = now }
+        else {
+            let old: u64 = 0
+            for j in 0..PICTURES { if b.start.pictures[j].1 < b.start.pictures[old].1 { old = j } }
+            b.start.pictures[old] = (FACE, now)
+            let file = b.start.face.clone()
+            if !b.s.icon_load(ICONS_START + old, file) { b.s.icon_clear(ICONS_START + old) }
+            b.stale = true
+        }
+    }
     for k in 0..start_page(b).0 {
         let i = b.start.first + k
         if i >= b.start.found.len() { break }
@@ -347,94 +368,142 @@ priv fn on_power(b: Bar) -> bool {
     let end = p.x + p.half - 18.0
     b.px >= end - POWER_WIDE && b.px < end + 8.0
 }
-priv fn power_open(b: Bar) -> bool { start_open(b) && b.start.power }
-priv fn power_close(mut b: Bar) needs { Os, std.Unsafe } { b.start.power = false; b.start.power_shut = b.s.now(); b.stale = true }
+/// And whether on the picture and the name at the left.
+priv fn on_account(b: Bar) -> bool {
+    let p = b.sheet.place(b.goo.y - HALF, b.s.wide())
+    b.px >= p.x - p.half + 8.0 && b.px < p.x - p.half + 10.0 + ACCOUNT_BOX
+}
+/// The name of the user as Windows shows it, and the file with the picture. Windows notes both for everyone who is signed in.
+priv fn account_read(mut b: Bar, domain: str, user: str) needs { Shell, std.Unsafe } {
+    b.start.me = user.clone()
+    let (m, base, who) = (b.s.m, "SOFTWARE\\Microsoft\\Windows\\CurrentVersion", "$domain\\$user".lower())
+    for n in 1..33u64 {
+        let key = "$base\\Authentication\\LogonUI\\SessionData\\$n"
+        if st_value(-2147483646i64, key, "LoggedOnSAMUser", m).lower() != who { continue }
+        let name = st_value(-2147483646i64, key, "LoggedOnDisplayName", m)
+        if name.trim() != "" { b.start.me = name }
+        let id = st_value(-2147483646i64, key, "LoggedOnUserSID", m)
+        if id != "" { b.start.face = st_value(-2147483646i64, "$base\\AccountPicture\\Users\\$id", "Image192", m) }
+        break
+    }
+}
+priv fn corner_open(b: Bar) -> bool { start_open(b) && b.start.corner > 0 }
+pub fn corner_rows(which: u64) -> Vec<(u32, str)> { if which == ACCOUNT_MENU { ACCOUNTS.clone() } else { POWERS.clone() } }
+priv fn corner_close(mut b: Bar) needs { Os, std.Unsafe } { b.start.corner = 0; b.start.corner_shut = b.s.now(); b.stale = true }
 /// The button itself never does more than open its menu, and close it again.
-priv fn power_menu(mut b: Bar, now: f64) needs { Com, Os, std.Unsafe } {
-    if power_open(b) { power_close(mut b); return }
+/// `which` is one of the two; the other one goes.
+priv fn corner_menu(mut b: Bar, which: u64, now: f64) needs { Com, Os, std.Unsafe } {
+    if corner_open(b) && b.start.corner == which { corner_close(mut b); return }
     if has_side(b) { b.goo.side.to = 0.0; b.goo.side.w = 9.0; arrange(mut b) }
-    b.start.power = true
-    b.start.power_at = now
-    b.start.power_over = POWER_NONE
-    b.start.power_keys = false
+    b.start.corner = which
+    b.start.corner_at = now
+    b.start.corner_over = CORNER_NONE
+    b.start.corner_keys = false
     b.stale = true
 }
+pub fn corner_head(which: u64) -> f64 { if which == ACCOUNT_MENU { ACCOUNT_HEAD } else { 0.0 } }
 /// Where the menu is: right above its button, over the programs, as in Windows. Left, upper edge, width and height.
-pub fn power_box(p: Panel) -> (f64, f64, f64, f64) {
-    let tall = POWERS.len().to_f64() * POWER_ROW + POWER_PAD * 2.0
-    (p.x + p.half - 10.0 - POWER_BOX, p.y + p.tall - RIM - 40.0 - 4.0 - tall, POWER_BOX, tall)
+pub fn corner_box(p: Panel, which: u64) -> (f64, f64, f64, f64) {
+    let tall = corner_rows(which).len().to_f64() * CORNER_ROW + CORNER_PAD * 2.0 + corner_head(which)
+    let y = p.y + p.tall - RIM - 40.0 - 4.0 - tall
+    if which == ACCOUNT_MENU { (p.x - p.half + 10.0, y, ACCOUNT_BOX, tall) } else { (p.x + p.half - 10.0 - POWER_BOX, y, POWER_BOX, tall) }
 }
-/// Which row of the menu is there. `POWERS.len()` is its edge.
-pub fn power_row(p: Panel, x: f64, y: f64) -> Option<u64> {
-    let (l, t, w, h) = power_box(p)
+/// Which row of the menu is there. The number behind the last one is its edge and its head.
+pub fn corner_row(p: Panel, which: u64, x: f64, y: f64) -> Option<u64> {
+    let (l, t, w, h) = corner_box(p, which)
+    let n = corner_rows(which).len()
     if x < l || x >= l + w || y < t || y >= t + h { return .None }
-    let at = (y - t - POWER_PAD) / POWER_ROW
-    if at < 0.0 { return .Some(POWERS.len()) }
-    .Some(std.num.min(at.to_u64(), POWERS.len()))
+    let at = (y - t - CORNER_PAD - corner_head(which)) / CORNER_ROW
+    if at < 0.0 { return .Some(n) }
+    .Some(std.num.min(at.to_u64(), n))
 }
-priv fn power_here(b: Bar) -> Option<u64> { if power_open(b) { power_row(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, b.py) } else { .None } }
+priv fn corner_here(b: Bar) -> Option<u64> { if corner_open(b) { corner_row(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.start.corner, b.px, b.py) } else { .None } }
 /// The pointer moved. True when it is on the menu, for then it is not on what lies under it.
-priv fn power_point(mut b: Bar) -> bool {
-    if !power_open(b) { return false }
-    let here = power_here(b)
-    let over = here ?? POWER_NONE
-    if over != b.start.power_over && !(b.start.power_keys && here is .None) { b.start.power_over = over; b.start.power_keys = false; b.stale = true }
+priv fn corner_point(mut b: Bar) -> bool {
+    if !corner_open(b) { return false }
+    let here = corner_here(b)
+    let over = here ?? CORNER_NONE
+    if over != b.start.corner_over && !(b.start.corner_keys && here is .None) { b.start.corner_over = over; b.start.corner_keys = false; b.stale = true }
     here is .Some(_)
 }
 /// True when the press was for the menu. One beside it only closes it.
-priv fn power_down(mut b: Bar) -> bool needs { Os, std.Unsafe } {
-    if !power_open(b) { return false }
-    if power_here(b) is .Some(k) { b.press = ON_POWER - k.to_i64(); return true }
-    if b.hover is .Some(i) && i < CHILD && row_of(b, i).kind is .Power && on_power(b) { return false }
-    power_close(mut b)
+priv fn corner_down(mut b: Bar) -> bool needs { Os, std.Unsafe } {
+    if !corner_open(b) { return false }
+    if corner_here(b) is .Some(k) { b.press = ON_CORNER - k.to_i64(); return true }
+    if b.hover is .Some(i) && i < CHILD && row_of(b, i).kind is .Power && (on_power(b) || on_account(b)) { return false }
+    corner_close(mut b)
     b.press = -1i64
     true
 }
 /// Let go: only what was pressed and is still under the pointer counts.
-priv fn power_up(mut b: Bar) -> bool needs { Os, Com, Shell, Power, std.Unsafe } {
-    if b.press > ON_POWER { return false }
-    let k = (ON_POWER - b.press).to_u64()
+priv fn corner_up(mut b: Bar) -> bool needs { Os, Com, Shell, Power, std.Unsafe, Late } {
+    if b.press > ON_CORNER { return false }
+    let k = (ON_CORNER - b.press).to_u64()
     b.press = -1i64
-    if k < POWERS.len() && power_here(b) is .Some(n) && n == k { power_do(mut b, k) }
+    if k < corner_rows(b.start.corner).len() && corner_here(b) is .Some(n) && n == k { corner_do(mut b, k) }
     true
 }
 /// Up and down in the menu.
-priv fn power_key(mut b: Bar, key: i32) {
-    let n = POWERS.len()
-    let at = b.start.power_over
-    if key == 40i32 { b.start.power_over = if at >= n { 0 } else { (at + 1) % n } }
-    else if key == 38i32 { b.start.power_over = if at >= n || at == 0 { n - 1 } else { at - 1 } }
+priv fn corner_key(mut b: Bar, key: i32) {
+    let n = corner_rows(b.start.corner).len()
+    let at = b.start.corner_over
+    if key == 40i32 { b.start.corner_over = if at >= n { 0 } else { (at + 1) % n } }
+    else if key == 38i32 { b.start.corner_over = if at >= n || at == 0 { n - 1 } else { at - 1 } }
     else { return }
-    b.start.power_keys = true
+    b.start.corner_keys = true
     b.stale = true
 }
 priv fn darker(v: u32) -> u32 { 8u32 + v * v / 255u32 * 48u32 / 255u32 }
 /// A dark shade of the bar's colour. The menu lies over other things and must not let them through.
-pub fn power_ground(c: u32) -> u32 {
+pub fn corner_ground(c: u32) -> u32 {
     0xff000000u32 | (darker((c >> 16u32) & 255u32) << 16u32) | (darker((c >> 8u32) & 255u32) << 8u32) | darker(c & 255u32)
 }
-priv fn power_draw(mut b: Bar, red: u32, p: Panel, shown: f64) needs { Com, std.Unsafe, Os } {
-    if !power_open(b) { return }
-    let k = std.f64.min(shown, std.f64.clamp((b.s.now() - b.start.power_at) / POWER_FADE, 0.0, 1.0))
-    let (x, y, w, h) = power_box(p)
+/// The user's picture, round, or a sign for one.
+priv fn face_draw(mut b: Bar, x: f64, y: f64, size: f64, k: f64) needs { Com, std.Unsafe } {
+    let slot = picture_slot(b, FACE)
+    if slot != 0 && b.s.icons[slot] != 0 { if k > 0.4 { b.s.picture_round(slot, 64.0, x, y, size, size / 2.0) }; return }
+    b.s.block(x, y, size, size, size / 2.0, fade(0x28ffffffu32, k))
+    b.s.sign(x + size * 0.22 - 2.0, y + size * 0.22 - 2.0, size * 0.56, fade(BONE, k), 0xE77Bu32)
+}
+priv fn corner_draw(mut b: Bar, red: u32, p: Panel, shown: f64) needs { Com, std.Unsafe, Os } {
+    if !corner_open(b) { return }
+    let k = std.f64.min(shown, std.f64.clamp((b.s.now() - b.start.corner_at) / CORNER_FADE, 0.0, 1.0))
+    let (rows, head) = (corner_rows(b.start.corner), corner_head(b.start.corner))
+    let (x, y, w, h) = corner_box(p, b.start.corner)
     // It comes up a little.
     y = y + (1.0 - k) * 8.0
     let round = inner_round(b.goo.round, INSET)
     b.s.lean(lift(b, p.y))
     b.s.block(x - 4.0, y - 2.0, w + 8.0, h + 9.0, round + 4.0, fade(0x50000000u32, k))
     b.s.block(x - 1.0, y - 1.0, w + 2.0, h + 2.0, round + 1.0, fade((red & 0xffffffu32) | 0x80000000u32, k))
-    b.s.block(x, y, w, h, round, fade(power_ground(red), k))
-    for i in 0..POWERS.len() {
-        let at = y + POWER_PAD + i.to_f64() * POWER_ROW
-        if b.start.power_over == i { b.s.block(x + 4.0, at + 1.0, w - 8.0, POWER_ROW - 2.0, inner_round(round, 4.0), fade(0x28ffffffu32, k)) }
-        b.s.sign(x + 14.0, at + 8.0, 15.0, fade(red, k), POWERS[i].0)
-        b.s.write(x + 44.0, at, w - 50.0, POWER_ROW, 13.0, 400i32, 0i32, fade(BONE, k), POWERS[i].1)
+    b.s.block(x, y, w, h, round, fade(corner_ground(red), k))
+    if head > 0.0 {
+        face_draw(mut b, x + 14.0, y + 13.0, 40.0, k)
+        b.s.write(x + 66.0, y + 5.0, w - 78.0, 56.0, 14.0, 600i32, 0i32, fade(BONE, k), b.start.me)
+        b.s.block(x + 12.0, y + head, w - 24.0, 1.0, 0.5, fade(0x28ffffffu32, k))
+    }
+    for i in 0..rows.len() {
+        let at = y + CORNER_PAD + head + i.to_f64() * CORNER_ROW
+        if b.start.corner_over == i { b.s.block(x + 4.0, at + 1.0, w - 8.0, CORNER_ROW - 2.0, inner_round(round, 4.0), fade(0x28ffffffu32, k)) }
+        b.s.sign(x + 14.0, at + 8.0, 15.0, fade(red, k), rows[i].0)
+        b.s.write(x + 44.0, at, w - 50.0, CORNER_ROW, 13.0, 400i32, 0i32, fade(BONE, k), rows[i].1)
     }
 }
-priv fn power_do(mut b: Bar, k: u64) needs { Os, Com, Shell, Power, std.Unsafe } {
-    b.start.power = false
+priv fn corner_do(mut b: Bar, k: u64) needs { Os, Com, Shell, Power, std.Unsafe, Late } {
+    let which = b.start.corner
+    b.start.corner = 0
     b.start.ran = true
     shut(mut b)
+    if which == ACCOUNT_MENU {
+        if k == 0 { let _ = open_as(b.s, "", "ms-settings:yourinfo", "") }
+        else if k == 1 {
+            // To the screen with all users. What runs here goes on. When Windows will not, the locked screen leads there as well.
+            let f = late(b.s, "wtsapi32.dll", ["WTSDisconnectSession"])
+            if f.len() == 0 || Com.c2(f[0], 0, 0xFFFFFFFF, 0) == 0i32 { let _ = Power.lock() }
+        }
+        else { let _ = open_as(b.s, "", "shutdown.exe", "/l") }
+        return
+    }
     if k == 0 { let _ = Power.lock() }
     else if k == 1 { let _ = Power.sleep(0u8, 0u8, 0u8) }
     // Nothing is forced: a program with unsaved work can still hold it up, as always.

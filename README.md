@@ -82,6 +82,7 @@ own browser, and only when you click one.
 
 Off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time and `Win+V`.
 If you use Claude Code, the bar reads your limits from its file on this PC.
+Start shows your name and picture, which Windows keeps on this PC.
 While Start is open it reads the names of files in your user folder, and keeps them in memory only. That can be switched off.
 
 Its own files are in `%LOCALAPPDATA%\BloodBar`: settings, lists, your `limits.json`, and the folders `calendars` and `icons`.
