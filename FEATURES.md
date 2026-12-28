@@ -13,7 +13,7 @@ The app never connects to the internet. No updater, weather, GitHub, online cale
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 35 are tried, 76 are built but not fully tried, and 3 are untried.
+Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 76 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -126,6 +126,7 @@ Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 35 are tried, 
 | [!] | Bluetooth: on/off, paired devices |
 | [~] | Sound: volume, output device, mute |
 | [~] | Volume for each app |
+| [x] | Volume of the player in the panel of the song, by dragging, with the wheel, or muted with a press on its name |
 | [~] | Microphone state |
 | [~] | Brightness, external monitors too |
 | [~] | Power mode and power plan |

@@ -13,6 +13,7 @@ priv const MU_FOLLOW: u64 = MU + 6
 priv const MU_PLACE: u64 = MU + 7
 priv const MU_VOICE: u64 = MU + 8
 priv const MU_FROM: u64 = MU + 9
+priv const MU_OWN: u64 = MU + 10
 /// Beside the place of a player in the list.
 priv const MU_PLAYER: u64 = MU + 100
 
@@ -27,8 +28,8 @@ pub struct MuState {
     hold: f64, held: str, seek: f64
     // How far the line under the music was when it was last drawn.
     line: u64
-    // Who plays, the other players, and title and artist as they fit into the panel.
-    app: str, players: Vec<(str, str)>, wide_title: str, wide_artist: str
+    // Who plays, which of `sound.voices` are his, the other players, and title and artist as they fit into the panel.
+    app: str, own: Vec<u64>, own_name: str, players: Vec<(str, str)>, wide_title: str, wide_artist: str
     // How loud the output is just now, for the wave.
     meter: u64, meter_of: str, bars: Vec<Spring>, drawn: Vec<u64>, wave_at: f64, wave_next: f64
     // The same along the edge: the last seconds, the newest at the end, and how high each is drawn. And as blood.
@@ -41,7 +42,7 @@ pub struct MuState {
 pub fn MuState.new() -> MuState {
     MuState {
         next: 0.0, place: 0.0, long: 0.0, first: 0.0, at: 0.0, rate: 1.0, seeks: false, deep: 0.0, soon: 0.0, trust: 0.0, title: "", artist: "", playing: false
-        hold: -1.0, held: "", seek: -1.0, line: 0, app: "", players: [], wide_title: "", wide_artist: ""
+        hold: -1.0, held: "", seek: -1.0, line: 0, app: "", own: [], own_name: "", players: [], wide_title: "", wide_artist: ""
         meter: 0, meter_of: "", bars: [Spring.at(0.0, 15.0, 0.7), Spring.at(0.0, 21.0, 0.6), Spring.at(0.0, 18.0, 0.65), Spring.at(0.0, 13.0, 0.75)], drawn: [0, 0, 0, 0], wave_at: 0.0, wave_next: 0.0
         trail: mu_silence(), tall: mu_heights(mu_silence()), flow: Flow.new(), heard: 0.0, talk: Flow.new(), voice_at: 0.0, wide: 0.0, wide_at: 0.0, wide_until: 0.0, voice_next: 0.0, ear: 0, ear_next: 0.0, ear_ask: 0.0
         mic: 0, mic_next: 0.0, quick: false
@@ -83,7 +84,7 @@ priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys
     let open = mu_open(b)
     if !b.media.any() { b.mu.long = 0.0; b.mu.line = 0; if open { shut(mut b) }; return }
     if (open || now < b.mu.soon || now >= b.mu.deep) && now >= b.mu.trust { mu_read(mut b, now); b.mu.deep = now + 5.0 }
-    if open && !b.sliding { mu_players(mut b); mu_again(mut b, now) }
+    if open && !b.sliding { mu_players(mut b); own_look(mut b); mu_again(mut b, now) }
     let line = mu_line(b, now)
     if line != b.mu.line { b.mu.line = line; if b.sink.to < 0.5 { b.stale = true } }
 }
@@ -111,6 +112,7 @@ priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, Tray
     }
     else if id == MU_KNOBS { b.media.tell(if k == 0 { .Back } else if k == 1 { .Toggle } else { .Next }, b.s); b.mu.soon = now + 3.0 }
     else if id == MU_SHOW { mu_show(mut b) }
+    else if id == MU_OWN { own_press(mut b) }
     else if id == MU_FOLLOW || (id >= MU_PLAYER && id < MU_PLAYER + b.mu.players.len()) {
         let to = if id == MU_FOLLOW { "" } else { b.mu.players[id - MU_PLAYER].0.clone() }
         b.conf.put("player", to)

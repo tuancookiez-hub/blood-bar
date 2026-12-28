@@ -1,0 +1,88 @@
+/// The volume of the program that plays the song, in the panel of the song. Not that of the PC: everything else stays as loud as it is.
+/// Windows has one for each program, so for a video in a browser it is that of the whole browser.
+namespace bloodbar
+
+/// Which of the programs that make sound belong to the player `id`, as Windows calls it. `file` is that player's program when it is on the bar.
+/// Its helpers count too. None is better than a wrong one.
+pub fn own_voices(voices: Vec<Voice>, id: str, file: str) -> Vec<u64> {
+    let low = id.lower().replace("~", "=")
+    if low == "" { return [] }
+    let out: Vec<u64> = []
+    for i in 0..voices.len() { if voices[i].id == low || (file != "" && voices[i].file == file) { out.push(i) } }
+    // Without a window on the bar: by its file, or by a name that is in there, as `opera` is in OperaSoftware.OperaGXWebBrowser.
+    if out.len() == 0 { for i in 0..voices.len() { if voices[i].file == low || voices[i].file.ends_with("\\$low") { out.push(i) } } }
+    if out.len() == 0 && !low.ends_with(".exe") {
+        let best: u64 = 0
+        for i in 0..voices.len() {
+            let name = voices[i].name.lower()
+            if name.len() < 4 || !low.contains(name) || name.len() < best { continue }
+            if name.len() > best { out.clear(); best = name.len() }
+            out.push(i)
+        }
+    }
+    let home = if out.len() == 0 { "" } else { own_folder(voices[out[0]].file) }
+    // A helper lies beside the program, or somewhere in a folder with its name.
+    let name = if out.len() > 0 { voices[out[0]].name.lower() } else if low.ends_with(".exe") { name_of(low) } else { "" }
+    for i in 0..voices.len() { if !out.contains(i) && ((home != "" && voices[i].file.starts_with(home)) || (name.len() > 4 && voices[i].file.contains("\\$name\\"))) { out.push(i) } }
+    out
+}
+/// The folder of a program, when it is one of its own.
+priv fn own_folder(file: str) -> str {
+    let parts = file.split("\\")
+    if parts.len() < 5 || file.contains("\\windows\\") || file.contains("\\windowsapps\\") { return "" }
+    let out = ""
+    for i in 0..parts.len() - 1 { out.push(parts[i]); out.push("\\") }
+    out
+}
+/// Asks Windows which programs make sound now. Only while the panel is open.
+priv fn own_look(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    b.sound.find_voices(b.s)
+    let id = b.mu.app.clone()
+    let (file, name) = match mu_app(b, id) { .Some(i) => (b.apps[i].key.clone(), b.apps[i].name.clone()), .None => ("", mu_name(id)) }
+    b.mu.own = own_voices(b.sound.voices, id, file)
+    b.mu.own_name = mu_fit(mut b.s, 13.0, 400i32, name, LABEL - 12.0)
+}
+priv fn own_row(b: Bar) -> Option<Row> {
+    if b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() { return .None }
+    let v = b.sound.voices[b.mu.own[0]].clone()
+    .Some(Row { text: b.mu.own_name.clone(), note: if v.muted { "Muted" } else { "" }, ..Row.slider(MU_OWN, v.level) })
+}
+priv fn own_set(mut b: Bar, level: f64) needs { Os, Com, std.Unsafe } {
+    let v = std.f64.clamp(level, 0.0, 1.0)
+    for i in b.mu.own {
+        if i >= b.sound.voices.len() { continue }
+        for p in b.sound.voices[i].volumes { let _ = Com.level(at(p, 3), p, v.to_f32(), 0) }
+        b.sound.voices[i].level = v
+    }
+    // Turning it up also ends the silence.
+    if v > 0.0 && b.mu.own.any({ i => i < b.sound.voices.len() && b.sound.voices[i].muted }) { own_mute(mut b, false) }
+    let now = b.s.now()
+    mu_again(mut b, now)
+}
+priv fn own_mute(mut b: Bar, on: bool) needs { Os, Com, std.Unsafe } {
+    for i in b.mu.own {
+        if i >= b.sound.voices.len() { continue }
+        for p in b.sound.voices[i].volumes { let _ = Com.c2(at(p, 5), p, if on { 1u64 } else { 0u64 }, 0) }
+        b.sound.voices[i].muted = on
+    }
+}
+/// A press on the name before the slider: silent, and as loud as before with the next.
+priv fn own_press(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() { return }
+    let on = !b.sound.voices[b.mu.own[0]].muted
+    own_mute(mut b, on)
+    let now = b.s.now()
+    mu_again(mut b, now)
+}
+/// Is the pointer on the name? Then the slider must not jump to nothing.
+priv fn own_on_name(b: Bar) -> bool { let p = b.sheet.place(b.goo.y - HALF, b.s.wide()); b.px < p.x - p.half + 18.0 + LABEL - 10.0 }
+priv fn own_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    if !mu_open(b) || b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
+    let v = slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL)
+    if std.f64.abs(v - b.sound.voices[b.mu.own[0]].level) >= 0.004 { own_set(mut b, v) }
+}
+/// One notch is 120 and changes two hundredths, as with the volume of the PC.
+priv fn own_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
+    if b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() { return }
+    own_set(mut b, std.f64.floor(b.sound.voices[b.mu.own[0]].level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
+}

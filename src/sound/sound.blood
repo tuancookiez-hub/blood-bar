@@ -10,8 +10,8 @@ priv const ID_POLICY_CLASS: (u64, u64) = (0x4f9e171d870af99cu64, 0xc92b0cf43de60
 priv const ID_POLICY: (u64, u64) = (0x41cf850af8679f50u64, 0xc89002290f43729cu64)
 
 pub struct Output { id: str, name: str }
-/// A program that plays something, with all it plays through, and how loud it is.
-pub struct Voice { name: str, volumes: Vec<u64>, level: f64 }
+/// A program that plays something, with all it plays through, and how loud it is. `file` is where it is, `id` its name inside Windows if it has one.
+pub struct Voice { name: str, volumes: Vec<u64>, level: f64, file: str = "", id: str = "", muted: bool = false }
 priv const ID_VOICES: (u64, u64) = (0x484f1bd677aa99a0u64, 0x6f9b9a4c652cc78bu64)
 priv const ID_VOICE: (u64, u64) = (0x4fc97239bfb7ff88u64, 0x6d9cbe50c907a28fu64)
 priv const ID_VOICE_VOLUME: (u64, u64) = (0x44e568d687ce5498u64, 0xd883f87ea46d1592u64)
@@ -149,16 +149,22 @@ pub fn Sound.find_voices(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Un
         let p = if get(m + 520) == 0u32 { 0u64 } else { Shell.process(0x1000u32, 0i32, get(m + 520)) }
         if p == 0 { continue }
         put(m, 1000u32)
-        let name = if Shell.path(p, 0u32, m + 4096, m) != 0i32 { name_of(get_text(m + 4096, 1000)) } else { "" }
+        let file = if Shell.path(p, 0u32, m + 4096, m) != 0i32 { get_text(m + 4096, 1000) } else { "" }
+        let name = name_of(file)
+        put(m, 256u32)
+        let own = if Shell.app_id(p, m, m + 4096) == 0i32 { get_text(m + 4096, 256) } else { "" }
         let _ = Os.close_handle(p)
         put_long(m + 512, 0)
         if name == "" || Com.c2(at(one, 0), one, put_id(m, ID_VOICE_VOLUME), m + 512) < 0i32 { continue }
         let volume = get_long(m + 512)
         put_f(m + 512, 1.0)
         let _ = Com.c1(at(volume, 4), volume, m + 512)
+        put(m + 516, 0u32)
+        let _ = Com.c1(at(volume, 6), volume, m + 516)
+        let muted = get(m + 516) != 0u32
         let (level, known) = (get_f(m + 512), a.voices.len())
         for k in 0..a.voices.len() { if a.voices[k].name == name { known = k } }
-        if known < a.voices.len() { a.voices[known].volumes.push(volume) } else { a.voices.push(Voice { name, volumes: [volume], level }) }
+        if known < a.voices.len() { a.voices[known].volumes.push(volume) } else { a.voices.push(Voice { name, volumes: [volume], level, file: file.lower(), id: own.lower(), muted }) }
     }
 }
 /// Plays through another output from now on: for sounds, music and calls alike.
@@ -217,6 +223,7 @@ priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe, Care } {
 priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     if !b.sliding { return }
     if b.slides == MU_SEEK { mu_slide(mut b); return }
+    if b.slides == MU_OWN { own_along(mut b); return }
     if b.slides == ROUND || b.slides == OP_TINT {
         // Written down when it is let go, not at every step.
         if !is_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { slide_end(mut b) } else if b.slides == ROUND { round_along(mut b) } else { op_tint_along(mut b) }
@@ -244,6 +251,7 @@ priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     sound_show(mut b)
 }
 priv fn sound_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
+    if mu_open(b) { if b.py < b.goo.y - HALF { own_wheel(mut b, turned) }; return }
     if !on_sound(b) && !sound_open(b) { return }
     // One notch is 120 and changes two hundredths.
     b.sound.set(std.f64.floor(b.sound.level * 100.0 + 0.5) / 100.0 + turned / 6000.0)

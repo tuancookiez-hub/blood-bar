@@ -125,3 +125,19 @@ test "swells come from the right when that is chosen" {
     f.numbers(mut v, 300.0, 100.0, 50.0)
     assert v[203] == 1.0f32 && v[207] == 0.0f32 && v[211] == 0.0f32
 }
+priv fn voice_like(name: str, file: str, id: str) -> Voice { Voice { name: name.clone(), volumes: [], level: 1.0, file: file.clone(), id: id.clone() } }
+test "the volume of the song is that of its player and of nobody else" {
+    let all: Vec<Voice> = [
+        voice_like("Discord", "c:\\u\\me\\discord\\app-1\\discord.exe", ""), voice_like("spotifast", "c:\\u\\me\\spotifast\\spotifast.exe", ""), voice_like("soloist", "c:\\u\\me\\data\\spotifast\\builds\\soloist.exe", "")
+        voice_like("opera", "c:\\u\\me\\opera gx\\opera.exe", ""), voice_like("Spotify", "c:\\program files\\windowsapps\\x\\spotify.exe", "spotifyab.spotifymusic_zpd!spotify"), voice_like("chrome", "c:\\program files\\google\\chrome\\chrome.exe", "")
+    ]
+    // With its helper.
+    assert own_voices(all, "spotifast.exe", "") == [1, 2]
+    assert own_voices([voice_like("soloist", "c:\\u\\me\\spotifast\\builds\\soloist.exe", "")], "spotifast.exe", "") == [0]
+    assert own_voices(all, "OperaSoftware.OperaGXWebBrowser.1630506717", "") == [3]
+    assert own_voices(all, "SpotifyAB.SpotifyMusic_zpd!Spotify", "") == [4]
+    assert own_voices(all, "Chrome", "") == [5]
+    // Firefox has only a number for a name, but its window tells its file.
+    assert own_voices(all, "308046B0AF4A39CB", "").len() == 0 && own_voices(all, "308046B0AF4A39CB", "c:\\u\\me\\opera gx\\opera.exe") == [3]
+    assert own_voices(all, "vlc.exe", "").len() == 0 && own_voices(all, "", "").len() == 0
+}
