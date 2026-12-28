@@ -14,6 +14,8 @@ Is your taskbar gone? `bloodbar --restore` brings it back.
 
 Take passwords, keys and private things out of logs and screenshots first.
 
+Found a security hole? Not in an issue, please: see [SECURITY.md](SECURITY.md).
+
 ## Before a big change
 
 Open an issue first, so that we agree on it before you spend your time. Small fixes can come straight as a pull request.

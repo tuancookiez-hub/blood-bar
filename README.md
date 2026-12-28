@@ -121,7 +121,22 @@ Something broke? [Tell me](https://github.com/tuancookiez-hub/blood-bar/issues),
 
 <h2 id="credits"><img src="docs/assets/credits.webp" width="100%" alt="Credits"></h2>
 
-The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is under the GPL 3.0. So is this: see
-[LICENSE](LICENSE). An independent project, not connected with Smooth, Microsoft or the Blood team.
+The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is under the GPL 3.0, and so is
+this. An independent project, not connected with Smooth, Microsoft or the Blood team.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) says how to build it and what to look out for. Found a security hole? Please tell it
+[in private](SECURITY.md).
+
+## Licence
+
+Copyright (C) 2026 [tuancookiez-hub](https://github.com/tuancookiez-hub). Blood Bar is open source under the [GPL 3.0](LICENSE): use it, change it and sell it. If you hand out a changed version, it has to be under the GPL
+too, with its source.
+
+**Say where it comes from.** The licence asks you to keep the copyright notice in every copy, also when you take only a larger part of the code. A link to
+[Blood Bar](https://github.com/tuancookiez-hub/blood-bar) where your users can see it is not required, but very welcome.
+
+## Support
 
 <a href="https://ko-fi.com/tuandev"><img src="https://raw.githubusercontent.com/tuancookiez-hub/.github/main/assets/kofi.png" width="640" alt="Buy me a coffee: scan the code or click to open ko-fi.com/tuandev"></a>
