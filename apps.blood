@@ -10,6 +10,8 @@ pub struct App {
     icon: str, launch: str
     pinned: bool, windows: Vec<Win>, slot: u64
     calls: bool, grow: Spring, hop: f64
+    // How clearly the plate behind it is seen, 0 to 1.
+    plate: Spring
     // How far it still is from its place, after others moved.
     slide: Spring
     // Pinned in Start, which may be all that keeps it here.
@@ -34,7 +36,7 @@ priv fn name_of(path: str) -> str {
     file.strip_suffix(".exe") catch { _ => file.clone() }
 }
 priv fn new_app(key: str, id: str, name: str, icon: str, pinned: bool) -> App {
-    App { key: key.clone(), id: id.clone(), name: name.clone(), icon: icon.clone(), launch: icon.clone(), pinned, windows: [], slot: 0, calls: false, grow: Spring.at(1.0, 19.0, 0.45), hop: 0.0, slide: Spring.at(0.0, 18.0, 0.8) }
+    App { key: key.clone(), id: id.clone(), name: name.clone(), icon: icon.clone(), launch: icon.clone(), pinned, windows: [], slot: 0, calls: false, grow: Spring.at(1.0, 19.0, 0.45), hop: 0.0, plate: Spring.at(0.0, 22.0, 1.0), slide: Spring.at(0.0, 18.0, 0.8) }
 }
 
 priv fn place_of(f: Vec<str>) -> u64 { if f.len() < 5 { 0 } else { std.text.parse_u64(f[4]) ?? 0 } }

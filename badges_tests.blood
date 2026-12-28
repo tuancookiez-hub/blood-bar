@@ -39,3 +39,4 @@ test "Discord's own pictures" {
     assert discord_picture("1") == 1 && discord_picture("9") == 9 && discord_picture("9+") == 10 && discord_picture(DOT) == 11 && discord_picture("") == 0
 }
 test "clear dots stay clear" { assert is_raw(0x01ffffffu32) && weakened(0x01ffffffu32) == 0x01010101u32 && !is_raw(0x80808080u32) && weakened(0xfff35a5au32) == 0xfff35a5au32 && weakened(0u32) == 0u32 }
+test "the plate is for the app in front and the one pointed at" { assert plate_for(true, false) == 1.0 && plate_for(true, true) == 1.0 && plate_for(false, true) == 0.7 && plate_for(false, false) == 0.0 }

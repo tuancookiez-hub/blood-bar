@@ -117,10 +117,31 @@ priv fn badges_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     }
 }
 priv fn flashing(b: Bar) -> bool needs { Os, std.Unsafe } { let now = b.s.now(); b.apps.any { a => a.calls && now - a.called < FLASHES + 0.1 } }
-/// The light behind an icon.
-priv fn flash_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Os, Com, std.Unsafe } {
-    if !b.apps[i].calls { return }
-    b.s.block(cx - 19.0, y - 19.0, 38.0, 38.0, inner_round(b.goo.round, 4.0), fade(0xffff9d2eu32, flash_light(b.s.now() - b.apps[i].called)))
+/// The plate behind an icon, as on the Windows taskbar: for the app in front, weaker under the pointer, none for the others.
+pub fn plate_for(front: bool, pointed: bool) -> f64 { if front { 1.0 } else if pointed { 0.7 } else { 0.0 } }
+priv fn plates_aim(mut b: Bar) {
+    let on = app_at(b)
+    for i in 0..b.apps.len() { b.apps[i].plate.to = plate_for(b.apps[i].windows.any({ w => w.front }), on is .Some(n) && n == i) }
+}
+priv const PLATE: f64 = 40.0
+/// So much of the plate behind it is seen when an app has several windows.
+priv const BEHIND: f64 = 5.0
+/// Orange while the app calls. With several windows a second plate looks out from behind the first.
+priv fn plate_draw(b: Bar, i: u64, cx: f64, y: f64) needs { Os, Com, std.Unsafe } {
+    let k = if b.apps[i].calls { 1.0 } else { std.f64.clamp(b.apps[i].plate.x, 0.0, 1.0) }
+    if k < 0.01 { return }
+    let (body, edge) = if b.apps[i].calls { let c = fade(0xffff9d2eu32, flash_light(b.s.now() - b.apps[i].called)); (c, c) } else { (fade(0x18ffffffu32, k), fade(0x1affffffu32, k)) }
+    let (x, top, dot) = (on_dots(b, cx - PLATE / 2.0), on_dots(b, y - PLATE / 2.0), 1.0 / b.s.scale)
+    let r = std.f64.min(inner_round(b.goo.round, 4.0), 6.0)
+    let many = b.apps[i].windows.len() > 1
+    let w = if many { PLATE - BEHIND } else { PLATE }
+    b.s.block(x, top, w, PLATE, r, body)
+    b.s.ring(x, top, w, PLATE, r, dot, edge)
+    if !many { return }
+    b.s.window_begin(x + w + dot * 2.0, top, BEHIND, PLATE)
+    b.s.block(x, top, PLATE, PLATE, r, body)
+    b.s.ring(x, top, PLATE, PLATE, r, dot, edge)
+    b.s.window_end()
 }
 /// On whole dots of the screen, so that edges stay sharp.
 priv fn on_dots(b: Bar, v: f64) -> f64 { std.f64.floor(v * b.s.scale + 0.5) / b.s.scale }

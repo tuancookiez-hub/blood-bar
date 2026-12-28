@@ -72,6 +72,7 @@ pub shareable extern service Os {
 /// Calls into objects of Windows. `f` comes from `at`; the rest is what that method takes.
 pub shareable extern service Com {
     @indirect priv fn c0(f: u64, me: u64) -> i32;
+    @indirect priv fn ring(f: u64, me: u64, box: u64, ink: u64, w: f32, style: u64) -> i32;
     @indirect priv fn c1(f: u64, me: u64, a: u64) -> i32;
     @indirect priv fn c2(f: u64, me: u64, a: u64, b: u64) -> i32;
     @indirect priv fn c3(f: u64, me: u64, a: u64, b: u64, c: u64) -> i32;
@@ -697,6 +698,18 @@ pub fn Screen.block(s: Screen, x: f64, y: f64, w: f64, h: f64, r: f64, c: u32) n
     put_f(s.m + 20, r)
     let _ = Com.c2(at(s.pen, 19), s.pen, s.m, s.ink)
 }
+/// Only the edge of a block, `w` thick and inside of it.
+pub fn Screen.ring(s: Screen, x: f64, y: f64, w: f64, h: f64, r: f64, thick: f64, c: u32) needs { Com, std.Unsafe } {
+    if s.pen == 0 { return }
+    s.colour(c)
+    put_box(s.m, x + thick / 2.0, y + thick / 2.0, w - thick, h - thick)
+    put_f(s.m + 16, r - thick / 2.0)
+    put_f(s.m + 20, r - thick / 2.0)
+    let _ = Com.ring(at(s.pen, 18), s.pen, s.m, s.ink, thick.to_f32(), 0)
+}
+/// Until `window_end` only what lies in this box is drawn.
+pub fn Screen.window_begin(s: Screen, x: f64, y: f64, w: f64, h: f64) needs { Com, std.Unsafe } { if s.pen != 0 { put_box(s.m, x, y, w, h); let _ = Com.c2(at(s.pen, 45), s.pen, s.m, 0) } }
+pub fn Screen.window_end(s: Screen) needs { Com, std.Unsafe } { if s.pen != 0 { let _ = Com.c0(at(s.pen, 46), s.pen) } }
 pub fn Screen.line(s: Screen, x0: f64, y0: f64, x1: f64, y1: f64, w: f64, c: u32) needs { Com, std.Unsafe } {
     if s.pen == 0 { return }
     s.colour(c)

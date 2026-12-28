@@ -159,5 +159,5 @@ priv fn lo_settle(mut b: Bar) {
     lo_stand(mut b.goo)
     if b.sheet.flat && b.goo.open.to < 0.5 { b.parting.to = 0.0 }
     lo_end(mut b.parting)
-    for a in mut b.apps { lo_end(mut a.grow); lo_end(mut a.slide); a.hop = 0.0 }
+    for a in mut b.apps { lo_end(mut a.grow); lo_end(mut a.plate); lo_end(mut a.slide); a.hop = 0.0 }
 }
