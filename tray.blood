@@ -11,6 +11,7 @@ pub shareable extern service Post {
     priv fn pass(h: u64, m: u32, w: u64, l: i64, how: u32, ms: u32, out: u64) -> i64 = "SendMessageTimeoutW";
     priv fn number(h: u64, n: i32) -> i64 = "GetWindowLongPtrW";
     priv fn memory(n: u64) -> u64 = "CoTaskMemAlloc";
+    priv fn free(p: u64) = "CoTaskMemFree";
     priv fn copy(to: u64, from: u64, n: u64) -> u64 = "memmove";
     priv fn icon(h: i64) -> u64 = "CopyIcon";
 }
@@ -51,7 +52,9 @@ priv fn to_explorer(h: u64, m: u32, w: u64, l: i64) -> i64 needs { Post, std.Uns
     put_long(out, 0)
     // Not longer than this: if Explorer hangs, the bar must not hang with it.
     let _ = Post.pass(real.to_u64(), m, w, l, 2u32, 1500u32, out)
-    get_long(out).to_i64()
+    let answer = get_long(out).to_i64()
+    Post.free(out)
+    answer
 }
 @c_fn("bb_tray")
 pub fn tray_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {

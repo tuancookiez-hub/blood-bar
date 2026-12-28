@@ -217,7 +217,7 @@ priv fn song_run(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
     let all = signs("${b.media.title}     ")
     let t = ""
     for i in 0..all.len() { t.push_scalar(all[(i + b.run_at) % all.len()]) }
-    b.song = fit(mut b.s, 12.5, 600i32, t)
+    b.song = mu_fit(mut b.s, 12.5, 600i32, t, SONG)
     b.unwritten = true
     b.stale = true
 }

@@ -54,10 +54,15 @@ pub fn is_hidden(s: Screen, home: str) -> bool needs { Os, std.Unsafe } { lines_
 /// False when the taskbar was left alone, because how it was could not be written down.
 pub fn hide_taskbar(s: Screen, home: str) -> bool needs { Os, Shell, Care, std.Unsafe } {
     if !is_hidden(s, home) {
+        // Without Explorer there is nothing to hide, and it could not say how the taskbar was.
+        if taskbars(s).len() == 0 { return false }
         let state = Care.strip(4u32, strip_data(s.m, 0))
         if !lines_write(s, home, NOTE, ["$state"]) || !is_hidden(s, home) { return false }
     }
     for h in taskbars(s) { set_state(s, h, BY_ITSELF) }
+    // Windows ends all programs when the user signs out, often before the taskbar is back, and Explorer remembers how it was. So the next
+    // sign-in puts it right, if the bar does not come then.
+    key_text(s.m, "${RUN}Once", MENDS, "\"${own_file(s)}\" --guard 0")
     cover_taskbar(s)
     true
 }
@@ -77,6 +82,9 @@ pub fn restore_taskbar(s: Screen, home: str) -> bool needs { Os, Shell, Care, st
     for h in bars_of(s, SECOND) { let _ = Shell.show_later(h, 8i32) }
     let _ = put_text(s.m + 1024, 1000, "$home\\$NOTE")
     let _ = Care.forget(s.m + 1024)
+    let _ = put_text(s.m + 1024, 200, "${RUN}Once")
+    let _ = put_text(s.m + 2048, 100, MENDS)
+    let _ = Care.registry_drop(-2147483647i64, s.m + 1024, s.m + 2048)
     true
 }
 
@@ -162,6 +170,7 @@ pub fn guard_watch(pid: u64, home: str) needs { Os, Shell, Care, std.Unsafe } {
     }
 }
 
+priv const MENDS: str = "BloodBarTaskbar"
 priv const RUN: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run"
 pub fn starts_with_windows(s: Screen) -> bool needs { Shell, std.Unsafe } {
     let m = s.m
@@ -200,7 +209,11 @@ priv fn give_back(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe, TrayOs }
 }
 /// Every two seconds: is the taskbar still away, and the guard still there?
 priv fn look_after(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe, TrayOs } {
-    if !b.replaced { return }
+    if !b.replaced {
+        // It could not be done, perhaps because everything starts at once after the sign-in: again a little later.
+        if b.s.side == "" && b.conf.replace && !b.tried && b.s.now() >= b.wish_next { b.wish_next = b.s.now() + 10.0; let _ = replace(mut b) }
+        return
+    }
     if !guard_start(b.s) { give_back(mut b); return }
     cover_taskbar(b.s)
     tray_look(mut b)

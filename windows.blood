@@ -60,6 +60,8 @@ pub shareable extern service Os {
     priv fn file_read(f: i64, to: u64, n: u32, read: u64, overlap: u64) -> i32 = "ReadFile";
     priv fn file_write(f: i64, @ptr from: [u8], n: u32, wrote: u64, overlap: u64) -> i32 = "WriteFile";
     priv fn folder(name: u64, safety: u64) -> i32 = "CreateDirectoryW";
+    priv fn file_move(from: u64, to: u64, how: u32) -> i32 = "MoveFileExW";
+    priv fn lock(safety: u64, mine: i32, name: u64) -> u64 = "CreateMutexW";
     priv fn thumb(to: u64, from: u64, out: u64) -> i32 = "DwmRegisterThumbnail";
     priv fn thumb_size(t: u64, out: u64) -> i32 = "DwmQueryThumbnailSourceSize";
     priv fn thumb_set(t: u64, how: u64) -> i32 = "DwmUpdateThumbnailProperties";
@@ -251,6 +253,12 @@ pub fn Screen.open(side: str) -> Result<Screen, i32> needs { Os, Com, std.Unsafe
     let m = Os.memory(BIG)
     let text = m + 1024
     let _ = put_text(text, 200, input_name(side))
+    if Os.find_window(text, 0) != 0 { return .Err(3i32) }
+    // Two copies started at the same moment see no window of each other. Only one gets the lock, and keeps it until it ends. One that is just
+    // ending has some seconds to do so.
+    let _ = put_text(m + 2048, 200, "Lock of ${input_name(side)}")
+    let lock = Os.lock(0, 0i32, m + 2048)
+    if lock != 0 && Os.wait_for(lock, 6000u32, 0i32) == 258u32 { return .Err(3i32) }
     if Os.find_window(text, 0) != 0 { return .Err(3i32) }
     let _ = Os.aware(-4i64)
     let _ = Os.com_start(0, 6u32)

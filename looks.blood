@@ -29,7 +29,7 @@ pub struct LoState { next: f64, ask_next: f64, motion: u64, pace: f64, off: bool
 pub fn LoState.new() -> LoState { LoState { next: 0.0, ask_next: 0.0, motion: 0, pace: 1.0, off: false, still: false, font: "", faces: [0], known: true, glass: LoGlass.new() } }
 
 /// Once, when the bar starts.
-priv fn lo_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn lo_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     let list = lo_fonts(b.s)
     b.lo.faces = []
     for i in 0..LO_FACES.len() { if b.lo.faces.len() < 4 && (i == 0 || lo_installed(b.s, list, LO_FACES[i].1)) { b.lo.faces.push(i) } }
@@ -41,7 +41,7 @@ priv fn lo_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, 
     lo_take(mut b)
 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn lo_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn lo_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     lo_glass_look(mut b, now)
     if now < b.lo.next { return }
     b.lo.next = now + 0.5
@@ -71,7 +71,7 @@ priv fn lo_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
 /// Beside the choices for glass, and only while there is glass.
 priv fn lo_glass_rows(b: Bar) -> Vec<Row> { if b.conf.glass { [card(Row.switch(LO_BLUR, "Blur behind glass", b.conf.is_on(LO_KEY_BLUR, true)))] } else { [] } }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn lo_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn lo_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     // `calm` stays what it was in the file: on for everything without splashes.
     if id == LO_MOTION { b.conf.calm = k > 0; b.conf.put(LO_KEY_MOTION, if k == 0 { "lively" } else if k == 1 { "quick" } else { "calm" }) }
     else if id == LO_SPEED { b.conf.put(LO_KEY_SPEED, LO_SPEEDS[std.num.min(k, 2)].0) }

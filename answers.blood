@@ -55,7 +55,11 @@ priv fn Sum.atom(mut s: Sum) -> f64 {
 }
 /// `2*(3+4)`, `15% of 80`, `sqrt(2)`. A number alone is no sum.
 pub fn sum_of(text: str) -> Option<str> {
-    let t = text.trim().lower().replace(" of ", "*").replace(" ", "").replace(",", ".")
+    let t = text.trim().lower().replace(" of ", "*").replace(" ", "")
+    // 1,500 is one and a half to some people and fifteen hundred to others. No answer is better than a wrong one.
+    let parts = t.split(",")
+    for i in 1..parts.len() { let part = parts[i]; let n: u64 = 0; for x in signs(part) { if x < 48u32 || x > 57u32 { break }; n = n + 1 }; if n == 3 { return .None } }
+    t = t.replace(",", ".")
     if t.ends_with("=") { t = shorter(t) }
     let (c, digits, others) = (signs(t), false, false)
     for x in c { if x >= 48u32 && x <= 57u32 { digits = true } else if x != 46u32 { others = true } }
@@ -82,6 +86,8 @@ pub fn web_text(t: str) -> str {
     }
     out
 }
+/// What ends like this is a file of the user, and its name goes to nobody.
+priv const FILE_ENDS: Vec<str> = ["exe", "txt", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "rtf", "csv", "log", "ini", "json", "xml", "html", "htm", "css", "js", "ts", "jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "psd", "mp3", "wav", "flac", "ogg", "mp4", "mkv", "avi", "mov", "webm", "zip", "rar", "iso", "msi", "bat", "lnk", "dll", "blend", "ics"]
 /// Something like `example.com/page`.
 pub fn is_address(t: str) -> bool {
     if t.starts_with("https://") || t.starts_with("http://") { return !t.contains(" ") && t.len() > 10 }
@@ -90,7 +96,7 @@ pub fn is_address(t: str) -> bool {
     if parts.len() < 2 { return false }
     for p in parts { if p == "" { return false } }
     let end = parts[parts.len() - 1].lower()
-    if end.len() < 2 || end == "exe" || end == "txt" { return false }
+    if end.len() < 2 || FILE_ENDS.contains(end) { return false }
     for c in signs(end) { if c < 97u32 || c > 122u32 { return false } }
     true
 }

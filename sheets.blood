@@ -17,8 +17,6 @@ priv const UNPIN: u64 = 13
 priv const PIN: u64 = 14
 priv const CLOSE: u64 = 15
 priv const ROUND: u64 = 16
-priv const GLASS: u64 = 20
-priv const CALM: u64 = 21
 priv const SCREENS: u64 = 22
 priv const KEYS_SWITCH: u64 = 23
 priv const TABS_SWITCH: u64 = 780
@@ -68,8 +66,15 @@ priv fn side_place(b: Bar) -> Growth {
     for r in b.sheet.rows { if r.id == SETTINGS { y = y + r.tall() / 2.0; break }; y = y + r.tall() }
     Growth { panel: Panel { x: p.x + dir * (p.half + 16.0 + half), y: top - 12.0 - tall, half, tall, from: p.x }, root_x: p.x + dir * (p.half - 8.0), root_y: if b.s.flip { 2.0 * p.y - y } else { y }, dir }
 }
+/// Where the first panel has to grow from, so that a second one of this width fits beside it.
+pub fn side_from(p: Panel, from: f64, wide: f64, screen: f64) -> f64 {
+    let room = 16.0 + wide + 12.0
+    if p.x + p.half + room <= screen || p.x - p.half - room >= 0.0 { from } else { std.f64.max(screen - room - p.half, p.half + 12.0) }
+}
 priv fn has_side(b: Bar) -> bool { b.goo.side.to > 0.5 }
 priv fn grow_side(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe } {
+    // When there is room for it on neither side, the first panel moves over.
+    b.sheet.from = side_from(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.sheet.from, s.wide, b.s.wide())
     b.child = move s
     b.goo.side.to = 1.0
     b.goo.side.w = if b.conf.calm { 24.0 } else { 12.0 }
@@ -211,7 +216,7 @@ priv fn ask_on(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, std.U
 priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, "settings.txt", b.conf.lines()) }
 
 /// A row was pressed. False when the bar should end.
-priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late, CoOs, StOs, MuOs, LoOs, Peek, BaOs, Carry, Clip, Zone, DyOs, Meter, Cargo } {
+priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late, CoOs, StOs, LoOs, Peek, BaOs, Carry, Clip, Zone, Meter, Cargo } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
     // The welcome has this one too.
@@ -261,10 +266,8 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
     }
     if id == KEEP { b.ask_until = 0.0; b.conf.replace = true; save(b); shut(mut b); br_return(mut b); return true }
     if id == BACK { b.ask_until = 0.0; give_back(mut b); shut(mut b); br_return(mut b); return true }
-    if id >= GLASS {
-        if id == GLASS { b.conf.glass = !b.conf.glass; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
-        else if id == CALM { b.conf.calm = !b.conf.calm }
-        else if id == KEYS_SWITCH { b.conf.keys = !b.conf.keys }
+    if id >= SCREENS {
+        if id == KEYS_SWITCH { b.conf.keys = !b.conf.keys }
         else if id == WARN { b.conf.warn = !b.conf.warn }
         else if id == SCREENS { b.conf.screens = !b.conf.screens }
         else { br_toggle(mut b, id - SHOW) }

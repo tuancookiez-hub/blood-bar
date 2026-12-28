@@ -10,7 +10,7 @@ Package {
             "PowerGetActiveScheme", "PowerSetActiveScheme", "LocalFree", "IsHungAppWindow", "OpenClipboard", "EmptyClipboard", "SetClipboardData", "CloseClipboard", "GlobalAlloc", "GlobalLock", "GlobalUnlock", "WindowFromPoint", "bb_keys", "SetWindowsHookExW", "UnhookWindowsHookEx", "CallNextHookEx", "SendInput", "AttachThreadInput", "LockWorkStation", "SetSuspendState", "bb_window", "bb_tray", "bb_monitors", "EnumDisplayMonitors", "GetDpiForMonitor", "AllowSetForegroundWindow", "ChangeWindowMessageFilterEx", "CopyIcon", "DestroyIcon", "GetIconInfo", "IsWindow",
             "SendMessageTimeoutW", "SendNotifyMessageW", "SetWindowLongPtrW", "memmove", "CreateDirectoryW", "GetAsyncKeyState", "WriteFile",
             "CreateEventW", "CreateProcessW", "DeleteFileW", "FindWindowExW", "GetCurrentProcessId", "GetModuleFileNameW", "OpenEventW", "RegDeleteKeyValueW",
-            "RegSetKeyValueW", "SHAppBarMessage", "Sleep",
+            "RegSetKeyValueW", "SHAppBarMessage", "Sleep", "MoveFileExW", "CreateMutexW",
             "CloseHandle", "CoCreateInstance", "CoInitializeEx", "CoTaskMemAlloc", "CoTaskMemFree", "CombineRgn", "CreateFileW", "CreateRectRgn", "CreateStreamOverRandomAccessStream", "CreateWindowExW",
             "D2D1CreateFactory", "D3D11CreateDevice", "DCompositionCreateDevice", "DWriteCreateFactory", "DefWindowProcW", "DeleteObject", "DestroyWindow",
             "DispatchMessageW", "DwmGetWindowAttribute", "DwmQueryThumbnailSourceSize", "DwmRegisterThumbnail", "DwmUnregisterThumbnail", "DwmUpdateThumbnailProperties", "FindClose", "FindFirstFileW", "FindNextFileW", "FindWindowW", "GetApplicationUserModelId", "GetClassNameW", "GetCurrentThreadId", "GetCursorPos",
@@ -24,13 +24,8 @@ Package {
             "ShowWindow", "ShowWindowAsync", "TrackMouseEvent", "TranslateMessage", "WaitForSingleObjectEx", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer",
             // bar.blood
             "TerminateProcess", "GetShellWindow", "GetSystemWindowsDirectoryW",
-            // days.blood
-            // music.blood
             // copies.blood
             "bb_pick", "DragQueryFileW", "EnumClipboardFormats", "GetPixel", "GetSystemMetrics", "GlobalFree", "KillTimer", "RegisterHotKey", "SetCursor", "SetTimer", "SetWindowDisplayAffinity", "UnregisterHotKey", "memcmp",
-            // looks.blood
-            "GetSystemMetrics",
-            // extras.blood
             // cargo.blood
             "SetCapture", "ReleaseCapture", "UpdateWindow", "FillRgn", "SetTextColor", "SetBkMode", "CreateFontW", "SelectObject", "DrawTextW",
             "MonitorFromWindow", "GetWindowPlacement", "SetWindowPlacement", "CreateSolidBrush", "CreateRoundRectRgn",

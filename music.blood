@@ -2,10 +2,6 @@
 /// The panel of the song is in music_song.blood, the wave and the microphone in music_sound.blood.
 namespace bloodbar
 
-/// What only this part needs of Windows.
-pub shareable extern service MuOs {
-    priv fn ticks() -> u32 = "GetTickCount";
-}
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const MU: u64 = 5003000
 priv const MU_WAVE: u64 = MU + 1
@@ -45,12 +41,12 @@ pub fn MuState.new() -> MuState {
 }
 
 /// Once, when the bar starts.
-priv fn mu_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn mu_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     b.media.want = b.conf.get("player", "")
     b.mu.mic = mu_mic(b.sound.maker, b.s.m, 9)
 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     mu_wave(mut b, now)
     if b.mu.seek >= 0.0 { mu_go(mut b, now) }
     // The panel that has just come up is not kept waiting.
@@ -86,7 +82,7 @@ priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", b.conf.is_on("wave", false)), "Uses more of the processor while music plays")]
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     let now = b.s.now()
     if id == MU_WAVE { b.conf.flip("wave", false); b.mu.wave_next = 0.0 }
     else if id == MU_MIC {

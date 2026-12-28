@@ -209,7 +209,6 @@ priv fn read_link(file: str, m: u64) -> (str, str) needs { Os, Com, Shell, std.U
     (path, id)
 }
 
-pub fn bring_up(w: i64) needs { Shell } { let h = w.to_u64(); if Shell.small(h) != 0i32 { let _ = Shell.show_later(h, 9i32) }; let _ = Shell.to_front(h) }
 pub fn put_away(w: i64) needs { Shell } { let _ = Shell.show_later(w.to_u64(), 6i32) }
 /// The lines of one of the bar's own files. None when it is not there.
 pub fn lines_read(s: Screen, home: str, file: str) -> Vec<str> needs { Os, std.Unsafe } {
@@ -228,18 +227,29 @@ pub fn lines_read(s: Screen, home: str, file: str) -> Vec<str> needs { Os, std.U
     for l in text.lines() { if l != "" { out.push(l.clone()) } }
     out
 }
+/// Writes beside the old file and then puts the new one in its place, so that a crash or a full disk never leaves half of it.
 pub fn lines_write(s: Screen, home: str, file: str, lines: Vec<str>) -> bool needs { Os, std.Unsafe } {
     let _ = put_text(s.m + 1024, 1000, home)
     let _ = Os.folder(s.m + 1024, 0)
-    let _ = put_text(s.m + 1024, 1000, "$home\\$file")
+    let new = "$home\\$file.new"
+    let _ = put_text(s.m + 1024, 1000, new)
     let f = Os.file(s.m + 1024, 0x40000000u32, 1u32, 0, 2u32, 128u32, 0)
     if f == -1i64 { return false }
     let text = ""
     for k in lines { text.push("$k\n") }
     let b = std.bytes.of_str(text)
-    let good = Os.file_write(f, b.view_of(), b.len().to_u32(), s.m, 0) != 0i32
+    put(s.m, 0u32)
+    let good = Os.file_write(f, b.view_of(), b.len().to_u32(), s.m, 0) != 0i32 && get(s.m).to_u64() == b.len()
     let _ = Os.close_handle(f.to_u64())
-    good
+    if !good { return false }
+    // Somebody may be reading the old one just now.
+    for _ in 0..20u64 {
+        let _ = put_text(s.m + 1024, 1000, new)
+        let _ = put_text(s.m + 4096, 1000, "$home\\$file")
+        if Os.file_move(s.m + 1024, s.m + 4096, 9u32) != 0i32 { return true }
+        let _ = Os.wait(0u32, 0, 10u32, 0u32, 0u32)
+    }
+    false
 }
 pub fn close_window(w: i64) needs { Os } { let _ = Os.post(w.to_u64(), 0x10u32, 0, 0i64) }
 /// `verb` is "runas" to ask for administrator rights, or nothing.

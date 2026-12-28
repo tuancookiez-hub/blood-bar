@@ -63,6 +63,8 @@ priv struct Bar {
     parting: Spring, split: u64, split_wide: f64
     conf: Config, sheet: Sheet, hover: Option<u64>, menu_key: str, menu_windows: Vec<i64>
     // In the place of the Windows taskbar, and until when the user can say whether to keep that.
+    // When to try that again, and whether this copy only tries things.
+    wish_next: f64 = 0.0, tried: bool = false
     replaced: bool, ask_until: f64, ask_from: f64, child: Sheet
     tray: Vec<TrayIcon>, tray_last: u64, tray_window: u64, tray_notes: u64, asked: f64, asks: Vec<f64>, tray_was: u64, tray_when: f64
     // Who had the keyboard before a tray icon was clicked, and when to give it back.
@@ -109,7 +111,7 @@ priv const HELP: str = "bloodbar [option]
   --list            what is pinned and open, as Windows tells it"
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Badge, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, Parts, Cargo } {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Badge, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, CoOs, LoOs, StOs, Parts, Cargo } {
         let args = std.os.args()
         if args.contains("--quit") { quit_other(); return 0u8 }
         let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
@@ -130,7 +132,7 @@ pub fn main() -> u8 {
         if args.len() == 2 && args[0] == "--badges" { badges_watch(std.text.parse_u64(args[1]) ?? 0); return 0u8 }
         if args.len() == 3 && args[0] == "--keys" { keys_watch(std.text.parse_u64(args[1]) ?? 0, std.text.parse_i64(args[2]) ?? 0i64); return 0u8 }
         if (args.len() == 2 || args.len() == 3) && args[0] == "--say" { return if say(Screen.paper(), home, args[1], if args.len() == 3 { args[2] } else { "" }) { 0u8 } else { 1u8 } }
-        if args.contains("--restore") { return if restore_taskbar(Screen.paper(), home) { 0u8 } else { 1u8 } }
+        if args.contains("--restore") { let p = Screen.paper(); if bar_runs(p) { wait_quit(p) }; return if restore_taskbar(p, home) { 0u8 } else { 1u8 } }
         let known: Vec<str> = ["--try", "--replace", "--settings", "--glass", "--test", "--list", "--dry", "--whole", "--sign-in"]
         for a in args { if !known.contains(a) && !a.starts_with("--pointer=") && !a.starts_with("--screen=") && !a.starts_with("--narrow=") { std.sys.Stdio.eprintln(HELP); return 0u8 } }
         if args.contains("--sign-in") { let p = Screen.paper(); if !sign_in_wanted(p) { return 0u8 }; wait_for_taskbar(p) }
@@ -139,13 +141,13 @@ pub fn main() -> u8 {
         let s = match Screen.open(side) {
             .Ok(s) => s
             .Err(3) => { std.sys.Stdio.eprintln("The bar is running already"); return 1u8 }
-            .Err(n) => { std.sys.Stdio.eprintln("The bar could not start: $n"); return 1u8 }
+            .Err(n) => { std.sys.Stdio.eprintln("The bar could not start: $n"); if side == "" { let _ = restore_taskbar(Screen.paper(), home); if args.len() == 0 || args.contains("--sign-in") { complain("Blood Bar could not start (error $n). The Windows taskbar is back.") } }; return 1u8 }
         }
         let b = new_bar(s.clone())
         for a in args { if a.starts_with("--pointer=") { let f = a.replace("--pointer=", "").split(","); if f.len() == 2 { b.s.pretend = .Some((std.num.parse_f64(f[0]) ?? 0.0, std.num.parse_f64(f[1]) ?? 0.0)) } } }
         // For tests: a screen of this width.
         for a in args { if a.starts_with("--narrow=") { b.narrow = std.num.parse_f64(a.replace("--narrow=", "")) ?? 0.0; arrange(mut b) } }
-        if args.contains("--try") { b.keys_held = keys_chosen(b) }
+        if args.contains("--try") { b.tried = true; b.keys_held = keys_chosen(b) }
         let plain = !args.contains("--list") && !args.contains("--test") && side == ""
         if side != "" && args.contains("--whole") { b.s.whole = true; strip_take(b.s, op_room(b)); b.s.broken = true }
         b.sides_whole = b.conf.replace
@@ -286,24 +288,10 @@ priv fn look_at_claude(mut b: Bar) needs { Os, Com, Shell, std.sys.Env, std.Unsa
     b.stale = true
     b.unwritten = true
 }
-/// `text`, cut short with dots when it is wider than the place for a song.
-priv fn fit(mut s: Screen, size: f64, weight: i32, text: str) -> str needs { Com, std.Unsafe } {
-    if s.width(size, weight, text) <= SONG { return text.clone() }
-    let (out, i) = ("", 0u64)
-    while i < text.len() {
-        let d = std.text.decode_char(text, i)
-        i = i + d.len
-        let more = out.clone()
-        more.push_scalar(d.c)
-        if s.width(size, weight, "$more\u{2026}") > SONG { break }
-        out = more
-    }
-    "${out.trim()}\u{2026}"
-}
 priv fn new_song(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let (title, artist) = (b.media.title.clone(), b.media.artist.clone())
-    b.song = fit(mut b.s, 12.5, 600i32, title)
-    b.artist = fit(mut b.s, 11.5, 400i32, artist)
+    b.song = mu_fit(mut b.s, 12.5, 600i32, title, SONG)
+    b.artist = mu_fit(mut b.s, 11.5, 400i32, artist, SONG)
     b.stale = true
     b.unwritten = true
     arrange(mut b)
@@ -787,7 +775,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
 }
 
 /// What Windows told since the last time. False when it is time to go.
-priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter, Late, CoOs, StOs, MuOs, LoOs, Peek, BaOs, Carry, Clip, Zone, DyOs, Cargo } {
+priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Meter, Late, CoOs, StOs, LoOs, Peek, BaOs, Carry, Clip, Zone, Cargo } {
     let e = Vec.filled<i32>(4, 0i32)
     while b.s.next(mut e) {
         let (kind, x, y) = (e[0], e[1].to_f64(), e[2].to_f64())
@@ -844,7 +832,10 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
         }
         else if kind == RESET {
             thumbs_hide(mut b)
-            if !b.s.rebuild() { return false }
+            // A graphics driver that is being changed can be away for some seconds. A screen that is gone stays away.
+            let made = b.s.rebuild()
+            for _ in 0..30u64 { if made || (b.s.side != "" && b.s.monitor() == 0) { break }; Care.pause(1000u32); made = b.s.rebuild() }
+            if !made { return false }
             // The room it keeps free goes by its size.
             b.keeps_room = !op_room(b)
             resize(mut b)
@@ -873,7 +864,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
     true
 }
 
-priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Carry, Late, Aloud, CoOs, StOs, MuOs, LoOs, BaOs, DyOs } {
+priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Carry, Late, Aloud, CoOs, StOs, LoOs, BaOs } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let last = b.s.now()
     // The list of programs is read when the bar has settled.
@@ -904,7 +895,8 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
         if !b.covered && b.media.tick(mut b.s, now) { new_song(mut b) }
         if b.rescan > 0.0 && now >= b.rescan { b.rescan = 0.0; look_at_windows(mut b); arrange(mut b) }
         ba_always(mut b, now)
-        if b.covered { going = false; b.s.sleep(500u32); continue }
+        // Films and games count as well.
+        if b.covered { time_look(mut b, now); going = false; b.s.sleep(500u32); continue }
 
         // Outside the bar nobody tells where the pointer is, so have a look: often when it is near, seldom when not.
         let (x, y) = b.s.pointer()
@@ -976,7 +968,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
 }
 
 /// Moves the pointer along the bar by itself, without touching the real one, and tells how it went.
-priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Late, CoOs, StOs, MuOs, LoOs, BaOs, Carry, DyOs, Cargo } {
+priv fn measure(mut b: Bar) -> str needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Late, CoOs, StOs, LoOs, BaOs, Carry, Cargo } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let gaps: Vec<f64> = []
     let (work, clicks, most) = (0.0f64, 0u64, 0u64)

@@ -10,6 +10,8 @@ pub struct Event {
     text: str = "", uid: str = "", day: i64 = -1i64, at: i64 = -1i64, utc: bool = false, long: i64 = 1i64
     every: u64 = 0, step: i64 = 1i64, until: i64 = -1i64, count: i64 = 0i64, days: u64 = 0, nth: i64 = 0i64
     not_at: Vec<i64> = [], instead: i64 = -1i64, off: bool = false, ends: i64 = -1i64, mine: i64 = -1i64
+    // How many minutes it takes, 0 when that is not said.
+    mins: i64 = 0i64
 }
 pub struct Events { list: Vec<Event>, stamp: str, next: f64, soon: str }
 pub fn Events.new() -> Events { Events { list: [], stamp: "", next: 3.0, soon: "" } }
@@ -97,6 +99,7 @@ pub fn read_ics(lines: Vec<str>) -> Vec<Event> {
                 open = false
                 if e.day >= 0i64 && !(e.off && e.instead < 0i64) && out.len() < EVENTS_MOST {
                     // The end does not belong to it any more.
+                    if e.at >= 0i64 && end > e.day * 1440i64 + e.at { e.mins = end - e.day * 1440i64 - e.at }
                     if end > e.day * 1440i64 { e.long = std.num.clamp((end - 1i64) / 1440i64 - e.day + 1i64, 1i64, 60i64) }
                     out.push(e.clone())
                 }
@@ -187,8 +190,9 @@ priv fn day_rows(b: Bar) -> Vec<Row> {
     // The timer needs some of the room.
     let most: u64 = if b.dial_open { 1 } else if b.timer_ends > 0.0 { 2 } else { DAY_SHOWN }
     if list.len() == 0 { rows.push(Row.text("Nothing planned", "")) }
-    for i in 0..std.num.min(list.len(), most) { let p = list[i].clone(); rows.push(if p.id != 0 { Row { kind: .Task, id: p.id, text: p.text.clone(), note: p.when.clone(), on: false } } else { Row.text(p.text, p.when) }) }
-    if list.len() > most { rows.push(Row.text("and ${list.len() - most} more", "")) }
+    let (first, last) = page_of(list.len(), most, b.todo.page)
+    for i in first..last { let p = list[i].clone(); rows.push(if p.id != 0 { Row { kind: .Task, id: p.id, text: p.text.clone(), note: p.when.clone(), on: false } } else { Row.text(p.text, p.when) }) }
+    if list.len() > most { rows.push(Row.button(TASK_MORE, "${first + 1} to $last of ${list.len()}, show more")) }
     if b.events.list.len() == 0 { rows.push(Row.button(DAY_FILES, "Add a calendar file (.ics)")) }
     rows
 }
@@ -214,6 +218,7 @@ priv fn choose_day(mut b: Bar, x: f64, w: f64) needs { Os, Com, Look, std.Unsafe
     let d = ((b.py - top) / DAY_TALL).to_i64() * 7i64 + std.f64.clamp((b.px - x) / (w / 7.0), 0.0, 6.0).to_i64() - skip
     if d < 0i64 || d >= month_length(y, m) { return }
     b.picked_day = first + d
+    b.todo.page = 0
     b.todo.tab = 2
 }
 
@@ -240,6 +245,8 @@ priv fn ics_read(s: Screen, path: str) -> Vec<str> needs { Os, std.Unsafe } {
     if p != 0 { Os.memory_free(p) }
     out
 }
+/// On how many days something is that begins at this minute and takes so long.
+pub fn event_long(at: i64, mins: i64) -> i64 { std.num.clamp((at + mins - 1i64) / 1440i64 + 1i64, 1i64, 60i64) }
 /// World time into the time of this PC, with summer time as it is on that day.
 priv fn to_local(mut e: Event, m: u64) needs { Zone, std.Unsafe } {
     if !e.utc || e.at < 0i64 { return }
@@ -256,6 +263,8 @@ priv fn to_local(mut e: Event, m: u64) needs { Zone, std.Unsafe } {
     if day != e.day && e.days != 0 { let k: u64 = if day > e.day { 1 } else { 6 }; e.days = ((e.days << k) | (e.days >> (7 - k))) & 127 }
     e.day = day
     e.at = (h & 0xFFFFu32).to_i64() * 60i64 + (h >> 16u32).to_i64()
+    // It may cover other days here than in world time.
+    if e.mins > 0i64 { e.long = event_long(e.at, e.mins) }
     let by = e.day * 1440i64 + e.at - was
     for i in 0..e.not_at.len() { e.not_at[i] = e.not_at[i] + by }
 }

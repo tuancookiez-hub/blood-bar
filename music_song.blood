@@ -5,12 +5,6 @@ priv const MU_HEAD: f64 = 80.0
 priv const MU_COVER: f64 = 64.0
 
 priv fn mu_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Song }
-/// 1:23, or 1:02:03 for what takes hours.
-pub fn mu_clock(seconds: f64) -> str {
-    let s = std.f64.max(seconds, 0.0).to_u64()
-    if s < 3600 { "${s / 60}:${mu_two(s % 60)}" } else { "${s / 3600}:${mu_two(s / 60 % 60)}:${mu_two(s % 60)}" }
-}
-priv fn mu_two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
 /// Where the song is, when it was at `place` some seconds ago and has gone on since. Players only tell now and then.
 /// A time that cannot be right, such as none at all, does not count.
 pub fn mu_place(place: f64, ago: f64, rate: f64, goes: bool, long: f64) -> f64 {
@@ -134,7 +128,7 @@ priv fn mu_sheet(b: Bar, now: f64, from: f64) -> Sheet {
     if b.mu.long > 0.0 {
         let level = if b.mu.hold >= 0.0 { b.mu.hold } else { mu_now(b, now) / b.mu.long }
         let place = level * b.mu.long
-        let (text, left) = ("${mu_clock(place)} / ${mu_clock(b.mu.long)}", "-${mu_clock(b.mu.long - place)}")
+        let (text, left) = ("${time_left(place)} / ${time_left(b.mu.long)}", "-${time_left(b.mu.long - place)}")
         if b.mu.seeks { rows.push(Row { text, note: left, ..Row.slider(MU_SEEK, level) }) } else { rows.push(Row.meter(0, text, left, level)) }
     }
     rows.push(chips(MU_KNOBS, "Back|${if b.media.playing { "Pause" } else { "Play" }}|Next"))

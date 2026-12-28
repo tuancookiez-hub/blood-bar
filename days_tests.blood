@@ -22,9 +22,9 @@ test "when to remind" {
     let e = Event { text: "a", day, at: 5i64 }
     let start = day * 1440i64 + 5i64
     // Also the evening before.
-    assert dy_due(e, start - 10i64, 10i64) == start && dy_due(e, start - 11i64, 10i64) == -1i64
-    assert dy_due(e, start + 15i64, 10i64) == start && dy_due(e, start + 16i64, 10i64) == -1i64
-    assert dy_due(e, start + 1440i64, 10i64) == -1i64 && dy_due(Event { text: "a", day }, start, 10i64) == -1i64
+    assert dy_due(e, start - 10i64, 10i64, DY_LATE) == start && dy_due(e, start - 11i64, 10i64, DY_LATE) == -1i64
+    assert dy_due(e, start + 15i64, 10i64, DY_LATE) == start && dy_due(e, start + 16i64, 10i64, DY_LATE) == -1i64
+    assert dy_due(e, start + 1440i64, 10i64, DY_LATE) == -1i64 && dy_due(Event { text: "a", day }, start, 10i64, DY_LATE) == -1i64
 }
 test "the time in words" {
     for (at, a, c) in [(0i64, "0:00", "12:00 AM"), (725i64, "12:05", "12:05 PM"), (1161i64, "19:21", "7:21 PM"), (545i64, "9:05", "9:05 AM")] { assert clock_words(at, false) == a && clock_words(at, true) == c }

@@ -139,11 +139,12 @@ priv fn dy_draw_own(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) 
 
 // ---- reminding ----
 /// The minute at which `e` begins when it is to be told now, `lead` minutes before or a little late, or -1. Minutes count from 1970.
-pub fn dy_due(e: Event, now: i64, lead: i64) -> i64 {
+/// `late` is how many minutes after its beginning it is still worth a word.
+pub fn dy_due(e: Event, now: i64, lead: i64, late: i64) -> i64 {
     if e.at < 0i64 { return -1i64 }
     for day in [now / 1440i64, (now + lead) / 1440i64] {
         let start = day * 1440i64 + e.at
-        if now >= start - lead && now <= start + DY_LATE && begins(e, day) { return start }
+        if now >= start - lead && now <= start + late && begins(e, day) { return start }
     }
     -1i64
 }
@@ -152,9 +153,12 @@ priv fn dy_remind(mut b: Bar) needs { Os, Look, std.Unsafe } {
     if k == 0 { return }
     let lead = if k == 1 { 10i64 } else if k == 2 { 30i64 } else { 60i64 }
     let now = day_today(b.s) * 1440i64 + minute_now(b.s)
+    // During a film or a game nobody looked. What began meanwhile is told afterwards.
+    let late = if b.dy.looked < 0i64 { DY_LATE } else { std.num.clamp(now - b.dy.looked + DY_LATE, DY_LATE, 720i64) }
+    b.dy.looked = now
     let new: Vec<str> = []
     for e in b.events.list {
-        let start = dy_due(e, now, lead)
+        let start = dy_due(e, now, lead, late)
         if start < 0i64 || b.notices.len() >= 20 { continue }
         let key = "$start\t${e.text}"
         if b.dy.told.contains(key) || new.contains(key) { continue }

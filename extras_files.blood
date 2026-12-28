@@ -14,17 +14,22 @@ pub fn st_document(path: str) -> bool {
     let not: Vec<str> = [".exe", ".lnk", ".msi", ".bat", ".cmd", ".com", ".scr", ".url", ".ps1", ".appref-ms"]
     l.contains(":\\") && !not.any({ e => l.ends_with(e) })
 }
+/// The same without recent files. One row always stays.
+pub fn st_deep_alone(tall: f64, pins: u64) -> u64 {
+    let left = tall - 76.0 - (RIM * 2.0 + 44.0 + 30.0 + 40.0 + 34.0) - (if pins > 0 { 30.0 + pins.to_f64() * TILE } else { 0.0 })
+    std.num.clamp((std.f64.max(left, TILE) / TILE).to_u64(), 1, DEEP)
+}
 /// How many rows of all programs still fit under `pins` rows of pinned ones and the recent files, on a surface this tall.
 /// 0 means that there is no room for the recent files.
 pub fn st_deep_of(tall: f64, pins: u64) -> u64 {
-    // The search field, two titles, the power buttons, the files with theirs; and the bar below with the gaps around it.
-    let left = tall - 76.0 - (RIM * 2.0 + 44.0 + 30.0 + 40.0 + 30.0 + TILE) - (if pins > 0 { 30.0 + pins.to_f64() * TILE } else { 0.0 })
+    // The search field, two titles, the power buttons, the clipboard, the files with theirs; and the bar below with the gaps around it.
+    let left = tall - 76.0 - (RIM * 2.0 + 44.0 + 30.0 + 40.0 + 34.0 + 30.0 + TILE) - (if pins > 0 { 30.0 + pins.to_f64() * TILE } else { 0.0 })
     if left < TILE { 0 } else { std.num.min((left / TILE).to_u64(), DEEP) }
 }
 priv fn st_deep_here(b: Bar) -> u64 { st_deep_of(b.s.strip(), (start_pins(b).len() + ACROSS - 1) / ACROSS) }
 priv fn st_recent_shows(b: Bar) -> bool { b.st.recent.len() > 0 && st_deep_here(b) > 0 }
 /// How many rows of all programs Start shows now.
-priv fn st_deep(b: Bar) -> u64 { if st_recent_shows(b) { st_deep_here(b) } else { DEEP } }
+priv fn st_deep(b: Bar) -> u64 { if st_recent_shows(b) { st_deep_here(b) } else { st_deep_alone(b.s.strip(), (start_pins(b).len() + ACROSS - 1) / ACROSS) } }
 priv fn st_recent_rows(b: Bar) -> Vec<Row> { if st_recent_shows(b) { [Row.title("Recent files"), Row { kind: .Tiles, id: ST_RECENT, text: st_file_name(b.st.recent[0]), note: "", on: false }] } else { [] } }
 /// The file under the pointer, or nothing.
 priv fn st_recent_at(b: Bar) -> str { let c = tile_column(b); if c < b.st.recent.len() { b.st.recent[c].clone() } else { "" } }

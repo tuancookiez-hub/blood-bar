@@ -82,11 +82,14 @@ priv fn shared_files(s: Screen, home: str) -> str needs { Os, std.Unsafe } {
 priv fn sync(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let now = shared_files(b.s, b.home)
     if now == b.shared || b.dragging { return }
+    let lines = lines_read(b.s, b.home, "settings.txt")
+    // Nothing means that it could not be read, not that all is as at first.
+    if lines.len() == 0 { return }
     b.shared = now
     let replace = b.conf.replace
-    b.conf = Config.read(lines_read(b.s, b.home, "settings.txt"))
-    // This is the main bar's own business.
-    b.conf.replace = replace
+    b.conf = Config.read(lines)
+    // The main bar decides this one and knows better. The others take it over, or they would write down the old one.
+    if b.s.side == "" { b.conf.replace = replace }
     b.goo.round = b.conf.round
     size_look(mut b)
     b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 }

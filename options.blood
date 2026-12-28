@@ -43,7 +43,7 @@ pub struct OpState {
 }
 pub fn OpState.new() -> OpState { OpState { next: 0.0, stays: 8.0, tint: 0.82, all_apps: true, grows: true, previews: true, room: true, aside: true, own: 0u32, bright: 0u32, picking: false, gone: [], quiet: [], starts: [], battery: .None, plugged: false, told: 100, welcome: 0.0, loose: false } }
 
-priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     op_take(mut b)
     op_files(mut b)
     b.op.loose = own_file(b.s).lower() != "${b.home.replace("\\BloodBar", "\\Programs\\BloodBar")}\\bloodbar.exe".lower()
@@ -52,7 +52,7 @@ priv fn op_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, 
     let was = b.conf.get("welcome", "")
     if was != "" && b.s.side == "" { b.op.welcome = b.s.now() + 2.0; b.br.step = if was == "last" { BR_LAST } else { 0 }; b.br.fresh = was == "again" }
 }
-priv fn op_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn op_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if b.op.welcome > 0.0 && now >= b.op.welcome && !is_open(b) && b.goo.open.x < 0.05 { b.op.welcome = 0.0; let fresh = b.br.fresh; br_open(mut b, fresh) }
     if now < b.op.next { return }
     b.op.next = now + 2.0
@@ -101,7 +101,7 @@ priv fn op_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     if b.op.quiet.len() > 0 { rows.push(card(Row { note: "Clear", ..Row.button(OP_HEAR, "Quiet apps: ${b.op.quiet.len()}") })) }
     rows
 }
-priv fn op_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn op_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == OP_STAYS { b.conf.put("messages stay", "$k") }
     else if id == OP_ENGINE { b.conf.put("engine", "$k") }
     else if id == OP_FOCUS { b.conf.put("focus lasts", "$k") }

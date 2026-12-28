@@ -30,7 +30,7 @@ pub fn Config.read(lines: Vec<str>) -> Config {
         let (key, word) = (f[0].trim(), f[1].trim())
         if key == "roundness" { let r = std.num.parse_f64(word) ?? -1.0; if r >= 0.0 && r <= HALF { c.round = std.f64.floor(r) }; continue }
         if key == "colour" { for i in 0..COLOURS.len() { if COLOURS[i].0 == word { c.colour = i } }; continue }
-        if key.starts_with("x ") { c.put(key.replace("x ", ""), word); continue }
+        if key.starts_with("x ") { let (all, name) = (signs(key), ""); for i in 2..all.len() { name.push_scalar(all[i]) }; c.put(name, word); continue }
         if key == "shade" { c.shade = place_in(SHADES, word, c.shade); continue }
         if key == "glass tint" { c.tint = place_in(TINTS, word, c.tint); continue }
         if key == "limits shown" { c.limits = place_in(LIMITS, word, c.limits); continue }

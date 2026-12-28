@@ -34,9 +34,9 @@ pub fn StState.new() -> StState {
 }
 
 /// Once, when the bar starts.
-priv fn st_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.st.next = b.s.now() + 3.0; if b.s.side == "" { b.st.waits = st_waits_read(lines_read(b.s, b.home, ST_BACK_FILE)) } }
+priv fn st_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } { b.st.next = b.s.now() + 3.0; if b.s.side == "" { b.st.waits = st_waits_read(lines_read(b.s, b.home, ST_BACK_FILE)) } }
 /// In every round of the loop, 40 times a second at rest. Each of these does nothing most of the time.
-priv fn st_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn st_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     st_recent_look(mut b, now)
     st_list_look(mut b, now)
     st_tooth_look(mut b, now)
@@ -52,7 +52,7 @@ priv fn st_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     []
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn st_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn st_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == ST_RECENT_ON { b.conf.flip("recent files", false); b.st.wants = true }
     else if id == ST_RECENT {
         let path = st_recent_at(b)

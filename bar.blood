@@ -51,13 +51,13 @@ pub fn BaState.new() -> BaState {
 }
 
 /// Once, when the bar starts.
-priv fn ba_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn ba_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     b.ba.order = ba_order(b.conf.get("islands", ""))
     ba_lists(mut b)
     arrange(mut b)
 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn ba_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn ba_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if b.ba.sure != 0 && now > b.ba.sure_until { ba_unsure(mut b) }
     if ba_choosing(b) { ba_pictures(mut b, now) }
     if now < b.ba.next || b.ba.held >= 0i64 { return }
@@ -77,7 +77,7 @@ priv fn ba_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     rows
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn ba_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn ba_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == BA_USUAL { b.conf.put("islands", ba_order_text(ba_usual())); ba_reorder(mut b, ba_usual()) }
     else if id == BA_CLEAR { b.ba.games.clear(); let _ = lines_write(b.s, b.home, BA_GAMES, b.ba.games) }
     else if id == BA_HIDE { ba_hide_flip(mut b) }

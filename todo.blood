@@ -3,12 +3,13 @@ namespace bloodbar
 
 /// `day` counts from 1970 and `at` is the minute of the day; -1 when there is none.
 pub struct Task { text: str, day: i64, at: i64, done: bool, told: bool }
-pub struct Todo { list: Vec<Task>, draft: str, typing: bool, had: bool, before: u64, tab: u64, next: f64, loaded: bool }
+pub struct Todo { list: Vec<Task>, draft: str, typing: bool, had: bool, before: u64, tab: u64, next: f64, loaded: bool, page: u64 = 0 }
 pub fn Todo.new() -> Todo { Todo { list: [], draft: "", typing: false, had: false, before: 0, tab: 0, next: 0.0, loaded: false } }
 
 priv const TASK_TABS: u64 = 867
 priv const TASK_FIELD: u64 = 868
 priv const TASK: u64 = 870
+priv const TASK_MORE: u64 = 862
 priv const TASKS_MOST: u64 = 40
 priv const TASKS_SHOWN: u64 = 4
 priv const TASK_FILE: str = "todo.txt"
@@ -136,7 +137,14 @@ priv fn task_type(mut b: Bar, c: u32) needs { Os, Com, Look, std.Unsafe } {
     if c == 13u32 {
         // Under Day it is an appointment.
         if b.todo.tab == 2 { dy_add(mut b); return }
-        if b.todo.draft.trim() == "" || b.todo.list.len() >= TASKS_MOST { return }
+        if b.todo.draft.trim() == "" { return }
+        // When it is full, the last one that is done makes room.
+        if b.todo.list.len() >= TASKS_MOST {
+            let old = TASKS_MOST
+            for i in 0..b.todo.list.len() { if b.todo.list[i].done { old = i } }
+            if old >= b.todo.list.len() { b.notices.push(Notice { title: "The list is full", text: "Tick something off first", from: "todo:" }); return }
+            let _ = b.todo.list.remove(old) catch { _ => { return } }
+        }
         let (year, _, _) = today(b.s)
         let (day, minute) = (day_today(b.s), minute_now(b.s))
         let t = read_task(b.todo.draft, year, day, minute)
@@ -157,6 +165,12 @@ priv fn choose_task(mut b: Bar, i: u64, away: bool) needs { Os, Com, Look, std.U
     tasks_save(mut b)
     calendar_again(mut b)
 }
+/// Which of `n` to show when only `most` fit. After the last page comes the first.
+pub fn page_of(n: u64, most: u64, page: u64) -> (u64, u64) {
+    if n == 0 || most == 0 { return (0, 0) }
+    let first = page % ((n + most - 1) / most) * most
+    (first, std.num.min(first + most, n))
+}
 priv fn task_rows(b: Bar) -> Vec<Row> needs { Look, std.Unsafe } {
     let day = day_today(b.s)
     let rows: Vec<Row> = [Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: if b.todo.typing { "dentist tomorrow 15:00, then Enter" } else { "Click here to add something" }, on: false }]
@@ -164,8 +178,9 @@ priv fn task_rows(b: Bar) -> Vec<Row> needs { Look, std.Unsafe } {
     // The timer needs some of the room.
     let most: u64 = if b.timer_ends > 0.0 { 3 } else if b.dial_open { 2 } else { TASKS_SHOWN }
     if n == 0 { rows.push(Row.text("Nothing to do", "")) }
-    for i in 0..std.num.min(n, most) { let t = b.todo.list[i].clone(); rows.push(Row { kind: .Task, id: TASK + i, text: t.text.clone(), note: task_when(t, day, b.dy.twelve), on: t.done }) }
-    if n > most { rows.push(Row.text("and ${n - most} more", "")) }
+    let (first, last) = page_of(n, most, b.todo.page)
+    for i in first..last { let t = b.todo.list[i].clone(); rows.push(Row { kind: .Task, id: TASK + i, text: t.text.clone(), note: task_when(t, day, b.dy.twelve), on: t.done }) }
+    if n > most { rows.push(Row.button(TASK_MORE, "${first + 1} to $last of $n, show more")) }
     rows
 }
 priv fn draw_task(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {

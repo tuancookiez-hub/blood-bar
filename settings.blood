@@ -11,7 +11,6 @@ priv const PICK_SIZE: u64 = 856
 priv const PICK_COLOUR: u64 = 860
 priv const NEXT_UP: u64 = 858
 priv const PICK_SHADE: u64 = 861
-priv const PICK_TINT: u64 = 862
 priv const ALBUM: u64 = 863
 priv const CODES_ON: u64 = 864
 priv const TIME_ON: u64 = 865
@@ -83,7 +82,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(PICK_PLACE, "Messages appear", "Above|In the bar", if c.inside { 1 } else { 0 }))
         rows.push(with_note(Row.switch(QUIET, "Do not disturb", c.quiet), "New ones wait quietly in that panel"))
         if main {
-            rows.push(with_note(Row.switch(CODES_ON, "Offer login codes", c.codes), "One click copies the code in a message"))
+            rows.push(with_note(Row.switch(CODES_ON, "Offer login codes", c.codes), if c.notes { "One click copies the code in a message" } else { "Needs Show notifications" }))
             rows.push(card(Row.switch(SEE_TIMER, "Timer in the clock's panel", c.see_timer)))
             rows.push(card(Row.switch(SEE_TABS, "Messages, to-do and day there", c.see_tabs)))
             rows.push(card(Row.switch(SEE_MONTH, "Month there", c.see_month)))
@@ -186,7 +185,6 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
         if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
         else if id == PICK_SHADE { b.conf.shade = k; let light = k == 1 || (k == 2 && !is_dark(b.s)); b.s.light = light }
         else if id == PICK_EDGE { b.conf.top = k == 1; edge_look(mut b) }
-        else if id == PICK_TINT { b.conf.tint = k }
         else if id == PICK_LEFT { b.conf.left = k == 1 }
         else if id == PICK_LIMITS { b.conf.limits = k }
         else if id == PICK_COLOUR { b.conf.colour = k; b.conf.put("own colour", ""); op_take(mut b) }

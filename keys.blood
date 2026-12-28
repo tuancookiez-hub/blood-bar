@@ -98,6 +98,8 @@ pub fn key_procedure(code: i32, w: u64, l: i64) -> i64 {
                 if all & WANTS_TABS != 0i64 { let (a, c, d) = alt_step(all & 4i64 != 0i64, key, down, alt, win, ctrl, shift); list = a; hold = c; tell = d }
                 // 8 while a number is down, so that holding it does not repeat.
                 let number = all & 8i64
+                // The number may be let go after Win, and then nobody sees it here.
+                if lone && !down { number = 0i64 }
                 if key >= 0x31u32 && key <= 0x39u32 && all & WANTS_N != 0i64 {
                     if !down { number = 0i64 }
                     else if win && !alt && !ctrl { hold = true; if number == 0i64 { tell = (if shift { 620u32 } else { 513u32 }) + key - 0x31u32 }; number = 8i64 }

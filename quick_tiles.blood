@@ -83,7 +83,7 @@ priv fn qk_rows(b: Bar) -> Vec<Row> {
     rows
 }
 
-priv fn qk_do(mut b: Bar, act: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn qk_do(mut b: Bar, act: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if act == QK_NET { if wifi_begin(mut b) { return } }
     else if act == QK_TOOTH { choose_quick(mut b, TOOTH); return }
     else if act == QK_MUTE { choose_quick(mut b, MUTE); return }
@@ -112,7 +112,7 @@ priv fn qk_do(mut b: Bar, act: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, 
     let page = if act == QK_NET { "network" } else if act == QK_TOOTH_SET { "bluetooth" } else if act == QK_PLAN_SET { "powersleep" } else if act == QK_NIGHT { "nightlight" } else if act == QK_ACCESS { "easeofaccess" } else { "privacy-microphone" }
     let _ = open_as(b.s, "", if act == QK_CAST { "ms-settings-connectabledevices:devicediscovery" } else { "ms-settings:$page" }, "")
 }
-priv fn qk_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn qk_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == QE_OPEN { qe_toggle(mut b); return }
     // While they are being changed a press belongs to that.
     if qe_on(b) && !(b.sheet.rows[std.num.min(i, b.sheet.rows.len() - 1)].kind is .Fat) { return }
@@ -149,9 +149,10 @@ priv fn qk_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k:
     if all.len() == 0 { return }
     let each = (w + QK_GAP) / all.len().to_f64()
     let here = qk_place(b.px - x, w, all.len())
+    let ids = qe_row(b, r.id)
     for i in 0..all.len() {
         let t = all[i].clone()
-        let id = qe_row(b, r.id)[i]
+        let id = ids[i]
         if b.qe.moves && id == b.qe.held { continue }
         // While the panels are changed the tiles glide to their places.
         let (dx, dy) = pl_late(b, pl_key(id))

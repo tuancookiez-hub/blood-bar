@@ -48,15 +48,13 @@ pub struct CoState {
 }
 pub fn CoState.new() -> CoState { CoState { next: 0.0, blocks: [], last: 0, faces: Vec.filled<CoFace>(CO_SLOTS, CoFace { key: "", used: 0.0, good: false }), window: 0, since: 0.0, again: 0.0, exact: false, hot: false, wait: 0.0, closed: 0.0, rgb: 0u32 } }
 
-/// Once, when the bar starts.
-priv fn co_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } { b.co.next = 0.0 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn co_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn co_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if b.co.window != 0 { co_pick_look(mut b, now) }
-    if b.co.blocks.len() > 0 { co_sweep(mut b) }
     if clips_open(b) { co_faces(mut b, now) }
     if now < b.co.next { return }
     b.co.next = now + 1.0
+    if b.co.blocks.len() > 0 { co_sweep(mut b) }
     co_settle(mut b)
 }
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
@@ -67,7 +65,7 @@ priv fn co_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
      with_note(Row.switch(CO_FILES_ON, "Files too", b.conf.is_on("copied files", false)), if b.conf.clips { "Reads where they are, not what is in them" } else { first })]
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn co_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn co_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == CO_PICTURES_ON { b.conf.flip("copied pictures", false) } else if id == CO_FILES_ON { b.conf.flip("copied files", false) }
     b.co.next = 0.0
 }

@@ -1,10 +1,6 @@
 /// The clock: how it tells the time, quiet while a timer runs, and appointments of your own.
 namespace bloodbar
 
-/// What only this part needs of Windows.
-pub shareable extern service DyOs {
-    priv fn ticks() -> u32 = "GetTickCount";
-}
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const DY: u64 = 5002000
 priv const DY_TIME: u64 = DY + 1
@@ -17,18 +13,18 @@ priv const DY_OWN: u64 = DY + 200
 priv const DY_HELD_MOST: u64 = 20
 /// `twelve` is whether times are told as 7:21 PM. `focus` is whether the timer that runs keeps others quiet, `other` whether one on another
 /// screen does until then. `held` are messages that no list of Windows has. `told` are the reminders given: minute and name.
-pub struct DyState { next: f64, twelve: bool, focus: bool, other: bool, sent: f64, waited: u64, held: Vec<Letter>, own: Vec<Event>, told: Vec<str>, remind: f64 }
+pub struct DyState { next: f64, twelve: bool, focus: bool, other: bool, sent: f64, waited: u64, held: Vec<Letter>, own: Vec<Event>, told: Vec<str>, remind: f64, looked: i64 = -1i64 }
 pub fn DyState.new() -> DyState { DyState { next: 0.0, twelve: false, focus: false, other: false, sent: 0.0, waited: 0, held: [], own: [], told: [], remind: 0.0 } }
 
 /// Once, when the bar starts.
-priv fn dy_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn dy_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if b.s.side != "" { return }
     b.dy.told = lines_read(b.s, b.home, DY_TOLD)
     b.dy.own = dy_events(lines_read(b.s, b.home, DY_FILE))
     dy_merge(mut b)
 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
-priv fn dy_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn dy_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if now < b.dy.next { return }
     b.dy.next = now + 1.0
     hm_look(mut b)
@@ -46,7 +42,7 @@ priv fn dy_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     rows
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn dy_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn dy_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     let p = b.sheet.part(panel_now(b), 0)
     let cross = b.px >= p.x + p.half - 44.0
     if id == DY_TIME {

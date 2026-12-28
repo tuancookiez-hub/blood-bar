@@ -8,6 +8,8 @@ pub struct Wifi {
     on: bool, list: Vec<Spot>, next: f64, scanned: f64, blocked: bool
     // The network whose password is being typed, and one that is being joined with a new one.
     typing: str, draft: str, joins: str, until: f64, failed: str
+    // Who had the keyboard before.
+    before: u64 = 0
 }
 pub fn Wifi.new() -> Wifi { Wifi { calls: [], handle: 0, card: (0u64, 0u64), tried: false, on: true, list: [], next: 0.0, scanned: 0.0, blocked: false, typing: "", draft: "", joins: "", until: 0.0, failed: "" } }
 priv const W_OPEN: u64 = 0
@@ -21,6 +23,7 @@ priv const W_JOIN: u64 = 7
 priv const W_LEAVE: u64 = 8
 priv const W_SET: u64 = 9
 priv const W_ASK: u64 = 10
+priv const W_CLOSE: u64 = 11
 
 priv const WIFI: u64 = 910
 priv const WIFI_ON: u64 = 900
@@ -34,7 +37,7 @@ priv const SPOT: u64 = 628
 priv fn wifi_there(mut b: Bar) -> bool needs { Com, Late, std.Unsafe } {
     if b.wifi.handle != 0 { return true }
     let m = b.s.m
-    if !b.wifi.tried { b.wifi.tried = true; b.wifi.calls = late(b.s, "wlanapi.dll", ["WlanOpenHandle", "WlanEnumInterfaces", "WlanFreeMemory", "WlanGetAvailableNetworkList", "WlanScan", "WlanSetProfile", "WlanDeleteProfile", "WlanConnect", "WlanDisconnect", "WlanSetInterface", "WlanQueryInterface"]) }
+    if !b.wifi.tried { b.wifi.tried = true; b.wifi.calls = late(b.s, "wlanapi.dll", ["WlanOpenHandle", "WlanEnumInterfaces", "WlanFreeMemory", "WlanGetAvailableNetworkList", "WlanScan", "WlanSetProfile", "WlanDeleteProfile", "WlanConnect", "WlanDisconnect", "WlanSetInterface", "WlanQueryInterface", "WlanCloseHandle"]) }
     if b.wifi.calls.len() == 0 { return false }
     wipe(m + 512, 24)
     if Com.c3(b.wifi.calls[W_OPEN], 2, 0, m + 512, m + 520) != 0i32 { return false }
@@ -44,6 +47,7 @@ priv fn wifi_there(mut b: Bar) -> bool needs { Com, Late, std.Unsafe } {
     if l == 0 { return false }
     if get(l) > 0u32 { b.wifi.card = (get_long(l + 8), get_long(l + 16)); b.wifi.handle = h }
     let _ = Com.c0(b.wifi.calls[W_FREE], l)
+    if b.wifi.handle == 0 { let _ = Com.c1(b.wifi.calls[W_CLOSE], h, 0) }
     b.wifi.handle != 0
 }
 priv fn spot_worth(s: Spot) -> u64 { s.signal.to_u64() + (if s.known { 1000u64 } else { 0u64 }) + (if s.joined { 10000u64 } else { 0u64 }) }
@@ -193,12 +197,14 @@ priv fn choose_wifi(mut b: Bar, id: u64) needs { Os, Com, Shell, Keys, Inside, s
         b.wifi.failed = ""
         if s.joined { let _ = Com.c2(b.wifi.calls[W_LEAVE], b.wifi.handle, put_id(m, b.wifi.card), 0); b.wifi.next = 0.0 }
         else if s.known || !s.secure { wifi_join(mut b, s, "") }
-        else { b.wifi.typing = s.name.clone(); b.wifi.draft = ""; give_keyboard(b.s, b.s.input) }
+        else { b.wifi.typing = s.name.clone(); b.wifi.draft = ""; let front = Shell.front(); if front != b.s.input { b.wifi.before = front }; give_keyboard(b.s, b.s.input) }
     }
     wifi_again(mut b)
 }
-priv fn wifi_type(mut b: Bar, c: u32) needs { Os, Com, std.Unsafe } {
-    if c == 27u32 { b.wifi.typing = ""; b.wifi.draft = "" }
+/// The keyboard goes back to whoever had it.
+priv fn wifi_hands_off(mut b: Bar) needs { Shell, Keys, Inside, std.Unsafe } { if b.wifi.before != 0 && Shell.front() == b.s.input { give_keyboard(b.s, b.wifi.before) }; b.wifi.before = 0 }
+priv fn wifi_type(mut b: Bar, c: u32) needs { Os, Com, std.Unsafe, Inside, Shell, Keys } {
+    if c == 27u32 { b.wifi.typing = ""; b.wifi.draft = ""; wifi_hands_off(mut b) }
     else if c == 13u32 {
         let n = signs(b.wifi.draft).len()
         if n < 8 || n > 63 { return }
@@ -206,6 +212,7 @@ priv fn wifi_type(mut b: Bar, c: u32) needs { Os, Com, std.Unsafe } {
         b.wifi.typing = ""
         b.wifi.draft = ""
         for s in b.wifi.list.clone() { if s.name == name { wifi_join(mut b, s, word); break } }
+        wifi_hands_off(mut b)
     }
     else if c == 8u32 { b.wifi.draft = shorter(b.wifi.draft) }
     else if c == 127u32 { b.wifi.draft = "" }
