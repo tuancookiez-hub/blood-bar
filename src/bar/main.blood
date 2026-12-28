@@ -436,11 +436,12 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         let row = b.sheet.row_at(p, x, y)
         if b.goo.flesh && b.goo.open.x < 0.85 { row = .None }
         if has_side(b) && b.goo.side.x > 0.8 && b.child.row_at(side_place(b).panel, x, y) is .Some(i) { row = .Some(i + CHILD) }
+        if power_point(mut b) { row = .None; b.goo.alone = 0.0 }
         if y < b.goo.y - HALF && row is .Some(_) { b.goo.alone = 0.0 }
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
-        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue) { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }
@@ -788,6 +789,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if b.ask_until > 0.0 { b.ask_until = b.s.now() + ASKS }
             
             if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if (app_at(b) is .Some(_) || is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch || b.sheet.which is .Build || b.sheet.which is .Quick)) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
+            if e[3] == 0i32 && power_down(mut b) { b.carry.held = true; continue }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if e[3] == 0i32 && qe_grab(mut b) { b.press = -1i64; continue }
             if e[3] == 0i32 { pl_grab(mut b) }
@@ -806,6 +808,8 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 { b.carry.held = false; if b.carry.window == 0i64 { let _ = Cargo.uncatch() } }
             if b.carry.window != 0i64 { continue }
             if b.sliding { slide_along(mut b); slide_end(mut b); continue }
+            if e[3] == 0i32 && power_up(mut b) { continue }
+            if e[3] != 0i32 && power_open(b) { power_close(mut b); continue }
             if e[3] == 0i32 && b.qe.held != 0 { qe_drop(mut b); continue }
             if e[3] == 0i32 && pl_drop(mut b) { continue }
             let held = b.tray_drag

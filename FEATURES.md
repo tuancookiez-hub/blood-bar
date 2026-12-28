@@ -113,7 +113,7 @@ Total: 118 feature lines, 112 planned and 6 left out. Of the 112, 32 are tried, 
 | [~] | Sums; typed web addresses and web searches open in the browser |
 | [~] | Words: timer 10, focus 25, colour, yt, gh, wiki, maps, so, crates |
 | [~] | Right-click: pin, administrator, file location, uninstall after a question |
-| [~] | Lock, sleep, sign out, restart, shut down |
+| [x] | A power button with a menu, as in Windows: lock, sleep, sign out, restart, shut down |
 | [x] | Account settings link |
 
 ## Quick settings
