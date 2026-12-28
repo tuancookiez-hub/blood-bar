@@ -23,7 +23,7 @@ cbuffer Bar : register(b0) {
     float4 E[7];                     // where it lands, how far it has come, how far its end has followed, and how far the blood in the panel is
     float4 Z;                        // music in the blood: the middle and half the width of its island, how far the swells are on their way, and 1 when they show
     float4 ZA[8];                    // how high they stand, from the middle outwards
-    float4 ZB[3];                    // drops thrown off by loud beats: place and radius
+    float4 ZB[3];                    // drops thrown off by loud beats: place and radius. The last number of the first is 1 when the swells come from the right
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -163,14 +163,18 @@ float running(float2 p, float4 d, float4 e, float phase) {
     if (bead > 0.1) best = join(best, length((p - last) * float2(1, 0.86)) - bead, 8);
     return best;
 }
-// How high the music lifts the surface at `x`, and how steep it is there. Swells begin in the middle and run to both ends.
+// How high the music lifts the surface at `x`, and how steep it is there. Swells begin in the middle and run to both ends, or come in at
+// the right and cross the island.
 float wave(int i) { uint n = (uint)clamp(i, 0, 31); return ZA[n >> 2][n & 3]; }
 float surge(float x, out float steep) {
-    float off = x - Z.x, w = sqrt(off * off + 49), s = (w - 7) / Z.y * 28 + 1 - Z.z;
+    float off = x - Z.x, w = sqrt(off * off + 49), far = abs(off) / Z.y, gone = far, run = 28 / Z.y * off / w, s = (w - 7) / Z.y * 28;
+    bool right = ZB[0].w > 0.5;
+    if (right) { gone = (1 - off / Z.y) * 0.5; run = -14 / Z.y; s = gone * 28; }
+    s += 1 - Z.z;
     int i = (int)floor(s);
     float h = s - i, a = wave(i - 1), b = wave(i), c = wave(i + 1), e = wave(i + 2);
-    float ends = smoothstep(1, 0.7, abs(off) / Z.y) * (1 - 0.3 * abs(off) / Z.y);
-    steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * 28 / Z.y * off / w * ends;
+    float ends = smoothstep(1, right ? (off > 0 ? 0.82 : 0.45) : 0.7, far) * (1 - 0.3 * gone);
+    steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * run * ends;
     return ((a + 4 * b + c) + h * (3 * (c - a) + h * (3 * (a - 2 * b + c) + h * (e - 3 * c + 3 * b - a)))) / 6 * ends;
 }
 // Distance to the blood, and how much of it is a thin thread or drop.

@@ -12,6 +12,7 @@ priv const MU_SHOW: u64 = MU + 5
 priv const MU_FOLLOW: u64 = MU + 6
 priv const MU_PLACE: u64 = MU + 7
 priv const MU_VOICE: u64 = MU + 8
+priv const MU_FROM: u64 = MU + 9
 /// Beside the place of a player in the list.
 priv const MU_PLAYER: u64 = MU + 100
 
@@ -90,6 +91,7 @@ priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     let on = b.conf.is_on("wave", false)
     let rows = [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", on), "Uses more of the processor while music plays")]
     if on { rows.push(pick(MU_PLACE, "Look of the wave", "Cover|Bars|Blood", if mu_edge(b.conf) { 1 } else if mu_bleeds(b.conf) { 2 } else { 0 })) }
+    if on && mu_bleeds(b.conf) { rows.push(pick(MU_FROM, "Swells come from", "Middle|Right", if mu_from_right(b.conf) { 1 } else { 0 })) }
     if on { rows.push(with_note(Row.switch(MU_VOICE, "Your microphone too", mu_voiced(b.conf)), "A ring around the cover, while a program uses it. Nothing is recorded")) }
     rows
 }
@@ -98,6 +100,7 @@ priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, Tray
     let now = b.s.now()
     if id == MU_WAVE { b.conf.flip("wave", false); b.mu.wave_next = 0.0 }
     else if id == MU_PLACE { b.conf.put("wave place", if k == 1 { "edge" } else if k == 2 { "blood" } else { "cover" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
+    else if id == MU_FROM { b.conf.put("wave from", if k == 1 { "right" } else { "middle" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
     else if id == MU_VOICE { b.conf.flip("wave microphone", false); b.mu.voice = 0.0; b.mu.heard = 0.0; b.mu.wave_next = 0.0; b.mu.mic_next = 0.0 }
     else if id == MU_MIC {
         // What counts is what Windows says afterwards.

@@ -1,5 +1,5 @@
-/// The wave as blood: the island's own surface rises with the music. Every beat makes a swell in the middle that runs to both ends, and a loud
-/// one throws off a drop. The shader draws it, see `surge` in src/liquid/blood.hlsl.
+/// The wave as blood: the island's own surface rises with the music. Every beat makes a swell in the middle that runs to both ends, or one
+/// that comes in at the right and crosses the island. A loud one throws off a drop. The shader draws it, see `surge` in src/liquid/blood.hlsl.
 namespace bloodbar
 
 priv const FLOW: u64 = 32
@@ -13,7 +13,7 @@ priv const FLOW_ROOM: f64 = 62.0
 @derive(Copy)
 pub struct Fleck { x: f64 = 0.0, y: f64 = 0.0, vx: f64 = 0.0, vy: f64 = 0.0, r: f64 = 0.0 }
 /// `high` begins where the music is now. `low` and `loud` are how quiet and how loud it was of late. `shown` goes to 0 when a panel is in the way.
-pub struct Flow { high: Vec<f64>, phase: f64, low: f64, loud: f64, flecks: Vec<Fleck>, wait: f64, turn: f64, shown: f64 }
+pub struct Flow { high: Vec<f64>, phase: f64, low: f64, loud: f64, flecks: Vec<Fleck>, wait: f64, turn: f64, shown: f64, right: bool = false }
 pub fn Flow.new() -> Flow { Flow { high: Vec.filled<f64>(FLOW, 0.0), phase: 0.0, low: 0.0, loud: 0.0, flecks: [Fleck {}, Fleck {}, Fleck {}], wait: 0.0, turn: 0.0, shown: 0.0 } }
 pub fn Flow.rests(f: Flow) -> bool { !f.high.any({ h => h > 0.0 }) && !f.flecks.any({ k => k.r > 0.0 }) }
 priv fn flow_dice(n: f64) -> f64 { std.f64.fract(std.f64.abs(std.f64.sin(n * 12.9898)) * 43758.5453) }
@@ -28,12 +28,13 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
     }
     let jump = level - f.high[0]
     f.high[0] = f.high[0] + jump * std.f64.min(dt * if jump > 0.0 { 16.0 } else { 9.0 }, 1.0)
-    f.phase = f.phase + dt / FLOW_STEP
+    // Across the whole island it is twice as far, so they are slower there and keep more of their shape.
+    f.phase = f.phase + dt / if f.right { FLOW_STEP * 1.5 } else { FLOW_STEP }
     while f.phase >= 1.0 {
         f.phase = f.phase - 1.0
         // They get rounder on their way, most of all where they rise.
         let was = f.high.clone()
-        for i in 1..FLOW { let k = if i < 6 { 0.25 } else { 0.08 }; f.high[i] = was[if i < 2 { 1 } else { i - 2 }] * k + was[i - 1] * (1.0 - k * 2.0) + was[i] * k }
+        for i in 1..FLOW { let k = if f.right { 0.05 } else if i < 6 { 0.25 } else { 0.08 }; f.high[i] = was[if i < 2 { 1 } else { i - 2 }] * k + was[i - 1] * (1.0 - k * 2.0) + was[i] * k }
     }
     if level == 0.0 && !f.high.any({ h => h > 0.01 }) { for i in 0..FLOW { f.high[i] = 0.0 } }
     f.wait = f.wait - dt
@@ -46,7 +47,7 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
         } else if jump > 0.35 && f.wait <= 0.0 {
             f.turn = (f.turn + 1.0) % 1000.0
             f.wait = 0.1
-            f.flecks[i] = Fleck { x: (flow_dice(f.turn) - 0.5) * 1.1, y: -10.0, vx: (flow_dice(f.turn + 0.5) - 0.5) * 0.5, vy: -(95.0 + level * 50.0), r: 3.4 + 2.2 * flow_dice(f.turn + 0.2) }
+            f.flecks[i] = Fleck { x: if f.right { 0.85 - flow_dice(f.turn) * 0.45 } else { (flow_dice(f.turn) - 0.5) * 1.1 }, y: -10.0, vx: if f.right { -0.2 - flow_dice(f.turn + 0.5) * 0.7 } else { (flow_dice(f.turn + 0.5) - 0.5) * 0.5 }, vy: -(95.0 + level * 50.0), r: 3.4 + 2.2 * flow_dice(f.turn + 0.2) }
         }
     }
 }
@@ -54,8 +55,9 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
 pub fn Flow.numbers(f: Flow, mut v: Vec<f32>, x: f64, half: f64, top: f64) {
     set_four(mut v, 164, x, half, f.phase, f.shown)
     for i in 0..FLOW { v[168 + i] = (f.high[i] * FLOW_RISE * f.shown).to_f32() }
-    for i in 0..f.flecks.len() { let k = f.flecks[i]; set_four(mut v, 200 + i * 4, x + k.x * half, top + k.y, k.r * f.shown, 0.0) }
+    for i in 0..f.flecks.len() { let k = f.flecks[i]; set_four(mut v, 200 + i * 4, x + k.x * half, top + k.y, k.r * f.shown, if i == 0 && f.right { 1.0 } else { 0.0 }) }
 }
+pub fn mu_from_right(c: Config) -> bool { c.get("wave from", "middle") == "right" }
 /// Whether there is anything of it to be seen.
 priv fn mu_flows(b: Bar) -> bool { b.mu.flow.shown > 0.0 && !b.mu.flow.rests() }
 priv fn mu_flow_numbers(b: Bar, mut v: Vec<f32>) {
@@ -67,6 +69,7 @@ priv fn mu_flow_step(mut b: Bar, peak: f64, dt: f64) {
     let to = if mu_hidden(b) { 0.0 } else { 1.0 }
     let f = b.mu.flow.shown
     b.mu.flow.shown = if f < to { std.f64.min(f + dt * 5.0, to) } else { std.f64.max(f - dt * 5.0, to) }
+    b.mu.flow.right = mu_from_right(b.conf)
     b.mu.flow.step(peak, dt)
     // Also once when it has gone.
     if seen || mu_flows(b) { b.stale = true }
