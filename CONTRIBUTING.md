@@ -22,7 +22,7 @@ Open an issue first, so that we agree on it before you spend your time. Small fi
 
 ## Build it
 
-You need Windows 11, Blood, LLVM 21 and the Visual Studio 2022 build tools. The README names the [version of Blood](README.md#build-it).
+You need Windows 11, Blood, LLVM 21, the Visual Studio 2022 build tools and the Windows SDK. The README names the [version of Blood](README.md#build-it).
 
 `b.ps1` holds the folders of the author's PC. Change them to yours, and leave that change out of your pull request.
 
@@ -39,20 +39,22 @@ Use `--try` while you work: it leaves your taskbar and your keys alone.
 
 | | |
 |---|---|
-| `main.blood` | the start, the command line, and what happens when the bar is touched |
-| `goo.blood`, `fluid.blood`, `win/blood.hlsl` | how the blood moves, and the shader that draws it |
-| `bar*.blood`, `apps.blood`, `panel.blood` | the bar, its icons, and the panels that grow out of it |
-| `guard.blood`, `hide.blood` | hiding the Windows taskbar, and bringing it back |
-| `*_tests.blood` | the tests, beside what they test |
+| `src/bar/main.blood` | the start, the command line, and what happens when the bar is touched |
+| `src/liquid` | how the blood moves, and `blood.hlsl`, the shader that draws it |
+| `src/bar`, `src/panels` | the bar, its icons, and the panels that grow out of it |
+| `src/system/guard.blood` | hiding the Windows taskbar, and bringing it back |
+| `tests` | the tests |
 
-[FEATURES.md](FEATURES.md) lists every feature. `x` is tried and works, `~` is built but not all of it tried. Trying one of those on your PC helps too.
+The other folders are in the [README](README.md#build-it).
+
+[FEATURES.md](FEATURES.md) lists every feature. `x` is tried and works, `~` is built but not all of it tried, `!` was never tried. Trying one of those on your PC helps too.
 
 ## Rules
 
 - **Local only.** The program never goes online and links no network library. `b.ps1 dist` refuses a build that does.
 - **Whatever reads private things starts switched off:** notifications, the clipboard, login codes, recent files.
 - **The Windows taskbar must always come back,** also after a crash.
-- `shaders.blood` is written by `b.ps1` from `win/blood.hlsl`. Do not edit it by hand.
+- `src/liquid/shaders.blood` is written by `b.ps1` from `src/liquid/blood.hlsl`. Do not edit it by hand.
 
 ## Before you send it
 
