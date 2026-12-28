@@ -7,7 +7,7 @@ priv const FLOW: u64 = 32
 priv const FLOW_STEP: f64 = 0.04
 priv const FLOW_BEAT: f64 = 0.03
 /// How high a swell gets, and what room a drop needs above the bar.
-priv const FLOW_RISE: f64 = 28.0
+priv const FLOW_RISE: f64 = 17.0
 priv const FLOW_ROOM: f64 = 62.0
 /// A drop: where it is, from -1 to 1 along the island and above its edge, how fast it goes, and its radius. 0 is none.
 @derive(Copy)
@@ -22,9 +22,10 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
     let level = 0.0
     if now > 0.0 {
         f.loud = std.f64.max(now, f.loud + (now - f.loud) * std.f64.min(dt * 0.4, 1.0))
-        f.low = if now < f.low { now } else { f.low + (now - f.low) * std.f64.min(dt * 0.5, 1.0) }
-        // Quiet music uses the whole height as well, but the hiss of silence is never made large.
-        level = std.f64.clamp((now - f.low * 0.8) / std.f64.max(0.15, f.loud - f.low * 0.8), 0.0, 1.0)
+        f.low = if now < f.low { now } else { f.low + (now - f.low) * std.f64.min(dt * 1.2, 1.0) }
+        // Only what stands out lifts it: dense music would hold it up all the time. Quiet music uses the whole height as well, but the
+        // hiss of silence is never made large.
+        level = std.f64.clamp((now - f.low) / std.f64.max(0.15, f.loud - f.low), 0.0, 1.0)
     }
     let jump = level - f.high[0]
     f.high[0] = f.high[0] + jump * std.f64.min(dt * if jump > 0.0 { 16.0 } else { 9.0 }, 1.0)
@@ -47,7 +48,7 @@ pub fn Flow.step(mut f: Flow, peak: f64, dt: f64) {
         } else if jump > 0.35 && f.wait <= 0.0 {
             f.turn = (f.turn + 1.0) % 1000.0
             f.wait = 0.1
-            f.flecks[i] = Fleck { x: if f.right { 0.85 - flow_dice(f.turn) * 0.45 } else { (flow_dice(f.turn) - 0.5) * 1.1 }, y: -10.0, vx: if f.right { -0.2 - flow_dice(f.turn + 0.5) * 0.7 } else { (flow_dice(f.turn + 0.5) - 0.5) * 0.5 }, vy: -(95.0 + level * 50.0), r: 3.4 + 2.2 * flow_dice(f.turn + 0.2) }
+            f.flecks[i] = Fleck { x: if f.right { 0.85 - flow_dice(f.turn) * 0.45 } else { (flow_dice(f.turn) - 0.5) * 1.1 }, y: -10.0, vx: if f.right { -0.2 - flow_dice(f.turn + 0.5) * 0.7 } else { (flow_dice(f.turn + 0.5) - 0.5) * 0.5 }, vy: -(80.0 + level * 40.0), r: 3.4 + 2.2 * flow_dice(f.turn + 0.2) }
         }
     }
 }

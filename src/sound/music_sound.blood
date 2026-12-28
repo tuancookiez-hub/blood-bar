@@ -134,7 +134,8 @@ priv fn mu_peak(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
 /// Lets the bars follow the sound. A picture is only asked for when one of them has moved.
 priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
     if now < b.mu.wave_next { return }
-    let on = b.conf.is_on("wave", false) && lo_lively(b)
+    // On the main screen only: the same wave twice is too much.
+    let on = b.conf.is_on("wave", false) && lo_lively(b) && b.s.side == ""
     // After the last note the blood still comes to rest.
     let ebbs = mu_bleeds(b.conf) && !b.mu.flow.rests()
     if !on || !(b.media.playing || ebbs) || b.parts[4].1 <= 0.0 || b.sink.to > 0.5 {
@@ -176,7 +177,7 @@ priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
 priv fn mu_high(b: Bar, i: u64) -> u64 { (std.f64.clamp(if !lo_lively(b) { MU_SHAPE[i].2 } else { b.mu.bars[i].x }, 0.0, 1.0) * 20.0 + 0.5).to_u64() }
 /// The bars lie on the corner of the cover beside the title, so the island needs no more room. Without a cover they have its place to themselves.
 priv fn mu_bars(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
-    if !b.media.playing || !b.conf.is_on("wave", false) { return }
+    if !b.media.playing || !b.conf.is_on("wave", false) || b.s.side != "" { return }
     if mu_edge(b.conf) { if lo_lively(b) { mu_row(mut b, red) }; return }
     if mu_bleeds(b.conf) { return }
     let (x, w) = b.parts[4]

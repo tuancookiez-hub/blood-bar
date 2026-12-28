@@ -173,7 +173,8 @@ float surge(float x, out float steep) {
     s += 1 - Z.z;
     int i = (int)floor(s);
     float h = s - i, a = wave(i - 1), b = wave(i), c = wave(i + 1), e = wave(i + 2);
-    float ends = smoothstep(1, right ? (off > 0 ? 0.82 : 0.45) : 0.7, far) * (1 - 0.3 * gone);
+    // From the middle it runs out to nothing long before the corners, or the island gets shoulders.
+    float bell = saturate(1 - far * far), ends = right ? smoothstep(1, 0.35, far) * (1 - 0.3 * gone) : bell * bell;
     steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * run * ends;
     return ((a + 4 * b + c) + h * (3 * (c - a) + h * (3 * (a - 2 * b + c) + h * (e - 3 * c + 3 * b - a)))) / 6 * ends;
 }
