@@ -80,13 +80,15 @@ test "a slow computer does not break the blood" {
     let f = Flow.new()
     for i in 0..100u64 { f.step(if i % 2 == 0 { 1.0 } else { 0.0 }, 0.12); for h in f.high { assert h >= 0.0 && h <= 1.0 } }
 }
-test "the ring of the voice grows at once and goes slowly" {
+test "the voice rises at once and goes slowly" {
     let v = mu_voice_after(0.0, 0.5, 0.08)
-    assert v > 0.6 && mu_ring_steps(v) > 10
+    assert v > 0.6 && v <= 1.0
     let w = mu_voice_after(v, 0.0, 0.08)
     assert w < v && w > v * 0.4
     for _ in 0..60u64 { w = mu_voice_after(w, 0.0, 0.08) }
-    assert w == 0.0 && mu_ring_steps(w) == 0 && mu_ring_steps(5.0) == 30
+    assert w == 0.0
+    // Its place opens in whole steps and never wider than it is.
+    assert voice_wide(0.0) == 0.0 && voice_wide(1.0) == VOICE_WIDE && voice_wide(3.0) == VOICE_WIDE && voice_wide(0.5) == 23.0
 }
 test "swells come from the right when that is chosen" {
     let c = Config.new()

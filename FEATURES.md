@@ -13,7 +13,7 @@ The app never connects to the internet. No updater, weather, GitHub, online cale
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 34 are tried, 77 are built but not fully tried, and 3 are untried.
+Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 35 are tried, 76 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -78,7 +78,7 @@ Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 34 are tried, 
 | Done | Feature |
 |---|---|
 | [~] | Song, artist, cover, moving sound wave on the cover, as bars along the edge, or as blood that rises with the beat |
-| [~] | A ring around the cover that grows with your voice, off at first |
+| [x] | The level of your microphone beside the cover, off at first |
 | [~] | Play, pause, next, previous, position, several players |
 | [~] | Bar colour from the album cover, scrolling long titles |
 | [~] | Volume shown in the bar when it changes, instead of the Windows bubble |

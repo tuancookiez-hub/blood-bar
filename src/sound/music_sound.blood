@@ -97,9 +97,10 @@ priv fn mu_voice(mut b: Bar, now: f64) -> f64 needs { Com, std.Unsafe } {
 /// Listens to the voice, and lets the ring around the cover follow it.
 priv fn mu_hear(mut b: Bar, now: f64, dt: f64) needs { Com, std.Unsafe } {
     if now >= b.mu.voice_next { b.mu.heard = mu_voice(mut b, now); b.mu.voice_next = now + 0.08 }
+    let spoke = b.mu.voice > 0.0
     // One that is muted or gone is silent at once.
     b.mu.voice = if b.mu.ear == 0 { 0.0 } else { mu_voice_after(b.mu.voice, b.mu.heard, dt) }
-    if mu_ring_steps(b.mu.voice) != b.mu.ring { b.stale = true }
+    if b.mu.voice > 0.0 || spoke { b.stale = true }
 }
 priv fn mu_flat(mut b: Bar) {
     b.mu.trail = mu_silence()

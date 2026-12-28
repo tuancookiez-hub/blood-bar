@@ -74,17 +74,40 @@ priv fn mu_flow_step(mut b: Bar, peak: f64, dt: f64) {
     // Also once when it has gone.
     if seen || mu_flows(b) { b.stale = true }
 }
-/// The voice: a pale ring around the cover that grows while you speak. It is drawn before the cover, which lies on it.
-priv fn mu_ring(mut b: Bar, x: f64, y: f64, size: f64) needs { Com, std.Unsafe } {
-    b.mu.ring = mu_ring_steps(b.mu.voice)
-    if b.mu.ring == 0 { return }
-    let wide = 1.5 + b.mu.ring.to_f64() * 0.12
-    let round = inner_round(b.goo.round, 24.0 - size / 2.0)
-    b.s.block(x - wide - 1.5, y - wide - 1.5, size + wide * 2.0 + 3.0, size + wide * 2.0 + 3.0, round + wide + 1.5, fade(BONE, 0.10 + 0.25 * b.mu.voice))
-    b.s.block(x - wide, y - wide, size + wide * 2.0, size + wide * 2.0, round + wide, fade(BONE, 0.45 + 0.5 * b.mu.voice))
+/// The voice has a place of its own before the cover: a microphone, and pale bars that jump while you speak. The island opens for it while a
+/// program uses the microphone.
+priv const VOICE_WIDE: f64 = 46.0
+/// How long it stays after the last word, when Windows does not say who listens.
+priv const VOICE_STAYS: f64 = 6.0
+/// How much wider the island is now, in whole steps so that nothing gets blurred.
+priv fn mu_voice_wide(b: Bar) -> f64 { voice_wide(b.mu.wide) }
+pub fn voice_wide(open: f64) -> f64 { let k = std.f64.clamp(open, 0.0, 1.0); std.f64.floor(VOICE_WIDE * k * k * (3.0 - 2.0 * k)) }
+priv fn mu_widens(b: Bar) -> bool { b.mu.wide > 0.0 && b.mu.wide < 1.0 }
+/// Opens the place and closes it. True when the islands have to be set anew.
+priv fn mu_make_room(mut b: Bar, now: f64) -> bool {
+    if mu_listens(b) && (b.ear != "" || b.mu.voice > 0.0) { b.mu.wide_until = now + VOICE_STAYS }
+    let to = if mu_listens(b) && now < b.mu.wide_until { 1.0 } else { 0.0 }
+    let dt = std.f64.clamp(now - b.mu.wide_at, 0.0, 0.05)
+    b.mu.wide_at = now
+    if b.mu.wide == to { return false }
+    let was = mu_voice_wide(b)
+    b.mu.wide = if b.mu.wide < to { std.f64.min(b.mu.wide + dt * 4.0, to) } else { std.f64.max(b.mu.wide - dt * 4.0, to) }
+    mu_voice_wide(b) != was
 }
-/// Only a step that can be seen is worth a picture.
-pub fn mu_ring_steps(voice: f64) -> u64 { if voice < 0.04 { 0 } else { (std.f64.min(voice, 1.0) * 30.0 + 0.5).to_u64() } }
+/// `x` is where the cover begins.
+priv fn mu_voice_draw(mut b: Bar, x: f64) needs { Com, std.Unsafe, Os } {
+    let k = std.f64.clamp((b.mu.wide - 0.6) / 0.4, 0.0, 1.0)
+    if k <= 0.0 { return }
+    let (left, y, speaks) = (x - VOICE_WIDE + 1.0, b.goo.y, b.mu.voice > 0.04)
+    b.s.sign(left, y - 9.0, 14.0, fade(if speaks { BONE } else { DIM }, k), 0xE720u32)
+    let now = b.s.now()
+    for i in 0..4u64 {
+        let tall = std.f64.max(mu_bar(i, b.mu.voice * b.mu.voice, now) * 24.0, 3.0)
+        b.s.block(left + 20.0 + i.to_f64() * 4.5, y - tall / 2.0, 2.8, tall, 1.4, fade(if speaks { BONE } else { DIM }, k))
+    }
+    // Muted: it is struck out.
+    if b.mu.mic == 2 { b.s.block(left + 1.0, y - 0.9, 37.0, 1.8, 0.9, fade(BONE, k)) }
+}
 /// It grows at once and goes slowly, so that it does not flicker between two words.
 pub fn mu_voice_after(voice: f64, heard: f64, dt: f64) -> f64 {
     let to = if heard < MU_QUIET { 0.0 } else { std.f64.sqrt(std.f64.min(heard, 1.0)) }

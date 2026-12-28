@@ -10,7 +10,7 @@ Only the newest version gets fixes.
 - **It can take over keys.** For the Windows key, Alt+Tab and Win+1 to 9 a second process watches the keyboard, each only when you switch it on. It writes nothing down.
 - **Reading private things is off until you switch it on:** notifications, login codes, the clipboard, recent files and screen time. Notifications and what you copied stay in
   memory and are gone when the bar ends. It skips what password managers mark as private.
-- **It never opens the microphone.** With "Your microphone too" switched on, for the ring around the cover, it reads how loud the microphone is from Windows' own meter: one number
+- **It never opens the microphone.** With "Your microphone too" switched on, for its level beside the cover, it reads how loud the microphone is from Windows' own meter: one number
   at a time, and only the last one is kept, in memory. The meter stands still unless another program uses the microphone.
 - **For Claude's limits** it reads the file that Claude Code keeps in your user folder, `.claude.json`, and takes only the limits from it.
 - **What it does keep is plain text** in its own folder: settings, to-dos, your appointments, and screen time if it is on. Other programs that run as you can read it.
