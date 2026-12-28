@@ -48,7 +48,7 @@ what goes in the part that is still empty.
 - **Alt+Tab** with live windows. Type to filter, `Delete` closes.
 - **All windows** at once, open until you are done sorting: `Win+Alt+Tab`. `Win+Tab` and its desktops stay with Windows.
 - **Your day:** calendar, your own appointments and `.ics` files, reminders, to-dos and timers.
-- **Music:** the song, its place in time, and the volume of every program.
+- **Music:** the song, its place in time, and the volume of every program. If you like, a wave that moves with it, on the cover or along the edge.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
 - **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
 - **Every screen,** at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
@@ -80,7 +80,8 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 **Everything stays on your PC.** No account, no tracking, no updater. The program links no network library, and a build that did would not be released. Web searches open in your
 own browser, and only when you click one.
 
-Off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time and `Win+V`.
+Off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
+The microphone is never opened and nothing is recorded: the bar reads only how loud it is, as one number from Windows, and that moves only while another program uses it.
 If you use Claude Code, the bar reads your limits from its file on this PC.
 While Start is open it reads the names of files in your user folder, and keeps them in memory only. That can be switched off.
 
@@ -141,6 +142,7 @@ Something broke? [Tell me](https://github.com/tuancookiez-hub/blood-bar/issues),
 
 The idea, the list of features and the layout of several panels come from [Smooth](https://github.com/fursonek/smooth) by fursonek, which is under the GPL 3.0, and so is
 this. How programs send their tray icons was learned from Smooth and from [ManagedShell](https://github.com/cairoshell/ManagedShell) (Apache 2.0).
+The album's colour in the pulled strand and the wave along the edge come from [yaoiyiXu](https://github.com/yaoiyiXu).
 An independent project, not connected with any of them, with Microsoft or with the Blood team.
 
 ## Contributing
