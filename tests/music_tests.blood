@@ -23,3 +23,39 @@ test "the wave is flat in silence and stays inside" {
         for k in 0..50u64 { let h = mu_bar(i, 1.0, k.to_f64() * 0.1); assert h > 0.1 && h <= 1.0 }
     }
 }
+test "the wave, its other place and the microphone are off until they are chosen" {
+    let c = Config.new()
+    assert !c.is_on("wave", false) && !mu_edge(c) && !mu_voiced(c)
+    c.put("wave place", "edge")
+    c.put("wave microphone", "on")
+    // Without the wave the microphone is not asked, whatever else the file says.
+    assert mu_edge(Config.read(c.lines())) && !mu_voiced(Config.read(c.lines()))
+    c.flip("wave", false)
+    assert mu_voiced(Config.read(c.lines()))
+    c.put("wave place", "cover")
+    assert !mu_edge(Config.read(c.lines())) && !mu_voiced(Config.read(c.lines()))
+    assert !mu_edge(Config.read(["x wave place = nonsense"])) && !mu_voiced(Config.read(["x wave = on", "x wave place = edge", "x wave microphone = maybe"]))
+}
+test "loudness moves along the island and ends in silence" {
+    let t = mu_silence()
+    assert !mu_push(mut t, 0.0) && !mu_push(mut t, -1.0)
+    assert mu_push(mut t, 0.25) && t[MU_TRAIL - 1] == 0.25
+    assert mu_push(mut t, 2.0) && t[MU_TRAIL - 2] == 0.25 && t[MU_TRAIL - 1] == 1.0
+    for _ in 0..MU_TRAIL { let _ = mu_push(mut t, 0.001) }
+    for h in mu_heights(t) { assert h == 0 }
+    assert !mu_push(mut t, 0.0)
+}
+test "the bars along the edge stay inside their room" {
+    for p in [0.0f64, 0.004, 0.01, 0.2, 0.6, 1.0] { let l = mu_level(p, 0.01, 1.0); assert l >= 0.0 && l <= 1.0 }
+    assert mu_level(0.001, 0.0, 0.0) == 0.0 && mu_level(0.01, 0.01, 0.01) < 0.1
+    let t = mu_silence()
+    for i in 0..MU_TRAIL * 2 { let _ = mu_push(mut t, (i % 7).to_f64() / 5.0) }
+    for h in mu_heights(t) { assert h.to_f64() / 2.0 <= MU_RISE }
+    // A tone that stays the same gives the same picture.
+    for _ in 0..MU_TRAIL { let _ = mu_push(mut t, 0.5) }
+    let before = mu_heights(t)
+    assert !mu_push(mut t, 0.5) && mu_heights(t) == before
+}
+test "the row stands on the side of the desktop, also with the bar at the top" {
+    assert mu_foot(200.0, false, 12.0) + 12.0 == 200.0 - HALF + 1.0 && mu_foot(200.0, true, 12.0) == 200.0 + HALF - 1.0
+}

@@ -10,6 +10,8 @@ priv const MU_SEEK: u64 = MU + 3
 priv const MU_KNOBS: u64 = MU + 4
 priv const MU_SHOW: u64 = MU + 5
 priv const MU_FOLLOW: u64 = MU + 6
+priv const MU_PLACE: u64 = MU + 7
+priv const MU_VOICE: u64 = MU + 8
 /// Beside the place of a player in the list.
 priv const MU_PLAYER: u64 = MU + 100
 
@@ -28,6 +30,8 @@ pub struct MuState {
     app: str, players: Vec<(str, str)>, wide_title: str, wide_artist: str
     // How loud the output is just now, for the wave.
     meter: u64, meter_of: str, bars: Vec<Spring>, drawn: Vec<u64>, wave_at: f64, wave_next: f64
+    // The same along the edge: the last seconds of the music and of the microphone, the newest at the end, and how high each is drawn.
+    trail: Vec<f64>, voice: Vec<f64>, tall: Vec<u64>, dots: Vec<u64>, ear: u64, ear_next: f64, ear_ask: f64
     // The microphone: 0 there is none, 1 it hears, 2 it is muted.
     mic: u64, mic_next: f64, quick: bool
 }
@@ -36,6 +40,7 @@ pub fn MuState.new() -> MuState {
         next: 0.0, place: 0.0, long: 0.0, first: 0.0, at: 0.0, rate: 1.0, seeks: false, deep: 0.0, soon: 0.0, trust: 0.0, title: "", artist: "", playing: false
         hold: -1.0, held: "", seek: -1.0, line: 0, app: "", players: [], wide_title: "", wide_artist: ""
         meter: 0, meter_of: "", bars: [Spring.at(0.0, 15.0, 0.7), Spring.at(0.0, 21.0, 0.6), Spring.at(0.0, 18.0, 0.65), Spring.at(0.0, 13.0, 0.75)], drawn: [0, 0, 0, 0], wave_at: 0.0, wave_next: 0.0
+        trail: mu_silence(), voice: mu_silence(), tall: mu_heights(mu_silence()), dots: mu_heights(mu_silence()), ear: 0, ear_next: 0.0, ear_ask: 0.0
         mic: 0, mic_next: 0.0, quick: false
     }
 }
@@ -47,16 +52,17 @@ priv fn mu_load(mut b: Bar) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, 
 }
 /// In every round of the loop, 40 times a second at rest. Do nothing most of the time.
 priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
-    mu_wave(mut b, now)
     if b.mu.seek >= 0.0 { mu_go(mut b, now) }
     // The panel that has just come up is not kept waiting.
     let quick = quick_open(b)
     if quick != b.mu.quick { b.mu.quick = quick; if quick { b.mu.mic_next = 0.0 } }
-    if now >= b.mu.mic_next && (quick || b.ear != "") {
-        b.mu.mic_next = now + if quick { 1.0 } else { 3.0 }
+    if now >= b.mu.mic_next && (quick || b.ear != "" || mu_listens(b)) {
+        b.mu.mic_next = now + if quick || mu_listens(b) { 1.0 } else { 3.0 }
         let mic = mu_mic(b.sound.maker, b.s.m, 9)
         if mic != b.mu.mic { b.mu.mic = mic; b.stale = true; quick_again(mut b) }
     }
+    // After the look at the microphone, so that one that was just muted is not drawn.
+    mu_wave(mut b, now)
     if b.media.playing != b.mu.playing || b.media.title != b.mu.title || b.media.artist != b.mu.artist {
         b.mu.playing = b.media.playing
         b.mu.title = b.media.title.clone()
@@ -79,12 +85,18 @@ priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
 priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     if page != PAGE_MOTION { return [] }
-    [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", b.conf.is_on("wave", false)), "Uses more of the processor while music plays")]
+    let on = b.conf.is_on("wave", false)
+    let rows = [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", on), "Uses more of the processor while music plays")]
+    if on { rows.push(pick(MU_PLACE, "Where the wave moves", "Cover|Edge", if mu_edge(b.conf) { 1 } else { 0 })) }
+    if on && mu_edge(b.conf) { rows.push(with_note(Row.switch(MU_VOICE, "Your microphone too", mu_voiced(b.conf)), "Moves while music plays and a program uses it. Nothing is recorded")) }
+    rows
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
 priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     let now = b.s.now()
     if id == MU_WAVE { b.conf.flip("wave", false); b.mu.wave_next = 0.0 }
+    else if id == MU_PLACE { b.conf.put("wave place", if k == 1 { "edge" } else { "cover" }); mu_flat(mut b); b.mu.wave_next = 0.0 }
+    else if id == MU_VOICE { b.conf.flip("wave microphone", false); b.mu.voice = mu_silence(); b.mu.wave_next = 0.0; b.mu.mic_next = 0.0 }
     else if id == MU_MIC {
         // What counts is what Windows says afterwards.
         b.mu.mic = mu_mic(b.sound.maker, b.s.m, if b.mu.mic == 1 { 1 } else { 0 })
