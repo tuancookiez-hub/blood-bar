@@ -206,9 +206,9 @@ priv fn mu_line(b: Bar, now: f64) -> u64 {
 /// What this part adds to a picture: the line, the wave, and the head of its panel.
 priv fn mu_draw(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
     if b.sheet.which is .Song && b.goo.open.x > 0.7 { mu_head(mut b, red, std.f64.min((b.goo.open.x - 0.7) / 0.3, 1.0)) }
-    if !b.media.any() || b.parts[4].1 <= 0.0 { return }
+    if (!b.media.any() && !mu_input(b)) || b.parts[4].1 <= 0.0 { return }
     b.s.lean(lift(b, b.goo.y))
-    if b.mu.line > 0 {
+    if b.media.any() && b.mu.line > 0 {
         let (x, long) = mu_span(b)
         b.s.block(x, b.goo.y + HALF - 3.0, long, 1.5, 0.7, 0x28efe6dcu32)
         b.s.block(x, b.goo.y + HALF - 3.0, std.f64.min(b.mu.line.to_f64() * 1.5, long), 1.5, 0.7, red)

@@ -17,9 +17,46 @@ test "players get a name that can be read" {
     assert mu_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic") == "ZuneMusic" && mu_name("Chrome") == "Chrome"
     assert mu_name("308046B0AF4A39CB") == "Another player" && mu_name("") == "Another player"
 }
-test "the wave is flat in silence and stays inside" {
-    for i in 0..4u64 {
-        assert mu_bar(i, 0.0, 3.0) == 0.0
-        for k in 0..50u64 { let h = mu_bar(i, 1.0, k.to_f64() * 0.1); assert h > 0.1 && h <= 1.0 }
+test "output peaks scroll left and clear in silence" {
+    let bars = Vec.filled<f64>(MU_COUNT, 0.0)
+    assert !mu_sample(mut bars, 0.0)
+    assert mu_sample(mut bars, 0.25)
+    assert bars[MU_COUNT - 1] == 0.25
+    assert mu_sample(mut bars, 2.0)
+    assert bars[MU_COUNT - 2] == 0.25 && bars[MU_COUNT - 1] == 1.0
+    for _ in 0..MU_COUNT { let _ = mu_sample(mut bars, 0.001) }
+    for h in bars { assert h == 0.0 }
+}
+test "the wave touches the desktop edge of either bar" {
+    for h in [3.0f64, 12.0, 28.0] {
+        assert mu_base(200.0, false, h) + h == 200.0 - HALF + 1.0
+        assert mu_base(200.0, true, h) == 200.0 + HALF - 1.0
     }
+}
+
+test "wave input requires explicit selection and persists" {
+    assert mu_source(Config.new()) == 0 && mu_gain(Config.new()) == 0
+    assert mu_source(Config.read(["x wave source = 9"])) == 0
+    let c = Config.new()
+    c.put("wave source", "1")
+    c.put("wave gain", "3")
+    let saved = Config.read(c.lines())
+    assert mu_source(saved) == 1 && mu_gain(saved) == 3
+}
+test "wave modes isolate the selected source and tolerate a missing endpoint" {
+    assert mu_mix(0, 0.2, 0.8) == 0.2
+    assert mu_mix(1, 0.8, 0.2) == 0.2
+    assert mu_mix(2, 0.2, 0.8) == 0.8
+    assert mu_mix(2, 0.8, -1.0) == 0.8
+    assert mu_mix(2, -1.0, 0.4) == 0.4
+}
+test "wave gain respects silence and limits and expands a narrow range" {
+    for i in 0..4u64 {
+        assert mu_level(0.001, i, 0.0, 0.0) == 0.0
+        assert mu_level(1.0, i, 0.1, 1.0) <= 1.0
+    }
+    assert mu_level(0.2, 1, 0.0, 1.0) == 0.2
+    assert mu_level(0.2, 2, 0.0, 1.0) == 0.4
+    assert mu_level(0.2, 3, 0.0, 1.0) == 0.8
+    assert mu_level(0.6, 0, 0.5, 0.6) - mu_level(0.5, 0, 0.5, 0.6) > 0.5
 }

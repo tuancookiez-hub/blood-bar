@@ -9,6 +9,8 @@ pub shareable extern service MuOs {
 /// Rows of this part have numbers from here on, up to 999 more.
 priv const MU: u64 = 5003000
 priv const MU_WAVE: u64 = MU + 1
+priv const MU_SOURCE: u64 = MU + 7
+priv const MU_GAIN: u64 = MU + 8
 priv const MU_MIC: u64 = MU + 2
 priv const MU_SEEK: u64 = MU + 3
 priv const MU_KNOBS: u64 = MU + 4
@@ -31,7 +33,7 @@ pub struct MuState {
     // Who plays, the other players, and title and artist as they fit into the panel.
     app: str, players: Vec<(str, str)>, wide_title: str, wide_artist: str
     // How loud the output is just now, for the wave.
-    meter: u64, meter_of: str, bars: Vec<Spring>, drawn: Vec<u64>, wave_at: f64, wave_next: f64
+    meter: u64, input_meter: u64, input_next: f64, mute_next: f64, input_live: bool, meter_of: str, bars: Vec<f64>, wave_next: f64
     // The microphone: 0 there is none, 1 it hears, 2 it is muted.
     mic: u64, mic_next: f64, quick: bool
 }
@@ -39,7 +41,7 @@ pub fn MuState.new() -> MuState {
     MuState {
         next: 0.0, place: 0.0, long: 0.0, first: 0.0, at: 0.0, rate: 1.0, seeks: false, deep: 0.0, soon: 0.0, trust: 0.0, title: "", artist: "", playing: false
         hold: -1.0, held: "", seek: -1.0, line: 0, app: "", players: [], wide_title: "", wide_artist: ""
-        meter: 0, meter_of: "", bars: [Spring.at(0.0, 15.0, 0.7), Spring.at(0.0, 21.0, 0.6), Spring.at(0.0, 18.0, 0.65), Spring.at(0.0, 13.0, 0.75)], drawn: [0, 0, 0, 0], wave_at: 0.0, wave_next: 0.0
+        meter: 0, input_meter: 0, input_next: 0.0, mute_next: 0.0, input_live: false, meter_of: "", bars: Vec.filled<f64>(MU_COUNT, 0.0), wave_next: 0.0
         mic: 0, mic_next: 0.0, quick: false
     }
 }
@@ -83,12 +85,24 @@ priv fn mu_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
 priv fn mu_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     if page != PAGE_MOTION { return [] }
-    [with_note(Row.switch(MU_WAVE, "Moving wave beside the song", b.conf.is_on("wave", false)), "Uses more of the processor while music plays")]
+    [with_note(Row.switch(MU_WAVE, "Show levels along the music island", b.conf.is_on("wave", false)), "Reads levels only. No audio is saved."),
+     pick(MU_SOURCE, "Wave source", "Output|Mic|Both", mu_source(b.conf)),
+     pick(MU_GAIN, "Sensitivity", "Auto|1x|2x|4x", mu_gain(b.conf))]
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
 priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, DyOs, MuOs, CoOs, LoOs, StOs, std.Unsafe } {
     let now = b.s.now()
-    if id == MU_WAVE { b.conf.flip("wave", false); b.mu.wave_next = 0.0 }
+    if id == MU_WAVE || id == MU_SOURCE || id == MU_GAIN {
+        if id == MU_WAVE { b.conf.flip("wave", false) }
+        else if id == MU_SOURCE { b.conf.put("wave source", "$k") }
+        else { b.conf.put("wave gain", "$k") }
+        if id != MU_GAIN {
+            mu_release(mut b.mu)
+            b.mu.bars = Vec.filled<f64>(MU_COUNT, 0.0)
+            arrange(mut b)
+        }
+        b.mu.wave_next = 0.0
+    }
     else if id == MU_MIC {
         // What counts is what Windows says afterwards.
         b.mu.mic = mu_mic(b.sound.maker, b.s.m, if b.mu.mic == 1 { 1 } else { 0 })

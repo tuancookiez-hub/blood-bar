@@ -2,12 +2,10 @@
 namespace bloodbar
 
 priv const ID_LOUD: (u64, u64) = (0x4b5b8c67c02216f6u64, 0x64003ee708d0009du64)
-/// Seconds between two pictures of the wave: never more than twelve in a second.
-priv const MU_BEAT: f64 = 0.084
-/// Quieter than this counts as silence.
+/// A short history of the default output, oldest at the left.
+priv const MU_COUNT: u64 = 48
+priv const MU_BEAT: f64 = 0.045
 priv const MU_QUIET: f64 = 0.008
-/// Each bar has a height, a rhythm and a place to rest at when motion is calm.
-priv const MU_SHAPE: Vec<(f64, f64, f64)> = [(0.72, 5.3, 0.4), (1.0, 7.1, 0.8), (0.9, 6.1, 0.6), (0.62, 8.3, 0.3)]
 
 /// An object of the device in use, by its id: `flow` is 0 for what plays and 1 for what listens. 0 when there is none.
 priv fn mu_device(maker: u64, flow: u64, role: u64, id: (u64, u64), m: u64) -> u64 needs { Com, std.Unsafe } {
@@ -34,61 +32,120 @@ priv fn mu_mic(maker: u64, m: u64, set: u64) -> u64 needs { Com, std.Unsafe } {
 /// A program listens, but there is nothing to hear.
 priv fn mu_deaf(b: Bar) -> bool { b.ear != "" && b.eye == "" && b.mu.mic == 2 }
 
-/// How far bar `i` goes up at this loudness, 0 to 1. Each has its own rhythm, so that one number looks like many.
-pub fn mu_bar(i: u64, peak: f64, now: f64) -> f64 {
-    if peak < MU_QUIET { return 0.0 }
-    let (high, speed, _) = MU_SHAPE[i]
-    std.f64.clamp(std.f64.sqrt(peak) * high * (0.68 + 0.32 * std.f64.sin(now * speed + i.to_f64() * 1.7)), 0.0, 1.0)
-}
-/// How loud it is, or below 0 when nobody tells.
-priv fn mu_peak(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
-    let m = b.s.m
-    if b.mu.meter == 0 || b.mu.meter_of != b.sound.device {
-        let_go(b.mu.meter)
-        b.mu.meter = mu_device(b.sound.maker, 0, 1, ID_LOUD, m)
-        b.mu.meter_of = b.sound.device.clone()
+priv fn mu_sample(mut bars: Vec<f64>, peak: f64) -> bool {
+    let changed = false
+    for i in 1..bars.len() {
+        if bars[i - 1] != bars[i] { changed = true }
+        bars[i - 1] = bars[i]
     }
+    let level = if peak < MU_QUIET { 0.0 } else { std.f64.min(peak, 1.0) }
+    let last = bars.len() - 1
+    if bars[last] != level { changed = true }
+    bars[last] = level
+    changed
+}
+
+priv fn mu_source(c: Config) -> u64 {
+    let n = std.text.parse_u64(c.get("wave source", "0")) ?? 0
+    if n <= 2 { n } else { 0 }
+}
+priv fn mu_gain(c: Config) -> u64 { dy_choice(c, "wave gain", 0, 4) }
+priv fn mu_input(b: Bar) -> bool {
+    b.conf.is_on("wave", false) && mu_source(b.conf) != 0 && !b.conf.calm && !b.lo.still
+}
+priv fn mu_mix(source: u64, output: f64, input: f64) -> f64 {
+    if source == 1 { input } else if source == 2 { std.f64.max(output, input) } else { output }
+}
+/// Auto stretches the recent range, but never magnifies a tiny noise floor.
+priv fn mu_level(peak: f64, gain: u64, low: f64, high: f64) -> f64 {
+    if peak < MU_QUIET { return 0.0 }
+    if gain > 0 { return std.f64.min(1.0, peak * (if gain == 1 { 1.0 } else if gain == 2 { 2.0 } else { 4.0 })) }
+    let base = low * 0.85
+    std.f64.clamp((peak - base) / std.f64.max(0.08, high - base), 0.0, 1.0)
+}
+priv fn mu_release(mut state: MuState) needs { Com, std.Unsafe } {
+    let_go(state.meter); state.meter = 0
+    let_go(state.input_meter); state.input_meter = 0
+    state.input_next = 0.0; state.mute_next = 0.0; state.input_live = false
+}
+priv fn mu_read_peak(meter: u64, m: u64) -> f64 needs { Com, std.Unsafe } {
     put_f(m + 512, 0.0)
-    if b.mu.meter == 0 || Com.c1(at(b.mu.meter, 3), b.mu.meter, m + 512) < 0i32 { let_go(b.mu.meter); b.mu.meter = 0; return -1.0 }
+    if meter == 0 || Com.c1(at(meter, 3), meter, m + 512) < 0i32 { return -1.0 }
     get_f(m + 512)
 }
-/// Lets the bars follow the sound. A picture is only asked for when one of them has moved.
+priv fn mu_peak(mut b: Bar, source: u64, now: f64) -> f64 needs { Com, std.Unsafe } {
+    let m = b.s.m
+    let (output, input) = (-1.0f64, -1.0f64)
+    if source != 1 {
+        if b.mu.meter == 0 || b.mu.meter_of != b.sound.device {
+            let_go(b.mu.meter)
+            b.mu.meter = mu_device(b.sound.maker, 0, 1, ID_LOUD, m)
+            b.mu.meter_of = b.sound.device.clone()
+        }
+        output = mu_read_peak(b.mu.meter, m)
+        if output < 0.0 { let_go(b.mu.meter); b.mu.meter = 0 }
+    }
+    if source != 0 {
+        // Rebind periodically so changing the default recording device takes effect.
+        if now >= b.mu.input_next {
+            let_go(b.mu.input_meter)
+            b.mu.input_meter = mu_device(b.sound.maker, 1, 0, ID_LOUD, m)
+            b.mu.input_next = now + 2.0; b.mu.mute_next = 0.0
+        }
+        if now >= b.mu.mute_next {
+            b.mu.input_live = mu_mic(b.sound.maker, m, 9) == 1
+            b.mu.mute_next = now + 0.25
+        }
+        if b.mu.input_live { input = mu_read_peak(b.mu.input_meter, m) }
+    }
+    mu_mix(source, output, input)
+}
 priv fn mu_wave(mut b: Bar, now: f64) needs { Com, std.Unsafe } {
     if now < b.mu.wave_next { return }
-    let on = b.conf.is_on("wave", false) && !b.conf.calm
-    if !on || !b.media.playing || b.parts[4].1 <= 0.0 || b.sink.to > 0.5 {
-        b.mu.wave_next = now + 0.5
-        for s in mut b.mu.bars { s.put(0.0); s.to = 0.0 }
-        if !on && b.mu.meter != 0 { let_go(b.mu.meter); b.mu.meter = 0 }
+    let on = b.conf.is_on("wave", false) && !b.conf.calm && !b.lo.still
+    if !on || (!b.media.playing && !mu_input(b)) || b.parts[4].1 <= 0.0 || b.sink.to > 0.5 {
+        b.mu.wave_next = now + 0.25
+        for i in 0..MU_COUNT {
+            if b.mu.bars[i] > 0.0 { b.mu.bars[i] = 0.0; b.stale = true }
+        }
+        if b.mu.meter != 0 || b.mu.input_meter != 0 { mu_release(mut b.mu) }
         return
     }
-    let peak = mu_peak(mut b)
-    let (dt, still) = (std.f64.clamp(now - b.mu.wave_at, 0.0, 0.12), peak < MU_QUIET)
-    b.mu.wave_at = now
-    let rests = true
-    for i in 0..b.mu.bars.len() {
-        b.mu.bars[i].to = mu_bar(i, peak, now)
-        for _ in 0..16u64 { b.mu.bars[i].step(dt / 16.0, 1.0) }
-        if still && b.mu.bars[i].rests() { b.mu.bars[i].put(0.0) } else { rests = false }
-        if mu_high(b, i) != b.mu.drawn[i] { b.stale = true }
-    }
-    // Silence is listened to less often, and drawn not at all.
-    b.mu.wave_next = now + if peak < 0.0 { 3.0 } else if still && rests { 0.25 } else { MU_BEAT }
+    let source = mu_source(b.conf)
+    let peak = mu_peak(mut b, source, now)
+    let changed = mu_sample(mut b.mu.bars, peak)
+    if changed { b.stale = true }
+    b.mu.wave_next = now + if peak < 0.0 && !changed { 0.5 } else if !changed && peak < MU_QUIET { 0.12 } else { MU_BEAT }
 }
-/// The height of a bar in half steps, from 0 to 20.
-priv fn mu_high(b: Bar, i: u64) -> u64 { (std.f64.clamp(if b.conf.calm { MU_SHAPE[i].2 } else { b.mu.bars[i].x }, 0.0, 1.0) * 20.0 + 0.5).to_u64() }
-/// The bars lie on the corner of the cover beside the title, so the island needs no more room. Without a cover they have its place to themselves.
+
+/// The edge facing the desktop, in the same coordinate space as the song.
+priv fn mu_base(y: f64, flip: bool, tall: f64) -> f64 {
+    if flip { y + HALF - 1.0 } else { y - HALF + 1.0 - tall }
+}
+
 priv fn mu_bars(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
-    if !b.media.playing || !b.conf.is_on("wave", false) { return }
+    if (!b.media.playing && !mu_input(b)) || !b.conf.is_on("wave", false) || b.conf.calm || b.lo.still || b.goo.open.x > 0.02 { return }
     let (x, w) = b.parts[4]
-    let (left, size, y) = (x + w - 5.0 - KNOB * 3.0 - 6.0 - SONG - 9.0 - 34.0, if b.media.cover { 1.0f64 } else { 1.8f64 }, b.goo.y)
-    // The middle of the four, and the line they stand around.
-    let (cx, cy) = if b.media.cover { (left + 34.0 - 11.0, y + 17.0 - 8.5) } else { (left + 17.0, y) }
-    if b.media.cover { b.s.block(cx - 11.0, cy - 8.5, 22.0, 17.0, 6.0, 0xd00c0406u32) }
-    for i in 0..b.mu.bars.len() {
-        let high = mu_high(b, i)
-        b.mu.drawn[i] = high
-        let tall = std.f64.max(high.to_f64() * 0.6, 2.0) * size
-        b.s.block(cx + ((i.to_f64() - 1.5) * 4.0 - 1.25) * size, cy - tall / 2.0, 2.5 * size, tall, 1.2 * size, red)
+    let pad = std.f64.max(18.0, b.goo.round)
+    let pitch = (w - pad * 2.0) / MU_COUNT.to_f64()
+    if pitch < 1.5 { return }
+    let gain = mu_gain(b.conf)
+    let (low, high) = (1.0f64, 0.0f64)
+    for h in b.mu.bars {
+        if h > 0.0 { low = std.f64.min(low, h); high = std.f64.max(high, h) }
+    }
+    let width = pitch * 0.72
+    for i in 0..MU_COUNT {
+        let level = mu_level(b.mu.bars[i], gain, low, high)
+        if level > 0.0 {
+            let at = x + pad + (i.to_f64() + 0.5) * pitch
+            let edge = std.f64.min(i.to_f64(), (MU_COUNT - 1 - i).to_f64())
+            let taper = std.f64.min(1.0, 0.45 + edge * 0.14)
+            let tall = 3.0 + 25.0 * level * taper
+            let y = mu_base(b.goo.y, b.s.flip, tall)
+            let left = at - width / 2.0
+            b.s.block(left - 0.6, y - 0.5, width + 1.2, tall + 1.0, width / 2.0 + 0.6, 0x700b0306u32)
+            b.s.block(left, y, width, tall, width / 2.0, fade(red, 0.78 + 0.22 * level))
+        }
     }
 }
