@@ -126,7 +126,7 @@ Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 
 | [!] | Bluetooth: on/off, paired devices |
 | [~] | Sound: volume, output device, mute |
 | [~] | Volume for each app |
-| [x] | Volume of the player in the panel of the song, by dragging, with the wheel, or muted with a press on its name |
+| [x] | Volume of the player in the panel of the song, by dragging, with the wheel, or muted with a press on its sign |
 | [~] | Microphone state |
 | [~] | Brightness, external monitors too |
 | [~] | Power mode and power plan |

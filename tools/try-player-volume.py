@@ -38,18 +38,17 @@ for go in range(4):
 p = panel(); picture("panel"); say(f"the panel of the song opens: {p}", p is not None)
 if not p: print(bad, "bad"); sys.exit(1)
 start = (other(), total())
-for up in (34, 0):
-    y = p[3] - 7 - up - 19; x0, x1 = p[0] + 18 + 108, p[2] - 18 - 48
-    move(int(x0 + (x1 - x0) * .9), y); time.sleep(.3); send(2); time.sleep(.2)
-    for k in range(9, 2, -1): move(int(x0 + (x1 - x0) * k / 10), y); time.sleep(.06)
-    time.sleep(.3); send(4); time.sleep(1.5)
-    if edge()[0] < .95: break
+x0 = p[2] - 18 - 46 - 88; x1 = x0 + 88; y = p[1] + 7 + 4 + 11
+move(int(x0 + (x1 - x0) * .9), y); time.sleep(.3); send(2); time.sleep(.2)
+for k in range(9, 2, -1): move(int(x0 + (x1 - x0) * k / 10), y); time.sleep(.06)
+time.sleep(.3); send(4); time.sleep(1.5)
 picture("lower"); say(f"dragged to 30 percent: Edge {edge()}", abs(edge()[0] - .3) < .04)
 say(f"nobody else moved: the other program {other()}, everything {total()}", (other(), total()) == start)
 wheel(120 * 5); time.sleep(.6); say(f"the wheel turns it up by ten: {edge()}", abs(edge()[0] - .4) < .04)
-click(p[0] + 50, y, 1.5); picture("muted"); say(f"a press on the name mutes it: {edge()}", edge()[1] == 1 and abs(edge()[0] - .4) < .04)
-click(p[0] + 50, y, 1.5); say(f"and the next one ends that, as loud as before: {edge()}", edge()[1] == 0 and abs(edge()[0] - .4) < .04)
-click(p[0] + 50, y, 1.5); move(int(x0 + (x1 - x0) * .5), y); press(); time.sleep(1.5); say(f"moving it ends the silence as well: {edge()}", edge()[1] == 0 and abs(edge()[0] - .5) < .04)
+was = edge(); click(x0 + 30, y + 26, 1.2); click(p[0] + 50, p[1] + 40, 1.2); say(f"a press on the song's name and on the cover changes nothing: {edge()}", edge() == was and panel() is not None)
+click(x0 - 20, y, 1.5); picture("muted"); say(f"a press on the sign mutes it: {edge()}", edge()[1] == 1 and abs(edge()[0] - .4) < .04)
+click(x0 - 20, y, 1.5); say(f"and the next one ends that, as loud as before: {edge()}", edge()[1] == 0 and abs(edge()[0] - .4) < .04)
+click(x0 - 20, y, 1.5); move(int(x0 + (x1 - x0) * .5), y); press(); time.sleep(1.5); say(f"moving it ends the silence as well: {edge()}", edge()[1] == 0 and abs(edge()[0] - .5) < .04)
 for s in AudioUtilities.GetAllSessions():
     if s.Process and s.Process.name().lower() == "msedge.exe": s.SimpleAudioVolume.SetMasterVolume(.8, None)
 time.sleep(2.5); picture("elsewhere"); say("still the others as at first", (other(), total()) == start)

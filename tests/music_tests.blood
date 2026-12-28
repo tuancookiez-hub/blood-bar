@@ -141,3 +141,12 @@ test "the volume of the song is that of its player and of nobody else" {
     assert own_voices(all, "308046B0AF4A39CB", "").len() == 0 && own_voices(all, "308046B0AF4A39CB", "c:\\u\\me\\opera gx\\opera.exe") == [3]
     assert own_voices(all, "vlc.exe", "").len() == 0 && own_voices(all, "", "").len() == 0
 }
+test "the volume of the player has its sign and its slider in the upper right corner" {
+    let p = Panel { x: 500.0, y: 400.0, half: 180.0, tall: 120.0 }
+    let (from, y) = own_place(p)
+    assert from + OWN_LONG < p.x + p.half - 40.0 && from > p.x && y - 11.0 > p.y - p.tall && y < p.y - p.tall + 30.0
+    assert own_at(p, from - 20.0, y) == 1 && own_at(p, from, y) == 2 && own_at(p, from + OWN_LONG, y) == 2
+    // The name of the song below it and the cover do nothing.
+    assert own_at(p, from + 20.0, y + 20.0) == 0 && own_at(p, p.x - p.half + 40.0, y) == 0
+    assert sound_sign(0.5, true) != sound_sign(0.5, false)
+}

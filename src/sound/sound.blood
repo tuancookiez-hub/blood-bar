@@ -20,8 +20,9 @@ pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool
 pub fn Sound.new() -> Sound { Sound { maker: 0, volume: 0, device: "", level: 0.0, muted: false, outputs: [], voices: [], next: 0.0, deep: 0.0 } }
 pub fn Sound.any(a: Sound) -> bool { a.volume != 0 }
 /// The speaker of Windows' own sign font.
-pub fn Sound.sign(a: Sound) -> u32 {
-    if a.muted { 0xE74Fu32 } else if a.level < 0.005 { 0xE992u32 } else if a.level < 0.34 { 0xE993u32 } else if a.level < 0.67 { 0xE994u32 } else { 0xE995u32 }
+pub fn Sound.sign(a: Sound) -> u32 { sound_sign(a.level, a.muted) }
+pub fn sound_sign(level: f64, muted: bool) -> u32 {
+    if muted { 0xE74Fu32 } else if level < 0.005 { 0xE992u32 } else if level < 0.34 { 0xE993u32 } else if level < 0.67 { 0xE994u32 } else { 0xE995u32 }
 }
 
 priv fn device_id(d: u64, m: u64) -> str needs { Os, Com, std.Unsafe } {

@@ -40,12 +40,29 @@ priv fn own_look(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
     let id = b.mu.app.clone()
     let (file, name) = match mu_app(b, id) { .Some(i) => (b.apps[i].key.clone(), b.apps[i].name.clone()), .None => ("", mu_name(id)) }
     b.mu.own = own_voices(b.sound.voices, id, file)
-    b.mu.own_name = mu_fit(mut b.s, 13.0, 400i32, name, LABEL - 12.0)
+    b.mu.own_name = name
 }
-priv fn own_row(b: Bar) -> Option<Row> {
-    if b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() { return .None }
-    let v = b.sound.voices[b.mu.own[0]].clone()
-    .Some(Row { text: b.mu.own_name.clone(), note: if v.muted { "Muted" } else { "" }, ..Row.slider(MU_OWN, v.level) })
+priv fn own_there(b: Bar) -> bool { b.mu.own.len() > 0 && b.mu.own[0] < b.sound.voices.len() }
+/// It stands in the upper right corner of the panel, over the name of the song: a sign, the slider and the number.
+priv const OWN_LONG: f64 = 88.0
+priv const OWN_TALL: f64 = 22.0
+/// Where the slider begins, and its middle.
+pub fn own_place(p: Panel) -> (f64, f64) { (p.x + p.half - 18.0 - 46.0 - OWN_LONG, p.y - p.tall + RIM + 4.0 + OWN_TALL / 2.0) }
+/// What is there: 1 the sign, 2 the slider, 0 neither.
+pub fn own_at(p: Panel, x: f64, y: f64) -> u64 {
+    let (from, mid) = own_place(p)
+    if std.f64.abs(y - mid) > 14.0 || x < from - 32.0 || x > from + OWN_LONG + 10.0 { return 0 }
+    if x < from - 9.0 { 1 } else { 2 }
+}
+priv fn own_here(b: Bar) -> u64 { if own_there(b) { own_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, b.py) } else { 0 } }
+priv fn own_draw(mut b: Bar, red: u32, p: Panel, k: f64) needs { Com, std.Unsafe } {
+    if !own_there(b) { return }
+    let ((x, y), level, muted) = (own_place(p), b.sound.voices[b.mu.own[0]].level, b.sound.voices[b.mu.own[0]].muted)
+    b.s.sign(x - 29.0, y - 9.0, 14.0, fade(if muted { DIM } else { BONE }, k), sound_sign(level, muted))
+    b.s.block(x, y - 2.5, OWN_LONG, 5.0, 2.5, fade(0x50efe6dcu32, k))
+    if level > 0.01 { b.s.block(x, y - 2.5, std.f64.max(OWN_LONG * level, 5.0), 5.0, 2.5, fade(if muted { DIM } else { red }, k)) }
+    b.s.block(x + OWN_LONG * level - 6.5, y - 6.5, 13.0, 13.0, 6.5, fade(if muted { DIM } else { BONE }, k))
+    b.s.write(x + OWN_LONG, y - 11.0, 46.0, 22.0, 12.5, 600i32, 2i32, fade(if muted { DIM } else { BONE }, k), percent(level))
 }
 priv fn own_set(mut b: Bar, level: f64) needs { Os, Com, std.Unsafe } {
     let v = std.f64.clamp(level, 0.0, 1.0)
@@ -66,23 +83,22 @@ priv fn own_mute(mut b: Bar, on: bool) needs { Os, Com, std.Unsafe } {
         b.sound.voices[i].muted = on
     }
 }
-/// A press on the name before the slider: silent, and as loud as before with the next.
+/// A press on the sign before the slider: silent, and as loud as before with the next.
 priv fn own_press(mut b: Bar) needs { Os, Com, std.Unsafe } {
-    if b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() { return }
+    if own_here(b) != 1 { return }
     let on = !b.sound.voices[b.mu.own[0]].muted
     own_mute(mut b, on)
     let now = b.s.now()
     mu_again(mut b, now)
 }
-/// Is the pointer on the name? Then the slider must not jump to nothing.
-priv fn own_on_name(b: Bar) -> bool { let p = b.sheet.place(b.goo.y - HALF, b.s.wide()); b.px < p.x - p.half + 18.0 + LABEL - 10.0 }
 priv fn own_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
-    if !mu_open(b) || b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
-    let v = slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL)
+    if !mu_open(b) || !own_there(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
+    let (from, _) = own_place(b.sheet.place(b.goo.y - HALF, b.s.wide()))
+    let v = std.f64.clamp((b.px - from) / OWN_LONG, 0.0, 1.0)
     if std.f64.abs(v - b.sound.voices[b.mu.own[0]].level) >= 0.004 { own_set(mut b, v) }
 }
 /// One notch is 120 and changes two hundredths, as with the volume of the PC.
 priv fn own_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
-    if b.mu.own.len() == 0 || b.mu.own[0] >= b.sound.voices.len() { return }
+    if !own_there(b) { return }
     own_set(mut b, std.f64.floor(b.sound.voices[b.mu.own[0]].level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
 }

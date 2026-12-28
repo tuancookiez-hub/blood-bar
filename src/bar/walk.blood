@@ -41,6 +41,11 @@ priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
         let mid = y + r.tall() / 2.0 + down
         y = y + r.tall()
         if r.kind is .Switch { out.push(Stop { name: "${both_words(r.text, r.note)}, ${on_off(r.on)}", x: x + w - 17.0, y: mid }) }
+        else if r.id == MU_OWN && own_there(b) {
+            let ((from, at), v) = (own_place(p), b.sound.voices[b.mu.own[0]].clone())
+            out.push(Stop { name: "Mute ${b.mu.own_name}, ${on_off(v.muted)}", x: from - 20.0, y: at + down })
+            out.push(Stop { name: "Volume of ${b.mu.own_name}, ${percent(v.level)}", x: from + OWN_LONG * v.level, y: at + down, level: v.level, long: OWN_LONG })
+        }
         else if r.kind is .Slider {
             let (from, long) = (slider_from(r), w - slider_from(r) - NUMBER)
             out.push(Stop { name: "${if r.text == "" { "Volume" } else { r.text.clone() }}, ${if r.note == "" { percent(r.level) } else { r.note.clone() }}", x: x + from + long * r.level, y: mid, level: r.level, long })
