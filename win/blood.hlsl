@@ -251,8 +251,19 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     // Another colour: what is red beyond its grey becomes that one, and the light on it stays white.
     if (I.w > 0.5) c = c.g + max(c.r - c.g, 0) * I.rgb;
     else if (J.z > 0.5) c = c.g + max(c.r - c.g, 0) * (J.z < 1.5 ? float3(0.10, 0.36, 1.30) : J.z < 2.5 ? float3(0.26, 0.86, 0.06) : float3(0.66, 0.12, 1.15));
-    // The island with the music takes the colour of the album.
-    if (V.y >= 0) c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * smoothstep(5, -7, abs(p.x - B[4].x) - B[4].z) * step(T.y - 5, p.y));
+    // Carry the album colour up the strand from its foot, even when it leans.
+    // Fade above the rim near panels so their contents keep the normal tint.
+    if (V.y >= 0) {
+        float island = smoothstep(5, -7, abs(p.x - B[4].x) - B[4].z);
+        float rim = smoothstep(T.y - 20, T.y - 4, p.y);
+        float tint = island * rim;
+        if (T.w < T.y + 6) {
+            float foot = smoothstep(5, -7, abs(T.x - B[4].x) - B[4].z);
+            float strandMask = 1 - smoothstep(1, 12, drawn(p));
+            tint = lerp(foot * strandMask, island, rim);
+        }
+        c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * tint);
+    }
     // By daylight it is pale like plasma, with the colour left at its rim and in thin threads.
     if (J.w > 0.5) c = lerp(lerp(c * 2.3 + 0.10, float3(0.955, 0.895, 0.885) + 0.05 * pow(s, 60), smoothstep(0.5, 8, t)), c * 2.2, 0.85 * thin);
     float3 glass = lerp(float3(0.10, 0.13, 0.16), float3(0.045, 0.06, 0.075), smoothstep(0, 12, t)) + float3(0.55, 0.65, 0.72) * exp(-t * 1.1) * (0.25 + 0.4 * max(-g.y, 0));
