@@ -170,12 +170,13 @@ pub fn starts_with_windows(s: Screen) -> bool needs { Shell, std.Unsafe } {
     put(m, 4000u32)
     Shell.registry(-2147483647i64, m + 1024, m + 2048, 2u32, 0, m + 4096, m) == 0i32
 }
-pub fn start_with_windows(s: Screen, on: bool) needs { Care, std.Unsafe } {
+pub fn start_with_windows(s: Screen, on: bool) needs { Os, Care, std.Unsafe } {
     let (file, m) = (own_file(s), s.m)
     let _ = put_text(m + 1024, 200, RUN)
     let _ = put_text(m + 2048, 100, "BloodBar")
     if on { let n = put_text(m + 4096, 1500, "\"$file\""); let _ = Care.registry_put(-2147483647i64, m + 1024, m + 2048, 1u32, m + 4096, (n * 2 + 2).to_u32()) }
     else { let _ = Care.registry_drop(-2147483647i64, m + 1024, m + 2048) }
+    let _ = spawn(s, "--task ${if on { "on" } else { "off" }}")
 }
 
 /// Takes the place of the Windows taskbar. False when that is not safe, and then nothing has changed.

@@ -116,7 +116,7 @@ pub fn main() -> u8 {
         if args.contains("--install") || args.contains("--uninstall") {
             let (local, roaming) = (std.sys.Env.var("LOCALAPPDATA") ?? "", std.sys.Env.var("APPDATA") ?? "")
             if local == "" || roaming == "" { return 1u8 }
-            if args.contains("--uninstall") { uninstall(local, roaming, home, args.contains("--quiet")); return 0u8 }
+            if args.contains("--uninstall") { uninstall(local, roaming, home, std.sys.Env.var("SystemRoot") ?? "C:\\Windows", std.sys.Env.var("USERNAME") ?? "", args.contains("--quiet")); return 0u8 }
             let wrong = install(local, roaming)
             if wrong != "" { std.sys.Stdio.eprintln(wrong); complain(wrong); return 1u8 }
             return 0u8
@@ -124,14 +124,16 @@ pub fn main() -> u8 {
         if args.len() == 3 && args[0] == "--finish" { let wrong = finish(Screen.paper(), args[1], args[2]); if wrong != "" { std.sys.Stdio.eprintln(wrong); return 1u8 }; return 0u8 }
         if args.len() == 2 && args[0] == "--guard" { guard_detach(std.text.parse_u64(args[1]) ?? 0); return 0u8 }
         if args.len() == 2 && args[0] == "--watch" { guard_watch(std.text.parse_u64(args[1]) ?? 0, home); return 0u8 }
+        if args.len() == 2 && args[0] == "--task" { task_set(args[1] == "on", home, std.sys.Env.var("SystemRoot") ?? "C:\\Windows", std.sys.Env.var("USERDOMAIN") ?? "", std.sys.Env.var("USERNAME") ?? ""); return 0u8 }
         if args.len() == 2 && args[0] == "--dark" { dark_help(args[1] == "on"); return 0u8 }
         if args.len() == 3 && args[0] == "--bright" { bright_help(std.num.parse_f64(args[1]) ?? -1.0, args[2]); return 0u8 }
         if args.len() == 2 && args[0] == "--badges" { badges_watch(std.text.parse_u64(args[1]) ?? 0); return 0u8 }
         if args.len() == 3 && args[0] == "--keys" { keys_watch(std.text.parse_u64(args[1]) ?? 0, std.text.parse_i64(args[2]) ?? 0i64); return 0u8 }
         if (args.len() == 2 || args.len() == 3) && args[0] == "--say" { return if say(Screen.paper(), home, args[1], if args.len() == 3 { args[2] } else { "" }) { 0u8 } else { 1u8 } }
         if args.contains("--restore") { return if restore_taskbar(Screen.paper(), home) { 0u8 } else { 1u8 } }
-        let known: Vec<str> = ["--try", "--replace", "--settings", "--glass", "--test", "--list", "--dry", "--whole"]
+        let known: Vec<str> = ["--try", "--replace", "--settings", "--glass", "--test", "--list", "--dry", "--whole", "--sign-in"]
         for a in args { if !known.contains(a) && !a.starts_with("--pointer=") && !a.starts_with("--screen=") && !a.starts_with("--narrow=") { std.sys.Stdio.eprintln(HELP); return 0u8 } }
+        if args.contains("--sign-in") { let p = Screen.paper(); if !sign_in_wanted(p) { return 0u8 }; wait_for_taskbar(p) }
         let side = ""
         for a in args { if a.starts_with("--screen=") { side = a.replace("--screen=", "") } }
         let s = match Screen.open(side) {

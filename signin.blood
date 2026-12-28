@@ -1,0 +1,52 @@
+/// Starting at sign-in. Windows starts what stands in its Run list one after another, and one slow program holds up all that follow: the bar came
+/// minutes late that way. A task of the Task Scheduler starts at once. The entry in the Run list stays, as the answer to whether it is switched on
+/// and for a Windows that allows no task. When both start the bar, the later one finds it running and ends.
+namespace bloodbar
+
+priv const APPROVED: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+priv const SIGN_IN_FILE: str = "task.xml"
+
+/// One task for each person who uses this PC.
+priv fn task_name(user: str) -> str { "Blood Bar ($user)" }
+pub fn task_text(file: str, who: str) -> str {
+    let (file, who) = (xml_safe(file), xml_safe(who))
+    "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><RegistrationInfo><Description>Starts Blood Bar at sign-in.</Description></RegistrationInfo><Triggers><LogonTrigger><UserId>$who</UserId></LogonTrigger></Triggers><Principals><Principal id=\"Author\"><UserId>$who</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals><Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority></Settings><Actions Context=\"Author\"><Exec><Command>$file</Command><Arguments>--sign-in</Arguments></Exec></Actions></Task>"
+}
+/// Runs a program of Windows unseen, and waits for it at most 20 seconds.
+priv fn run_unseen(s: Screen, line: str) needs { Os, Care, std.Unsafe } {
+    let m = s.m
+    let _ = put_text(m + 1024, 1500, line)
+    wipe(m, 256)
+    put(m, 104u32)
+    if Care.start(0, m + 1024, 0, 0, 0i32, 0x08000000u32, 0, 0, m, m + 128) == 0i32 { return }
+    let p = get_long(m + 128)
+    let _ = Os.wait_for(p, 20000u32, 0i32)
+    let _ = Os.close_handle(p)
+    let _ = Os.close_handle(get_long(m + 136))
+}
+/// Makes the task, or takes it away. It takes a moment, so a copy of the program does it.
+pub fn task_set(on: bool, home: str, windows: str, domain: str, user: str) needs { Os, Care, std.Unsafe } {
+    let s = Screen.paper()
+    let tool = "\"$windows\\System32\\schtasks.exe\""
+    let name = task_name(user)
+    if !on { run_unseen(s, "$tool /Delete /F /TN \"$name\""); return }
+    if !lines_write(s, home, SIGN_IN_FILE, [task_text(own_file(s), if domain == "" { user.clone() } else { "$domain\\$user" })]) { return }
+    run_unseen(s, "$tool /Create /F /TN \"$name\" /XML \"$home\\$SIGN_IN_FILE\"")
+    let _ = put_text(s.m + 1024, 1000, "$home\\$SIGN_IN_FILE")
+    let _ = Care.forget(s.m + 1024)
+}
+/// Whether the bar may start now: it is switched on here, and not switched off among Windows' own startup apps.
+pub fn sign_in_wanted(s: Screen) -> bool needs { Shell, std.Unsafe } {
+    if !starts_with_windows(s) { return false }
+    let m = s.m
+    let _ = put_text(m + 1024, 200, APPROVED)
+    let _ = put_text(m + 2048, 100, "BloodBar")
+    put(m, 64u32)
+    // Windows notes it in the first byte: an odd number is off.
+    if Shell.registry(-2147483647i64, m + 1024, m + 2048, 8u32, 0, m + 4096, m) != 0i32 { return true }
+    (get(m + 4096) & 1u32) == 0u32
+}
+/// The task can be quicker than Explorer. The bar needs the taskbar to be there, or it would note a wrong state of it.
+pub fn wait_for_taskbar(s: Screen) needs { Os, Shell, Care, std.Unsafe } {
+    for _ in 0..600u64 { if taskbars(s).len() > 0 { Care.pause(300u32); return }; Care.pause(100u32) }
+}
