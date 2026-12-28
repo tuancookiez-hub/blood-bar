@@ -236,7 +236,7 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
     }
     if b.sheet.which is .Start {
         if id == CLIPS_OPEN { b.start.ran = true; clips_begin(mut b); return true }
-        if id == POWER { if on_power(b) { let now = b.s.now(); power_menu(mut b, now) } else { b.start.ran = true; shut(mut b); let _ = open_as(b.s, "", "ms-settings:yourinfo", "") } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
+        if id == POWER { let now = b.s.now(); if on_power(b) { corner_menu(mut b, POWER_MENU, now) } else if on_account(b) { corner_menu(mut b, ACCOUNT_MENU, now) } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
         return true
     }
     if b.sheet.which is .Sound { let _ = choose_sound(mut b, id); return true }
@@ -317,8 +317,8 @@ priv fn watch_outside(mut b: Bar) needs { Os, Com, Shell, TrayOs, std.Unsafe } {
     }
     // The welcome has a button for that: a stray click must not undo what was built.
     if escape && start_open(b) {
-        if b.start.power { power_close(mut b); return }
-        if b.s.now() - b.start.power_shut <= 0.5 { return }
+        if b.start.corner > 0 { corner_close(mut b); return }
+        if b.s.now() - b.start.corner_shut <= 0.5 { return }
     }
     if escape || ((left || right) && !inside && !on_bar && !(b.sheet.which is .Build)) { shut(mut b) }
 }
@@ -331,7 +331,7 @@ priv fn draw_sheet(mut b: Bar, red: u32) needs { Com, std.Unsafe, Look, Os } {
     if b.sheet.which is .Preview { shown = std.f64.min(shown, std.f64.clamp(b.glide.seen.x, 0.0, 1.0)) }
     let first = b.sheet.clone()
     draw_rows(mut b, red, first, p, shown, 0)
-    power_draw(mut b, red, p, shown)
+    corner_draw(mut b, red, p, shown)
     if b.goo.side.x > 0.4 && b.child.rows.len() > 0 {
         let second = b.child.clone()
         let q = side_place(b)
@@ -469,9 +469,13 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 b.s.block(x + 31.0 + if r.text == "" { -4.0 } else { b.s.width(14.0, 600i32, r.text) }, y + 11.0, 1.5, 16.0, 0.7, fade(red, k))
             }
             .Power => {
-                b.s.sign(x, y + 11.0, 15.0, fade(BONE, k), 0xE77Bu32)
-                b.s.write(x + 28.0, y + 4.0, w - 100.0, h - 4.0, 13.0, 400i32, 0i32, fade(BONE, k), "Account")
-                let (open, over) = (power_open(b), b.hover is .Some(n) && n == i + base && on_power(b))
+                let here = b.hover is .Some(n) && n == i + base
+                let (mine, over_me) = (corner_open(b) && b.start.corner == ACCOUNT_MENU, here && on_account(b))
+                let long = std.f64.min(b.s.width(13.0, 600i32, b.start.me), ACCOUNT_BOX - 62.0)
+                if mine || over_me { b.s.block(x - 8.0, y + 3.0, long + 52.0, 32.0, inner_round(b.goo.round, INSET), fade(if mine { 0x38ffffffu32 } else { 0x20ffffffu32 }, k)) }
+                face_draw(mut b, x - 2.0, y + 7.0, 24.0, k)
+                b.s.write(x + 32.0, y + 3.0, long + 6.0, 32.0, 13.0, 600i32, 0i32, fade(BONE, k), b.start.me)
+                let (open, over) = (corner_open(b) && b.start.corner == POWER_MENU, here && on_power(b))
                 if open || over { b.s.block(x + w - POWER_WIDE, y + 3.0, POWER_WIDE, 32.0, inner_round(b.goo.round, INSET), fade(if open { 0x38ffffffu32 } else { 0x20ffffffu32 }, k)) }
                 b.s.sign(x + w - POWER_WIDE / 2.0 - 9.0, y + 10.0, 16.0, fade(if open { red } else { BONE }, k), 0xE7E8u32)
             }

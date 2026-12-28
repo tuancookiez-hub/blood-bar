@@ -144,6 +144,7 @@ pub fn main() -> u8 {
             .Err(n) => { std.sys.Stdio.eprintln("The bar could not start: $n"); if side == "" { let _ = restore_taskbar(Screen.paper(), home); if args.len() == 0 || args.contains("--sign-in") { complain("Blood Bar could not start (error $n). The Windows taskbar is back.") } }; return 1u8 }
         }
         let b = new_bar(s.clone())
+        account_read(mut b, std.sys.Env.var("USERDOMAIN") ?? "", std.sys.Env.var("USERNAME") ?? "")
         for a in args { if a.starts_with("--pointer=") { let f = a.replace("--pointer=", "").split(","); if f.len() == 2 { b.s.pretend = .Some((std.num.parse_f64(f[0]) ?? 0.0, std.num.parse_f64(f[1]) ?? 0.0)) } } }
         // For tests: a screen of this width.
         for a in args { if a.starts_with("--narrow=") { b.narrow = std.num.parse_f64(a.replace("--narrow=", "")) ?? 0.0; arrange(mut b) } }
@@ -436,7 +437,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         let row = b.sheet.row_at(p, x, y)
         if b.goo.flesh && b.goo.open.x < 0.85 { row = .None }
         if has_side(b) && b.goo.side.x > 0.8 && b.child.row_at(side_place(b).panel, x, y) is .Some(i) { row = .Some(i + CHILD) }
-        if power_point(mut b) { row = .None; b.goo.alone = 0.0 }
+        if corner_point(mut b) { row = .None; b.goo.alone = 0.0 }
         if y < b.goo.y - HALF && row is .Some(_) { b.goo.alone = 0.0 }
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
@@ -789,7 +790,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if b.ask_until > 0.0 { b.ask_until = b.s.now() + ASKS }
             
             if e[3] == 0i32 { b.carry.held = true; b.carry.x = x; b.carry.y = y; tray_grab(mut b); if (app_at(b) is .Some(_) || is_open(b) && (b.sheet.which is .Preview || b.sheet.which is .Switch || b.sheet.which is .Build || b.sheet.which is .Quick)) && b.s.pretend is .None { let _ = Cargo.catch(b.s.input) } }
-            if e[3] == 0i32 && power_down(mut b) { b.carry.held = true; continue }
+            if e[3] == 0i32 && corner_down(mut b) { b.carry.held = true; continue }
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if e[3] == 0i32 && qe_grab(mut b) { b.press = -1i64; continue }
             if e[3] == 0i32 { pl_grab(mut b) }
@@ -808,8 +809,8 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 { b.carry.held = false; if b.carry.window == 0i64 { let _ = Cargo.uncatch() } }
             if b.carry.window != 0i64 { continue }
             if b.sliding { slide_along(mut b); slide_end(mut b); continue }
-            if e[3] == 0i32 && power_up(mut b) { continue }
-            if e[3] != 0i32 && power_open(b) { power_close(mut b); continue }
+            if e[3] == 0i32 && corner_up(mut b) { continue }
+            if e[3] != 0i32 && corner_open(b) { corner_close(mut b); continue }
             if e[3] == 0i32 && b.qe.held != 0 { qe_drop(mut b); continue }
             if e[3] == 0i32 && pl_drop(mut b) { continue }
             let held = b.tray_drag

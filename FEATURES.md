@@ -13,7 +13,7 @@ The app never connects to the internet. No updater, weather, GitHub, online cale
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 119 feature lines, 113 planned and 6 left out. Of the 113, 33 are tried, 77 are built but not fully tried, and 3 are untried.
+Total: 120 feature lines, 114 planned and 6 left out. Of the 114, 34 are tried, 77 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -115,6 +115,7 @@ Total: 119 feature lines, 113 planned and 6 left out. Of the 113, 33 are tried, 
 | [~] | Words: timer 10, focus 25, colour, yt, gh, wiki, maps, so, crates |
 | [~] | Right-click: pin, administrator, file location, uninstall after a question |
 | [x] | A power button with a menu, as in Windows: lock, sleep, sign out, restart, shut down |
+| [x] | Your picture and name with a menu, as in Windows: account settings, switch user, sign out |
 | [x] | Account settings link |
 
 ## Quick settings

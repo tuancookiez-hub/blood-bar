@@ -13,11 +13,19 @@ test "backspace takes one sign, whatever its size" {
 }
 test "the menu of the power button lies above it, and only its rows count" {
     let p = Panel { x: 500.0, y: 400.0, half: 310.0, tall: 300.0 }
-    let (x, y, w, h) = power_box(p)
+    let (x, y, w, h) = corner_box(p, POWER_MENU)
     assert x > p.x - p.half && x + w < p.x + p.half && y > p.y - p.tall && y + h < p.y + p.tall - 40.0
-    for i in 0..5u64 { assert (power_row(p, x + 20.0, y + 5.0 + 36.0 * i.to_f64() + 18.0) ?? 99) == i }
-    assert (power_row(p, x + 20.0, y + 1.0) ?? 99) == 5 && (power_row(p, x + 20.0, y + h - 1.0) ?? 99) == 5
+    for i in 0..5u64 { assert (corner_row(p, POWER_MENU, x + 20.0, y + 5.0 + 36.0 * i.to_f64() + 18.0) ?? 99) == i }
+    assert (corner_row(p, POWER_MENU, x + 20.0, y + 1.0) ?? 99) == 5 && (corner_row(p, POWER_MENU, x + 20.0, y + h - 1.0) ?? 99) == 5
     // On the button itself there is nothing to choose: a double click closes the menu again.
-    assert power_row(p, p.x + p.half - 36.0, p.y + p.tall - 29.0) is .None
-    assert power_ground(0xffff5a5cu32) == 0xff380d0eu32
+    assert corner_row(p, POWER_MENU, p.x + p.half - 36.0, p.y + p.tall - 29.0) is .None
+    assert corner_ground(0xffff5a5cu32) == 0xff380d0eu32
+}
+test "the menu of the account lies in the other corner, and its head cannot be chosen" {
+    let p = Panel { x: 500.0, y: 400.0, half: 310.0, tall: 300.0 }
+    let (x, y, w, h) = corner_box(p, ACCOUNT_MENU)
+    let q = corner_box(p, POWER_MENU)
+    assert x > p.x - p.half && x + w < q.0 && y > p.y - p.tall && y + h == q.1 + q.3
+    for i in 0..3u64 { assert (corner_row(p, ACCOUNT_MENU, x + 20.0, y + 5.0 + ACCOUNT_HEAD + 36.0 * i.to_f64() + 18.0) ?? 99) == i }
+    assert (corner_row(p, ACCOUNT_MENU, x + 20.0, y + 30.0) ?? 99) == 3
 }

@@ -1,4 +1,4 @@
-"""Presses the power button in Start with a real mouse. For throwaway computers only: python tools/try-power.py bloodbar.exe pictures
+"""Presses the power button and the account in Start with a real mouse. For throwaway computers only: python tools/try-power.py bloodbar.exe pictures
 What would shut the computer down is replaced by a note of how it was called."""
 import ctypes as C, os, subprocess, sys, time, winreg
 from ctypes import wintypes as W
@@ -66,7 +66,13 @@ def open_start():
         all_ = [b for b in boxes() if b[3] - b[1] < 60]; at = [i for i, b in enumerate(all_) if b[2] - b[0] == 36]
         if at and at[0] + 1 < len(all_): b = all_[at[0] + 1]; click(b[0] + 23, (b[1] + b[3]) // 2, 2)
     return start_panel() is not None
-def power(): p = start_panel(); return p[2] - 36, p[3] - 29
+def there():
+    """Start's place. Another program can take the front and close it, so it is opened again."""
+    if not start_panel(): print("    Start had closed, opened again"); open_start(); time.sleep(1)
+    p = start_panel()
+    if not p: picture("no-start"); say("Start can be opened", False); print(bad, "bad"); sys.exit(bad)
+    return p
+def power(): p = there(); return p[2] - 36, p[3] - 29
 def row(k):
     m = menu()
     if not m: picture('no-menu'); say(f'the menu is there: {boxes()}', False); print(bad, 'bad'); sys.exit(bad)
@@ -116,4 +122,47 @@ for size in ((1920, 1080), (1024, 768)):
         # Computers without a graphics card are slow. A second call would come in this time too.
         time.sleep(4); c = called(); say(f"row {k} of the menu, chosen: {c} after {t:.1f} s", len(c) == 1 and c[0].endswith(want)); say("and Start has closed", until(lambda: not start_panel(), 15)); forget()
     subprocess.run([exe, "--quit"]); time.sleep(5)
+# The other corner, the account.
+# Somebody with a full name and a picture: red above, green below.
+who = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True).stdout.strip().split('","'); sid = who[1].strip('"')
+face = os.path.join(out, "face.png")
+subprocess.run(["powershell", "-NoProfile", "-Command", f"Add-Type -AssemblyName System.Drawing;$p=New-Object Drawing.Bitmap 192,192;$g=[Drawing.Graphics]::FromImage($p);$g.Clear([Drawing.Color]::Red);$g.FillRectangle([Drawing.Brushes]::Lime,0,96,192,96);$p.Save('{face}')"])
+base = r"SOFTWARE\Microsoft\Windows\CurrentVersion"
+def note(key, **v):
+    with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, base + key, 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
+        for n, x in v.items(): winreg.SetValueEx(k, n, 0, winreg.REG_SZ, x)
+me = os.environ["USERDOMAIN"] + "\\" + os.environ["USERNAME"]
+for n in range(1, 6): note(rf"\Authentication\LogonUI\SessionData\{n}", LoggedOnSAMUser=me, LoggedOnDisplayName="Ann Example", LoggedOnUserSID=sid)
+try: note(rf"\AccountPicture\Users\{sid}", Image192=face); given = True
+except OSError as x: print("no picture could be given:", x); given = False
+print("== account", screen(1920, 1080)); subprocess.Popen([exe, "--try"]); time.sleep(16)
+def account(): p = there(); return p[0] + 50, p[3] - 29
+def account_box(): p = there(); b = p[3] - 7 - 40 - 4; return p[0] + 10, b - 180, p[0] + 260, b
+def account_open():
+    if not start_panel(): return False
+    b = account_box(); dc = u.GetDC(None); c = g.GetPixel(P(dc), b[0] + 6, b[1] + 100); u.ReleaseDC(None, P(dc))
+    return abs((c & 255) - 0x38) < 8 and abs((c >> 8 & 255) - 0x0d) < 8 and abs((c >> 16 & 255) - 0x0e) < 8
+def account_row(k): b = account_box(); return b[0] + 120, b[1] + 5 + 62 + 36 * k + 18
+def runs(n): return n.lower() in subprocess.run(["tasklist"], capture_output=True, text=True).stdout.lower()
+def ready():
+    if not open_start(): return False
+    time.sleep(.5)
+    if not account_open(): click(*account())
+    return until(account_open)
+say("a press on the name opens its menu", ready()); time.sleep(1.5); picture("account")
+if given:
+    b = account_box(); dc = u.GetDC(None); a, z = (g.GetPixel(P(dc), b[0] + 34, b[1] + y) for y in (22, 46)); u.ReleaseDC(None, P(dc))
+    say(f"the picture shows, the right way up: {a:06x} {z:06x}", a & 255 > 200 and (a >> 8 & 255) < 60 and (z >> 8 & 255) > 200 and z & 255 < 60)
+say("and nothing else", not called() and not runs("SystemSettings.exe"))
+click(*power()); say("the power button takes over", until(menu) and not account_open()); click(*account()); say("and back", until(account_open) and not menu())
+click(*account()); say("the next press closes it", until(lambda: not account_open()) and start_panel() is not None)
+if ready(): b = account_box(); click(b[0] + 100, b[1] + 30); say("the name in the menu does nothing", account_open() and not called())
+if ready(): time.sleep(1); click(*account_row(2), 0); until(called, 25); time.sleep(4); c = called(); say(f"Sign out: {c}", len(c) == 1 and c[0].endswith("/l")); forget()
+if ready(): time.sleep(1); click(*account_row(0), 0); say("Account settings opens Windows' settings", until(lambda: runs("SystemSettings.exe"), 30)); time.sleep(5); picture("account-settings"); subprocess.run(["taskkill", "/F", "/IM", "SystemSettings.exe"], capture_output=True); time.sleep(2)
+# Last of all, since nobody is at the screen afterwards.
+w = C.WinDLL("wtsapi32"); s = W.DWORD(); C.WinDLL("kernel32").ProcessIdToSessionId(os.getpid(), C.byref(s))
+def state(): p, n = P(), W.DWORD(); w.WTSQuerySessionInformationW(None, s, 8, C.byref(p), C.byref(n)); return C.cast(p, C.POINTER(C.c_int))[0] if p else -1
+print("session", s.value, "state", state())
+if ready(): time.sleep(1); click(*account_row(1), 0); say("Switch user leaves this session, which goes on", until(lambda: state() == 4, 25)); print("state", state()); say("and the bar still runs", runs(os.path.basename(exe)))
+else: say("the menu is there for Switch user", False)
 print(bad, "bad"); sys.exit(bad)
