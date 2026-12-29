@@ -43,6 +43,31 @@ pub fn span_of(text: str) -> f64 {
     if all >= 1.0 && all <= LONGEST { all } else { 0.0 }
 }
 
+priv const TIME_WORDS: Vec<str> = ["min", "mins", "minute", "minutes", "h", "hour", "hours", "sec", "secs", "second", "seconds"]
+/// The seconds that are asked for in Start: `timer` alone offers a few lengths, `timer 10`, `10 min timer` and `10 min` are one.
+pub fn timer_asked(query: str) -> Vec<f64> {
+    let t = query.trim().lower()
+    for w in ["set a timer", "start a timer", "set timer", "start timer", "countdown", "timers"] { if t == w || t.starts_with("$w ") { t = t.replace(w, "timer") } }
+    if t == "timer" || t == "timer for" { return [for_minutes(5), for_minutes(15), for_minutes(25), for_minutes(60)] }
+    let rest = ""
+    if t.starts_with("timer ") { rest = t.replace("timer for ", "").replace("timer ", "") }
+    else if t.ends_with(" timer") { rest = t.replace(" timer", "") }
+    // Without the word it has to say what it counts.
+    else {
+        let named = false
+        rest = t.clone()
+        for w in t.split(" ") {
+            let unit = ""
+            for c in signs(w) { if c < 48u32 || c > 57u32 { unit.push_scalar(c) } }
+            if TIME_WORDS.contains(unit) { named = true } else if unit != "" { rest = "" }
+        }
+        if !named { rest = "" }
+    }
+    let n = if rest == "" { 0.0 } else { span_of(rest) }
+    if n > 0.0 { [n] } else { [] }
+}
+priv fn for_minutes(n: u64) -> f64 { n.to_f64() * 60.0 }
+
 priv fn timer_rest(b: Bar) -> f64 needs { Os, std.Unsafe } { if b.timer_held > 0.0 { b.timer_held } else { b.timer_ends - b.s.now() } }
 priv fn timer_run(mut b: Bar, seconds: f64) needs { Os, Com, std.Unsafe } {
     b.timer_for = seconds
@@ -75,9 +100,9 @@ priv fn timer_rows(b: Bar) -> Vec<Row> needs { Os, Look, std.Unsafe } {
         let rest = timer_rest(b)
         let ends = (minute_now(b.s) + (rest / 60.0 + 0.5).to_i64()) % 1440i64
         let title = if b.timer_held > 0.0 { "Timer, paused" } else { "Timer, until about ${clock_words(ends, b.dy.twelve)}" }
-        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop"), Row.switch(DY_QUIET, "Quiet while it runs", dy_quiet(b))]
+        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop"), Row.switch(DY_QUIET, "Hold back messages while it runs", dy_quiet(b))]
     }
-    let rows: Vec<Row> = [chips(TIMER, "5 min|15 min|25 min|60 min|Custom"), Row.switch(DY_QUIET, "Quiet while it runs", dy_quiet(b))]
+    let rows: Vec<Row> = [Row.text("Start a timer", "counts down on the bar"), chips(TIMER, "5 min|15 min|25 min|60 min|Custom"), Row.switch(DY_QUIET, "Hold back messages while it runs", dy_quiet(b))]
     if b.dial_open { rows.push(Row { kind: .Dial, id: DIAL, text: "", note: "", on: false }) }
     rows
 }

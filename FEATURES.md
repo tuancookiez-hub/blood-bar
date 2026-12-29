@@ -115,7 +115,7 @@ Total: 126 feature lines, 121 planned and 5 left out. Of the 121, 36 are tried, 
 | [~] | Search files, recent files |
 | [x] | Search Windows settings and its old tools, also by other words ("dark mode") |
 | [~] | Sums; typed web addresses and web searches open in the browser |
-| [~] | Words: timer 10, focus 25, colour, yt, gh, wiki, maps, so, crates |
+| [~] | Words: timer (offers a few lengths), timer 10, 5 min, focus 25, colour, yt, gh, wiki, maps, so, crates |
 | [~] | Right-click: pin, administrator, file location, uninstall after a question |
 | [x] | A power button with a menu, as in Windows: lock, sleep, sign out, restart, shut down |
 | [x] | Your picture and name with a menu, as in Windows: account settings, switch user, sign out |

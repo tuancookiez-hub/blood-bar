@@ -36,3 +36,10 @@ test "what waits while a timer runs" {
 test "a timer from Start" {
     assert answers_for("focus 25").0[0].act == "focus:1500" && answers_for("timer 10").0[0].act == "timer:600" && answers_for("focus group").0.len() == 0
 }
+test "a timer is found by asking for one" {
+    assert timer_asked("timer").len() == 4 && timer_asked("Set a timer")[0] == 300.0 && timer_asked("countdown").len() == 4
+    assert timer_asked("timer 10") == [600.0] && timer_asked("timer for 10 min") == [600.0] && timer_asked("10 min timer") == [600.0]
+    assert timer_asked("5 min") == [300.0] && timer_asked("1 hour") == [3600.0] && timer_asked("90 sec") == [90.0]
+    // What only looks like it.
+    assert timer_asked("10").len() == 0 && timer_asked("mini").len() == 0 && timer_asked("minecraft").len() == 0 && timer_asked("7 seconds of heaven").len() == 0 && timer_asked("timer app").len() == 0
+}

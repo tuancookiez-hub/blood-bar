@@ -6,6 +6,8 @@ priv const R_APPS: u64 = 1
 priv const R_SETTINGS: u64 = 2
 priv const R_FILES: u64 = 3
 priv const R_WEB: u64 = 4
+/// Other answers of the same kind, such as more lengths of a timer.
+priv const R_MORE: u64 = 5
 pub const RESULT_TABS: str = "All|Apps|Files|Settings|Web"
 /// Room for the list. The panel is always as tall, whatever is in it.
 pub const RESULT_ROOM: f64 = 340.0
@@ -18,7 +20,7 @@ priv const R_ROW: f64 = 34.0
 /// The chosen one: `pick` is what the actions are for, and `at` its place in `found`.
 pub struct Chosen { at: u64, fresh: bool, name: str, what: str, sign: u32, picture: str, pick: Picked }
 pub fn Chosen.new() -> Chosen { Chosen { at: 0, fresh: false, name: "", what: "", sign: 0u32, picture: "", pick: Picked.new() } }
-pub fn result_title(group: u64) -> str { if group == R_BEST { "Best match" } else if group == R_APPS { "Apps" } else if group == R_SETTINGS { "Settings" } else if group == R_FILES { "Files and folders" } else { "Web" } }
+pub fn result_title(group: u64) -> str { if group == R_BEST { "Best match" } else if group == R_APPS { "Apps" } else if group == R_SETTINGS { "Settings" } else if group == R_FILES { "Files and folders" } else if group == R_MORE { "Or" } else { "Web" } }
 /// What of the list fits from `first` on: places in it, and -1 where a title stands. `groups` has the group of each, 0 for one without a title.
 pub fn results_fit(groups: Vec<u64>, first: u64, room: f64) -> (Vec<i64>, f64) {
     let (out, left): (Vec<i64>, f64) = ([], room)
@@ -82,7 +84,7 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
         for (_, name, base) in PLACES { found.push(ANSWER + answers.len()); groups.push(0); answers.push(Answer { text: "$q on $name", sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
     } else {
         // Sums and the like are exactly what was asked for. Otherwise the one with the most points.
-        for i in 0..told { found.push(ANSWER + i); groups.push(R_BEST) }
+        for i in 0..told { found.push(ANSWER + i); groups.push(if i == 0 { R_BEST } else { R_MORE }) }
         let best: u64 = 0
         if told == 0 {
             let most = 0i64
@@ -96,7 +98,7 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
         let sizes: Vec<u64> = [apps.len(), pages.len(), files.len(), web.len()]
         // The best one stands above them already.
         for i in 0..4 { if [R_APPS, R_SETTINGS, R_FILES, R_WEB][i] == best && sizes[i] > 0 { sizes[i] = sizes[i] - 1 } }
-        let share = results_share(sizes, RESULT_ROOM)
+        let share = results_share(sizes, RESULT_ROOM - if told > 1 { R_TITLE + R_ROW * (told - 1).to_f64() } else { 0.0 })
         let lists: Vec<(u64, u64, Vec<Answer>)> = [(R_SETTINGS, share[1], pages), (R_FILES, share[2], files), (R_WEB, share[3], web)]
         if best == R_APPS { found.push(apps[0].1); groups.push(R_BEST) }
         for (g, _, l) in lists { if g == best && l.len() > 0 { found.push(ANSWER + answers.len()); groups.push(R_BEST); answers.push(l[0].clone()) } }
@@ -124,7 +126,7 @@ priv fn results_sheet(b: Bar) -> Sheet {
         let (f, on, best) = (b.start.found[i], i == b.start.chosen, b.start.groups[i] == R_BEST)
         let (text, under, sign, slot): (str, str, u32, u64) = if f >= ANSWER { let a = b.start.answers[f - ANSWER].clone(); (a.text.clone(), a.under.clone(), a.sign, 0) } else { let p = b.start.programs[f].clone(); (p.name.clone(), if best { "App" } else { "" }, 0u32, picture_slot(b, p.id)) }
         if best { rows.push(Row { kind: .Best, id: PROGRAM + f, text, note: under, on, slot, sign }) }
-        else { rows.push(Row { on, sign, ..Row.picture(PROGRAM + f, if under == "" { text } else { "$text     $under" }, slot) }) }
+        else { rows.push(Row { on, sign, ..Row.picture(PROGRAM + f, if under == "" || b.start.groups[i] == R_MORE { text } else { "$text     $under" }, slot) }) }
     }
     if list.len() == 0 { rows.push(Row { kind: .Picture, id: 0, text: if b.start.programs.len() == 0 { "Reading the list\u{2026}" } else if b.start.tab == 2 && !b.conf.files { "Finding files is off in the settings" } else { "Nothing found" }, note: "", on: false }); left = left - R_ROW }
     if left > 0.0 { rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: left }) }
@@ -132,7 +134,7 @@ priv fn results_sheet(b: Bar) -> Sheet {
     rows.push(Row { kind: .StView, id: 0, text: "", note: "", on: false })
     if b.start.view.name != "" && b.start.found.len() > 0 {
         let p = b.start.view.pick.clone()
-        rows.push(Row.button(ST_ACT + P_OPEN, if b.start.view.what == "Sum" { "Copy it" } else { "Open" }))
+        rows.push(Row.button(ST_ACT + P_OPEN, if b.start.view.what == "Sum" { "Copy it" } else if b.start.view.sign == 0xE916u32 { "Start it" } else { "Open" }))
         if p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_ADMIN, "Run as administrator")) }
         if p.file != "" { rows.push(Row.button(ST_ACT + P_FOLDER, "Show its file")) }
         if !p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_COPY, "Copy its path")) }
@@ -165,7 +167,7 @@ priv fn view_look(mut b: Bar) needs { Os, Com, std.Unsafe } {
         let a = b.start.answers[f - ANSWER].clone()
         v.name = a.text.clone()
         v.sign = a.sign
-        v.what = if a.group == R_SETTINGS { "Windows settings" } else if a.group == R_FILES { a.under.clone() } else if a.act.starts_with("copy:") { "Sum" } else if a.act.starts_with("open:http") { "Opens in your browser" } else { "" }
+        v.what = if a.group == R_SETTINGS { "Windows settings" } else if a.group == R_FILES { a.under.clone() } else if a.act.starts_with("copy:") { "Sum" } else if a.act.starts_with("open:http") { "Opens in your browser" } else if a.act.starts_with("timer:") && b.timer_ends > 0.0 { "In place of the one that runs" } else { a.under.clone() }
         if a.group == R_FILES { v.pick = st_picked_file(a.act.replace("open:", "")) }
     }
     b.start.view = v

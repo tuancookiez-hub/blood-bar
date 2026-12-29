@@ -76,5 +76,9 @@ def files(on): subprocess.run([exe, "--quit"]); time.sleep(4); open(HOME + "/set
 # The search in many files waits for a pause, so what it takes is not felt while typing.
 with_ = letters(); typed("report number 77 of 3"); picture("many");  files("off"); without = letters(); picture("none")
 say(f"one letter takes {with_:.0f} ms with 40000 files and {without:.0f} ms without any", start_panel() is not None and with_ < without + 200)
+islands = lambda: len([b for b in boxes() if b[3] - b[1] < 60 and b[2] - b[0] > 30])
+if start_panel(): key(27, 1)
+n = islands(); typed("timer"); picture("timer"); key(13, 3); picture("timer-runs"); say(f"timer and Enter start one on the bar: {n} islands, now {islands()}", islands() > n)
+p = typed("5 min"); picture("five-min"); say("5 min is understood", p is not None); key(27, 1)
 typed("zzqqx"); picture("nothing"); key(27, 1); say("the bar still runs", runs("bloodbar.exe"))
 subprocess.run([exe, "--quit"]); time.sleep(2); print(bad, "bad"); sys.exit(1 if bad else 0)

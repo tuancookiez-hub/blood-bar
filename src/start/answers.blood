@@ -108,10 +108,7 @@ priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
     let (first, last): (Vec<Answer>, Vec<Answer>) = ([], [])
     let q = query.trim().clone()
     if q == "" { return (first, last) }
-    if q.lower().starts_with("timer ") {
-        let n = span_of(q.lower().replace("timer ", ""))
-        if n > 0.0 { first.push(Answer { text: "Start a timer: ${span_words(n)}", sign: 0xE916u32, act: "timer:${n.to_u64()}" }) }
-    }
+    for n in timer_asked(q) { first.push(Answer { text: "Start a timer: ${span_words(n)}", sign: 0xE916u32, act: "timer:${n.to_u64()}", under: "Counts down on the bar" }) }
     // The same, and messages wait until it is over.
     if q.lower().starts_with("focus ") {
         let n = span_of(q.lower().replace("focus ", ""))
