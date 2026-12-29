@@ -15,7 +15,7 @@ def key(*ks):
     for k in reversed(ks): u.keybd_event(k, 0, 2, 0); time.sleep(.04)
 def write(t):
     for c in t: key(ord(c.upper()))
-def clips(): p = [b for b in big() if 600 < b[2] - b[0] < 660 and 440 < b[3] - b[1] < 560]; return p[0] if p else None
+def clips(): p = [b for b in big() if 760 < b[2] - b[0] < 800 and 380 < b[3] - b[1] < 420]; return p[0] if p else None
 
 
 open(HOME + "/settings.txt", "w").write("glass = off\nremember copies = on\nwindows v = off\n")
@@ -23,7 +23,7 @@ subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process WWAHost,Use
 print("screen", screen(1920, 1080)); subprocess.Popen([exe, "--try"]); time.sleep(16)
 subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", "Set-Clipboard -Value 'copied text'"]); time.sleep(1)
 clear(); open_start(); s = there(); click(s[0] + 100, s[1] + 7 + 44 + 17, 2); p = clips(); picture("take-the-key"); say(f"the list opens from Start: {p}", p is not None)
-if p: click(p[0] + 100, p[1] + 7 + 44 + 34 * 8 + 17, 6); picture("key-on")
+if p: click(p[2] - 200, p[1] + 7 + 218 + 17, 6); picture("key-on")
 say(f"the row there takes the key: {wanted('windows v')}", wanted("windows v") == "on")
 click(960, 300, 2); say("a click beside it closes it", clips() is None)
 key(0x5B, 0x56); time.sleep(2); picture("win-v"); say("Win+V opens it", clips() is not None)

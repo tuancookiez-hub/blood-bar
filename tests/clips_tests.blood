@@ -31,3 +31,17 @@ test "an entry has the same mark in every bar" {
     assert clip_mark(words_copied("one")) != clip_mark(words_copied("two")) && clip_mark(words_copied("one")) == clip_mark(words_copied("one"))
 }
 priv fn words_copied(t: str) -> Copied { Copied { text: t.clone(), line: t.clone(), kept: false } }
+test "the kinds of what was copied" {
+    assert looks_code("fn main() {}") && looks_code("git log --oneline") && looks_code("{ \"name\": \"x\", \"n\": 1 }") && looks_code("let a = 1;\nlet b = a;")
+    assert !looks_code("See you at 5 (maybe)") && !looks_code("https://a.com/x?a=1;b=2") && !looks_code("Milk, eggs and bread")
+    let link = Copied { text: "https://a.com", line: "https://a.com", kept: true }
+    assert clip_fits(link, 0) && clip_fits(link, 1) && clip_fits(link, 2) && !clip_fits(link, 3) && !clip_fits(link, 4)
+    assert text_size("a\r\nbc") == "2 lines, 3 signs" && text_size("a") == "1 line, 1 sign"
+}
+test "a long text is broken into lines for the view" {
+    assert view_lines("\n\none two three four", 10, 5) == ["one two", "three four"]
+    let l = view_lines("a\nb\nc\nd", 10, 2)
+    assert l.len() == 2 && l[1] == "b \u{2026}"
+    // Without spaces, and twice as wide.
+    assert view_lines("abcdefghijkl", 5, 9).len() == 3 && view_lines("\u{6211}\u{71AC}\u{4E86}\u{4E00}\u{6574}\u{591C}", 6, 9).len() == 2 && view_lines("", 5, 9).len() == 0
+}

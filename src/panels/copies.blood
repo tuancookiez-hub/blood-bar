@@ -28,6 +28,7 @@ priv const CO: u64 = 5004000
 priv const CO_PICTURES_ON: u64 = CO + 1
 priv const CO_FILES_ON: u64 = CO + 2
 priv const CO_LAST: u64 = CO + 3
+priv const CO_TAB: u64 = CO + 4
 /// Places for small pictures at the end of the icons.
 priv const CO_SLOT: u64 = 192
 priv const CO_SLOTS: u64 = 12
@@ -68,6 +69,7 @@ priv fn co_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
 priv fn co_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == CO_PICTURES_ON { b.conf.flip("copied pictures", false) } else if id == CO_FILES_ON { b.conf.flip("copied files", false) }
+    else if id == CO_TAB { b.clips.tab = k; b.clips.chosen = 0; b.clips.first = 0 }
     else if id == CO_LAST && k < CLIPS_CHOICES.len() { b.conf.put("copies kept", "${CLIPS_CHOICES[k]}") }
     clip_limit(mut b.clips.list, CLIPS_CHOICES[clips_choice(b.conf)])
     b.co.next = 0.0
@@ -101,7 +103,7 @@ priv fn co_read(mut b: Bar) -> Option<Copied> needs { Clip, Look, Os, CoOs, std.
     if files && !drawn && Clip.has(15u32) != 0i32 { return co_read_files(b.s.m) }
     if Clip.has(13u32) != 0i32 {
         let t = clip_text()
-        return if t.trim() == "" { .None } else { .Some(Copied { text: t, line: one_line(t), kept: false }) }
+        return if t.trim() == "" { .None } else { .Some(Copied { text: t, line: one_line(t), kept: false, note: text_size(t), code: looks_code(t) }) }
     }
     if drawn { co_read_picture(mut b) } else { .None }
 }

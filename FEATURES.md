@@ -13,7 +13,7 @@ The app connects to the internet for one thing, the weather, which is off until 
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 122 feature lines, 116 planned and 6 left out. Of the 116, 36 are tried, 77 are built but not fully tried, and 3 are untried.
+Total: 123 feature lines, 118 planned and 5 left out. Of the 118, 36 are tried, 79 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -146,7 +146,8 @@ Total: 122 feature lines, 116 planned and 6 left out. Of the 116, 36 are tried, 
 
 | Done | Feature |
 |---|---|
-| [~] | Texts, links, colours, files, pictures; search and filter |
+| [~] | Texts, links, code, colours, files, pictures; search, and tabs for the pinned ones, links, code and pictures |
+| [~] | A view of the chosen one: its beginning or its picture, what it is, how long, and when it was copied |
 | [~] | Paste where you were typing, copy only (with a button on each entry), keep, delete, clear |
 | [~] | Choose how many are remembered (5, 10, 20 or 60), and whether pictures are, in the panel itself; on every screen |
 | [~] | Drag items into any program |

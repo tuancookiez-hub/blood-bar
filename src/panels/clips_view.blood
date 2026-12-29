@@ -1,0 +1,99 @@
+/// What the chosen entry of the clipboard list is: its beginning or its picture, what kind, how much and since when. And the kinds one can
+/// choose from.
+namespace bloodbar
+
+pub const CLIPS_TABS: str = "All|Pinned|Links|Code|Pictures"
+/// How tall the view is with everything under it, so that both columns end together.
+pub const CLIP_VIEW: f64 = 252.0
+priv const VIEW_FACTS: f64 = 74.0
+priv const VIEW_LINE: f64 = 16.0
+
+pub fn is_link(line: str) -> bool { (line.starts_with("https://") || line.starts_with("http://")) && !line.contains(" ") }
+/// Does an entry belong under this tab?
+pub fn clip_fits(c: Copied, tab: u64) -> bool {
+    if tab == 1 { c.kept } else if tab == 2 { c.what == CO_TEXT && is_link(c.line) } else if tab == 3 { c.what == CO_TEXT && c.code } else if tab == 4 { c.what == CO_PICTURE } else { true }
+}
+/// A guess, for a tab and a sign: does it look like something a program or a terminal reads?
+pub fn looks_code(text: str) -> bool {
+    let t = text.trim()
+    if is_link(t) { return false }
+    for w in ["fn ", "pub fn ", "def ", "function ", "#include", "SELECT ", "git ", "npm ", "#!/", "<?xml", "<!DOCTYPE"] { if t.starts_with(w) { return true } }
+    let n: u64 = 0
+    if t.contains("{") && t.contains("}") { n = n + 1 }
+    if t.ends_with(";") || t.contains(";\n") || t.contains(";\r") { n = n + 1 }
+    for w in ["=>", "->", "==", "()", "</", " = ", "\": "] { if t.contains(w) { n = n + 1 } }
+    if t.contains("\n    ") || t.contains("\n\t") { n = n + 1 }
+    n >= 2
+}
+/// "3 lines, 103 signs"
+pub fn text_size(t: str) -> str {
+    let (lines, all) = (1u64, 0u64)
+    for c in signs(t) { if c == 10u32 { lines = lines + 1 } else if c != 13u32 { all = all + 1 } }
+    "$lines line${if lines == 1 { "" } else { "s" }}, $all sign${if all == 1 { "" } else { "s" }}"
+}
+priv fn signs_text(l: Vec<u32>, from: u64, to: u64) -> str { let t = ""; for i in from..to { t.push_scalar(l[i]) }; t }
+/// The beginning of a text in at most `most` lines of `across` signs. Chinese and the like are twice as wide.
+pub fn view_lines(t: str, across: u64, most: u64) -> Vec<str> {
+    let (out, line, wide, i): (Vec<str>, Vec<u32>, u64, u64) = ([], [], 0, 0)
+    while i < t.len() {
+        let d = std.text.decode_char(t, i)
+        i = i + d.len
+        let c: u32 = d.c
+        if c == 13u32 { continue }
+        if c == 10u32 {
+            // Empty lines at the beginning say nothing.
+            if line.len() > 0 || out.len() > 0 { out.push(signs_text(line, 0, line.len())) }
+            line.clear()
+            wide = 0
+        } else {
+            if c == 9u32 { line.push(32u32); c = 32u32; wide = wide + 1 }
+            line.push(c)
+            wide = wide + if c >= 0x2E80u32 { 2 } else { 1 }
+            if wide > across {
+                // Between two words, when there is a place for that in the second half.
+                let cut = line.len() - 1
+                for k in line.len() / 2..line.len() { if line[k] == 32u32 { cut = k } }
+                out.push(signs_text(line, 0, cut))
+                let rest: Vec<u32> = []
+                for k in cut..line.len() { if k > cut || line[k] != 32u32 { rest.push(line[k]) } }
+                line = rest
+                wide = 0
+                for v in line { wide = wide + if v >= 0x2E80u32 { 2 } else { 1 } }
+            }
+        }
+        if out.len() >= most { if i < t.len() || line.len() > 0 { out[most - 1].push(" \u{2026}") }; return out }
+    }
+    if line.len() > 0 { out.push(signs_text(line, 0, line.len())) }
+    out
+}
+priv fn view_kind(c: Copied) -> str {
+    if c.what == CO_PICTURE { "Picture" } else if c.what == CO_FILES { "Files" } else if is_link(c.line) { "Link" } else if c.line.len() == 7 && c.line.starts_with("#") { "Colour" } else if c.code { "Code" } else { "Text" }
+}
+priv fn view_draw(mut b: Bar, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, Os, std.Unsafe } {
+    let tall = h - VIEW_FACTS
+    b.s.block(x - 8.0, y + 4.0, w + 16.0, tall - 4.0, inner_round(b.goo.round, INSET), fade(0x40000000u32, k))
+    // The one under the pointer, or else the chosen one.
+    let at = b.clips.chosen
+    if b.hover is .Some(n) && n < b.sheet.two { let id = row_of(b, n).id; if id >= CLIP && id < CLIP + 1000 { at = id - CLIP } }
+    if at >= b.clips.found.len() { return }
+    let c = b.clips.list[b.clips.found[at]].clone()
+    if c.what == CO_PICTURE {
+        let slot = co_slot(b, co_key(c))
+        let shape = c.wide.to_f64() / std.f64.max(c.tall.to_f64(), 1.0)
+        let fw = std.f64.min(std.f64.min(w - 8.0, (tall - 24.0) * shape), c.wide.to_f64())
+        if slot != 0 && b.s.icons[slot] != 0 { co_face(b.s, slot, x + (w - fw) / 2.0, y + 2.0 + (tall - fw / shape) / 2.0, fw, fw / shape, k) }
+    } else {
+        let t = c.text.clone()
+        if c.what == CO_FILES { t = ""; for p in c.text.split("\n") { t.push(co_name(p).0); t.push("\n") } }
+        let lines = view_lines(t, 42, ((tall - 20.0) / VIEW_LINE).to_u64())
+        for i in 0..lines.len() { b.s.write(x + 2.0, y + 11.0 + VIEW_LINE * i.to_f64(), w - 4.0, VIEW_LINE, 12.0, 400i32, 0i32, fade(BONE, k), lines[i]) }
+    }
+    let when = ago(b.s.now() - c.at)
+    let much = if c.what == CO_PICTURE { "${c.wide} x ${c.tall}, ${c.note}" } else if c.what == CO_FILES { let n = c.text.split("\n").len(); "$n file${if n == 1 { "" } else { "s" }}" } else { c.note.clone() }
+    let facts: Vec<(str, str)> = [("Type", view_kind(c)), ("Size", much), ("Copied", if when == "now" { "Just now" } else { "$when ago" })]
+    for i in 0..3u64 {
+        let q = y + tall + 5.0 + 21.0 * i.to_f64()
+        b.s.write(x, q, 80.0, 20.0, 12.0, 400i32, 0i32, fade(DIM, k), facts[i].0)
+        b.s.write(x + 80.0, q, w - 80.0, 20.0, 12.0, 600i32, 2i32, fade(BONE, k), facts[i].1)
+    }
+}
