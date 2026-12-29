@@ -38,17 +38,24 @@ pub fn fat_at(p: Panel, x: f64) -> f64 { std.f64.clamp((x - (p.x - p.half + 18.0
 priv fn qk_focused(b: Bar) -> bool { b.timer_ends > 0.0 && b.dy.focus }
 
 priv fn qk_tile(b: Bar, n: u64) -> QkTile {
+    let t = qk_original_tile(b, n)
+    t.title = ui_label(b.conf, t.title)
+    if n == QK_NET || n == QK_PLAN { t.sub = ui_label(b.conf, t.sub) }
+    t
+}
+
+priv fn qk_original_tile(b: Bar, n: u64) -> QkTile {
     if n == QK_NET { return QkTile { sign: 0xE701u32, title: "Network", sub: "Choose a network", act: QK_NET } }
     if n == QK_TOOTH {
         let device = ""
         for d in b.st.paired { if d.1 && device == "" { device = d.0.clone() } }
-        let tooth = if b.quick.tooth == 0 { "Not available" } else if !b.quick.tooth_on { "Off" } else if device != "" { device } else { "On" }
+        let tooth = if b.quick.tooth == 0 { ui_label(b.conf, "Not available") } else if !b.quick.tooth_on { ui_label(b.conf, "Off") } else if device != "" { device } else { ui_label(b.conf, "On") }
         return QkTile { sign: 0xE702u32, title: "Bluetooth", sub: tooth, on: b.quick.tooth != 0 && b.quick.tooth_on, act: if b.quick.tooth == 0 { QK_TOOTH_SET } else { QK_TOOTH }, more: QK_TOOTH_SET }
     }
     if n == QK_MUTE {
-        let out = "No output"
+        let out = ui_label(b.conf, "No output")
         for o in b.sound.outputs { if o.id == b.sound.device { out = o.name.clone() } }
-        return QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { "Muted" } else { out }, on: !b.sound.muted, act: QK_MUTE, more: QK_SOUND }
+        return QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { ui_label(b.conf, "Muted") } else { out }, on: !b.sound.muted, act: QK_MUTE, more: QK_SOUND }
     }
     if n == QK_PLAN {
         let plan = if b.quick.plan < 3 { ["Saver", "Balanced", "Fast"][b.quick.plan].clone() } else { "Your own" }

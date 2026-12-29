@@ -1,0 +1,33 @@
+namespace bloodbar
+
+test "language survives settings round trips and defaults to English" {
+    let c = Config.read(["glass = on", "x font = Georgia"])
+    assert !chinese(c) && language_row(c, PICK_LANGUAGE).slot == 0
+    set_language(mut c, 1)
+    let d = Config.read(c.lines())
+    assert chinese(d) && d.glass && d.get("font", "") == "Georgia"
+    assert language_row(d, BR_LANGUAGE).slot == 1
+    set_language(mut d, 0)
+    assert !chinese(Config.read(d.lines()))
+    assert !chinese(Config.read(["x language = unknown"]))
+}
+
+test "Chinese labels preserve commands and choice positions" {
+    let c = Config.read(["x language = zh-cn"])
+    for page in PAGES_OF { assert ui_label(c, page.1) != page.1 }
+    for (en, zh) in UI_ZH { assert en.split("|").len() == zh.split("|").len() }
+    let s = Sheet { which: .Build, rows: [chips(BR_NAV, "Back|Done|Next")], wide: 800.0, from: 0.0 }
+    let r = ui_row(c, s, 0)
+    assert r.id == BR_NAV && r.note == "上一步|完成|下一步"
+    assert s.rows[0].note == "Back|Done|Next"
+    assert ui_row(Config.new(), s, 0).note == "Back|Done|Next"
+}
+
+test "account names and clipboard text stay literal" {
+    let c = Config.read(["x language = zh-cn"])
+    let s = Sheet { which: .Settings, rows: [pick(OP_SEAT, "Clock", "On the bar|In its panel", 1)], wide: 720.0, from: 0.0 }
+    let r = ui_row(c, s, 0)
+    assert r.text == "Clock" && r.note == "任务栏|面板" && r.slot == 1
+    s.which = .Clips
+    assert ui_row(c, s, 0).note == "On the bar|In its panel"
+}

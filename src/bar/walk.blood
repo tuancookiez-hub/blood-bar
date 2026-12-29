@@ -34,9 +34,9 @@ priv fn on_off(on: bool) -> str { if on { "on" } else { "off" } }
 
 priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
     let (x, w, y, down) = (p.x - p.half + 18.0 + s.nav, p.half * 2.0 - 36.0 - s.nav, p.y - p.tall + RIM, lift(b, p.y))
-    if s.nav > 0.0 { for k in 0..PAGES_OF.len() { out.push(Stop { name: both_words(PAGES_OF[k].1, if k == b.page { "\u{2713}" } else { "" }), x: p.x - p.half + NAV / 2.0, y: y + 40.0 + NAV_ITEM * (k.to_f64() + 0.5) + down }) } }
+    if s.nav > 0.0 { for k in 0..PAGES_OF.len() { out.push(Stop { name: both_words(ui_label(b.conf, PAGES_OF[k].1), if k == b.page { "\u{2713}" } else { "" }), x: p.x - p.half + NAV / 2.0, y: y + 40.0 + NAV_ITEM * (k.to_f64() + 0.5) + down }) } }
     for i in 0..s.rows.len() {
-        let r = s.rows[i].clone()
+        let r = ui_row(b.conf, s, i)
         if s.two > 0 && (i == 0 || i == s.two) { let q = s.part(p, i); x = q.x - q.half + 18.0; w = q.half * 2.0 - 36.0; y = p.y - p.tall + RIM }
         let mid = y + r.tall() / 2.0 + down
         y = y + r.tall()
