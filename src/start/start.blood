@@ -171,13 +171,13 @@ priv fn start_pins(b: Bar) -> Vec<u64> {
 }
 priv fn tiles(id: u64) -> Row { Row { kind: .Tiles, id, text: "", note: "", on: false } }
 priv fn grid_sheet(b: Bar) -> Sheet {
-    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: "", note: "Search apps, settings and the web", on: false }]
-    rows.push(Row { sign: 0xE77Fu32, note: if !b.conf.clips { "Off" } else if b.conf.clips_key { "Win+V" } else { "" }, ..Row.picture(CLIPS_OPEN, "Clipboard: what you copied earlier", 0) })
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: "", note: ui_label(b.conf, "Search apps, settings and the web"), on: false }]
+    rows.push(Row { sign: 0xE77Fu32, note: if !b.conf.clips { ui_label(b.conf, "Off") } else if b.conf.clips_key { "Win+V" } else { "" }, ..Row.picture(CLIPS_OPEN, ui_label(b.conf, "Clipboard: what you copied earlier"), 0) })
     let pins = start_pins(b).len()
-    if pins > 0 { rows.push(Row.title("Pinned")) }
+    if pins > 0 { rows.push(Row.title(ui_label(b.conf, "Pinned"))) }
     for k in 0..(pins + ACROSS - 1) / ACROSS { rows.push(tiles(TILE_PINS + k)) }
     for r in st_recent_rows(b) { rows.push(r.clone()) }
-    if b.op.all_apps { rows.push(Row.title("All apps")) }
+    if b.op.all_apps { rows.push(Row.title(ui_label(b.conf, "All apps"))) }
     for k in 0..if b.op.all_apps { st_deep(b) } else { 0 } { rows.push(tiles(TILE_ALL + k)) }
     // The menu of the power button needs room above it.
     let tall = 0.0

@@ -47,6 +47,11 @@ priv const TIME_WORDS: Vec<str> = ["min", "mins", "minute", "minutes", "h", "hou
 /// The seconds that are asked for in Start: `timer` alone offers a few lengths, `timer 10`, `10 min timer` and `10 min` are one.
 pub fn timer_asked(query: str) -> Vec<f64> {
     let t = query.trim().lower()
+    for w in ["计时器", "倒计时"] {
+        if t == w { t = "timer" }
+        else if t.starts_with(w) { t = "timer ${t.replace(w, "").trim()}" }
+    }
+    t = t.replace("小时", "h ").replace("分钟", "min ").replace("秒", "sec ").trim().clone()
     for w in ["set a timer", "start a timer", "set timer", "start timer", "countdown", "timers"] { if t == w || t.starts_with("$w ") { t = t.replace(w, "timer") } }
     if t == "timer" || t == "timer for" { return [for_minutes(5), for_minutes(15), for_minutes(25), for_minutes(60)] }
     let rest = ""
@@ -99,10 +104,10 @@ priv fn timer_rows(b: Bar) -> Vec<Row> needs { Os, Look, std.Unsafe } {
     if b.timer_ends > 0.0 {
         let rest = timer_rest(b)
         let ends = (minute_now(b.s) + (rest / 60.0 + 0.5).to_i64()) % 1440i64
-        let title = if b.timer_held > 0.0 { "Timer, paused" } else { "Timer, until about ${clock_words(ends, b.dy.twelve)}" }
-        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop"), Row.switch(DY_QUIET, "Hold back messages while it runs", dy_quiet(b))]
+        let title = if chinese(b.conf) { if b.timer_held > 0.0 { "计时已暂停" } else { "计时约于 ${clock_words(ends, b.dy.twelve)} 结束" } } else if b.timer_held > 0.0 { "Timer, paused" } else { "Timer, until about ${clock_words(ends, b.dy.twelve)}" }
+        return [Row.text(title, time_left(std.f64.ceil(rest))), chips(TIMER, if chinese(b.conf) { "−1分钟|+1分钟|+5分钟|${if b.timer_held > 0.0 { "继续" } else { "暂停" }}|停止" } else { "\u{2212}1 min|+1 min|+5 min|${if b.timer_held > 0.0 { "Go on" } else { "Pause" }}|Stop" }), Row.switch(DY_QUIET, ui_label(b.conf, "Hold back messages while it runs"), dy_quiet(b))]
     }
-    let rows: Vec<Row> = [Row.text("Start a timer", "counts down on the bar"), chips(TIMER, "5 min|15 min|25 min|60 min|Custom"), Row.switch(DY_QUIET, "Hold back messages while it runs", dy_quiet(b))]
+    let rows: Vec<Row> = [Row.text(ui_label(b.conf, "Start a timer"), ui_label(b.conf, "counts down on the bar")), chips(TIMER, ui_label(b.conf, "5 min|15 min|25 min|60 min|Custom")), Row.switch(DY_QUIET, ui_label(b.conf, "Hold back messages while it runs"), dy_quiet(b))]
     if b.dial_open { rows.push(Row { kind: .Dial, id: DIAL, text: "", note: "", on: false }) }
     rows
 }

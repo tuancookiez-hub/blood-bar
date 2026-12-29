@@ -63,3 +63,31 @@ test "quota forecasts and checks update in Chinese" {
     assert quota_pace(Quota { used: 75.0, ends: 9000.0, minutes: 300.0 }, 0.0, true) == "50分钟后用完"
     assert quota_pace(Quota { used: 100.0, ends: 9000.0, minutes: 300.0 }, 0.0, true) == "已用完"
 }
+
+test "Chinese settings and app matches preserve launch targets" {
+    for (query, page) in [("深色模式", "Colours"), ("显示", "Display"), ("任务栏", "Taskbar"), ("蓝牙", "Bluetooth and devices")] {
+        let hits = settings_in(query, [], 0.0, true)
+        assert hits.len() > 0 && hits[0].text == zh_label(page)
+        assert hits[0].act == settings_find(page, [], 0.0)[0].act
+    }
+    assert fit_of("微信", "微信") > fit_of("微信", "企业微信")
+    assert settings_in("dark mode", [], 0.0, true)[0].text == "颜色"
+}
+
+test "Chinese timers keep exact seconds and leave web input alone" {
+    assert timer_asked("计时器").len() == 4
+    assert timer_asked("倒计时10") == [600.0]
+    assert timer_asked("1小时30分钟") == [5400.0]
+    let (a, web) = answers_in("5分钟20秒", true)
+    assert a[0].act == "timer:320" && a[0].text == "启动计时器：5分钟20秒"
+    assert web[0].text.contains("5分钟20秒")
+    assert timer_asked("5分钟教程").len() == 0
+}
+
+test "Chinese weather and tabs distinguish clear skies from clearing data" {
+    let c = Config.read(["x language = zh-cn"])
+    assert ui_sky(c, 0, false) == "晴" && ui_label(c, "Clear") == "清除"
+    assert ui_sky(Config.new(), 0, false) == "Clear"
+    assert ui_label(c, CLIPS_TABS) == "全部|已固定|链接|代码|图片"
+    assert ui_label(c, RESULT_TABS) == "全部|应用|文件|设置|网页"
+}

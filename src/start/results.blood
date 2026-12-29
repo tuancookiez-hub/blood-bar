@@ -66,11 +66,11 @@ pub fn results_share(sizes: Vec<u64>, room: f64) -> Vec<u64> {
 priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
     let (q, tab, now) = (b.start.query.trim().clone(), b.start.tab, date_now(b.s))
     let (own, seen) = (b.start.own.clone(), b.start.seen.clone())
-    let (answers, last) = answers_for(q)
+    let (answers, last) = answers_in(q, chinese(b.conf))
     for a in op_focus(b) { answers.push(a.clone()) }
     let told = answers.len()
     let apps = find_best(b.start.programs, own, seen, q, now)
-    let pages = settings_find(q, own, now)
+    let pages = settings_in(q, own, now, chinese(b.conf))
     if apps.len() == 0 && pages.len() == 0 && told == 0 { apps = find_near(b.start.programs, own, seen, q, now) }
     // With few of them also those that nearly fit.
     if told == 0 && apps.len() > 0 && apps.len() < 5 { for h in find_near(b.start.programs, own, seen, q, now) { if !apps.any({ a => a.1 == h.1 }) { apps.push(h) } } }
@@ -81,7 +81,7 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
     else if tab == 3 { for a in pages { found.push(ANSWER + answers.len()); groups.push(0); answers.push(a.clone()) } }
     else if tab == 4 {
         for a in last { found.push(ANSWER + answers.len()); groups.push(0); answers.push(op_search(b, a)) }
-        for (_, name, base) in PLACES { found.push(ANSWER + answers.len()); groups.push(0); answers.push(Answer { text: "$q on $name", sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
+        for (_, name, base) in PLACES { found.push(ANSWER + answers.len()); groups.push(0); answers.push(Answer { text: if chinese(b.conf) { "在 $name 搜索 $q" } else { "$q on $name" }, sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
     } else {
         // Sums and the like are exactly what was asked for. Otherwise the one with the most points.
         for i in 0..told { found.push(ANSWER + i); groups.push(if i == 0 { R_BEST } else { R_MORE }) }
@@ -94,7 +94,7 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
             if best == 0 { best = R_WEB }
         }
         let web = [op_search(b, a) for a in last]
-        for (_, name, base) in PLACES { web.push(Answer { text: "$q on $name", sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
+        for (_, name, base) in PLACES { web.push(Answer { text: if chinese(b.conf) { "在 $name 搜索 $q" } else { "$q on $name" }, sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
         let sizes: Vec<u64> = [apps.len(), pages.len(), files.len(), web.len()]
         // The best one stands above them already.
         for i in 0..4 { if [R_APPS, R_SETTINGS, R_FILES, R_WEB][i] == best && sizes[i] > 0 { sizes[i] = sizes[i] - 1 } }
@@ -117,32 +117,32 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
 
 // ---- showing ----
 priv fn results_sheet(b: Bar) -> Sheet {
-    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.start.query.clone(), note: "Type to search", on: false }]
-    rows.push(Row { kind: .Chips, id: ST_TAB, text: "", note: RESULT_TABS, on: false, slot: b.start.tab + 1 })
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.start.query.clone(), note: ui_label(b.conf, "Type to search"), on: false }]
+    rows.push(Row { kind: .Chips, id: ST_TAB, text: "", note: ui_label(b.conf, RESULT_TABS), on: false, slot: b.start.tab + 1 })
     let (list, left) = results_fit(b.start.groups, b.start.first, RESULT_ROOM)
     for n in 0..list.len() {
-        if list[n] < 0i64 { rows.push(Row.title(result_title(b.start.groups[list[n + 1].to_u64()]))); continue }
+        if list[n] < 0i64 { rows.push(Row.title(ui_label(b.conf, result_title(b.start.groups[list[n + 1].to_u64()])))); continue }
         let i = list[n].to_u64()
         let (f, on, best) = (b.start.found[i], i == b.start.chosen, b.start.groups[i] == R_BEST)
-        let (text, under, sign, slot): (str, str, u32, u64) = if f >= ANSWER { let a = b.start.answers[f - ANSWER].clone(); (a.text.clone(), a.under.clone(), a.sign, 0) } else { let p = b.start.programs[f].clone(); (p.name.clone(), if best { "App" } else { "" }, 0u32, picture_slot(b, p.id)) }
+        let (text, under, sign, slot): (str, str, u32, u64) = if f >= ANSWER { let a = b.start.answers[f - ANSWER].clone(); (a.text.clone(), if a.group == R_FILES { a.under.clone() } else { ui_label(b.conf, a.under) }, a.sign, 0) } else { let p = b.start.programs[f].clone(); (p.name.clone(), if best { ui_label(b.conf, "App") } else { "" }, 0u32, picture_slot(b, p.id)) }
         if best { rows.push(Row { kind: .Best, id: PROGRAM + f, text, note: under, on, slot, sign }) }
         else { rows.push(Row { on, sign, ..Row.picture(PROGRAM + f, if under == "" || b.start.groups[i] == R_MORE { text } else { "$text     $under" }, slot) }) }
     }
-    if list.len() == 0 { rows.push(Row { kind: .Picture, id: 0, text: if b.start.programs.len() == 0 { "Reading the list\u{2026}" } else if b.start.tab == 2 && !b.conf.files { "Finding files is off in the settings" } else { "Nothing found" }, note: "", on: false }); left = left - R_ROW }
+    if list.len() == 0 { rows.push(Row { kind: .Picture, id: 0, text: if b.start.programs.len() == 0 { ui_label(b.conf, "Reading the list\u{2026}") } else if b.start.tab == 2 && !b.conf.files { ui_label(b.conf, "Finding files is off in the settings") } else { ui_label(b.conf, "Nothing found") }, note: "", on: false }); left = left - R_ROW }
     if left > 0.0 { rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: left }) }
     let two = rows.len()
     rows.push(Row { kind: .StView, id: 0, text: "", note: "", on: false })
     if b.start.view.name != "" && b.start.found.len() > 0 {
         let p = b.start.view.pick.clone()
-        rows.push(Row.button(ST_ACT + P_OPEN, if b.start.view.what == "Sum" { "Copy it" } else if b.start.view.sign == 0xE916u32 { "Start it" } else { "Open" }))
-        if p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_ADMIN, "Run as administrator")) }
-        if p.file != "" { rows.push(Row.button(ST_ACT + P_FOLDER, "Show its file")) }
-        if !p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_COPY, "Copy its path")) }
+        rows.push(Row.button(ST_ACT + P_OPEN, if b.start.view.what == "Sum" { ui_label(b.conf, "Copy it") } else if b.start.view.sign == 0xE916u32 { ui_label(b.conf, "Start it") } else { ui_label(b.conf, "Open") }))
+        if p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_ADMIN, ui_label(b.conf, "Run as administrator"))) }
+        if p.file != "" { rows.push(Row.button(ST_ACT + P_FOLDER, ui_label(b.conf, "Show its file"))) }
+        if !p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_COPY, ui_label(b.conf, "Copy its path"))) }
         if p.program && p.key != "" {
-            rows.push(Row.button(ST_ACT + if is_pinned(b, p.key) { P_UNPIN } else { P_PIN }, if is_pinned(b, p.key) { "Unpin from this bar" } else { "Pin to this bar" }))
-            rows.push(Row.button(ST_ACT + P_START, if op_in_start(b, p.key) { "Unpin from Start" } else { "Pin to Start" }))
+            rows.push(Row.button(ST_ACT + if is_pinned(b, p.key) { P_UNPIN } else { P_PIN }, if is_pinned(b, p.key) { ui_label(b.conf, "Unpin from this bar") } else { ui_label(b.conf, "Pin to this bar") }))
+            rows.push(Row.button(ST_ACT + P_START, if op_in_start(b, p.key) { ui_label(b.conf, "Unpin from Start") } else { ui_label(b.conf, "Pin to Start") }))
         }
-        if p.program { rows.push(Row.button(ST_ACT + P_REMOVE, if b.st.sure > 0.0 && b.picked.launch == p.launch { "Press again to uninstall" } else { "Uninstall" })) }
+        if p.program { rows.push(Row.button(ST_ACT + P_REMOVE, if b.st.sure > 0.0 && b.picked.launch == p.launch { ui_label(b.conf, "Press again to uninstall") } else { ui_label(b.conf, "Uninstall") })) }
     }
     Sheet { which: .Start, rows, wide: 620.0, from: start_x(b), two, beside: BESIDE }
 }
@@ -188,7 +188,7 @@ priv fn view_draw_chosen(mut b: Bar, x: f64, w: f64, y: f64, red: u32, k: f64) n
     if v.name == "" || b.start.found.len() == 0 { return }
     if v.picture != "" { if k > 0.4 { b.s.icon(picture_slot(b, v.picture), x + w / 2.0 - 28.0, y + 22.0, 56.0, k) } } else { b.s.sign(x + w / 2.0 - 24.0, y + 28.0, 44.0, fade(red, k), v.sign) }
     b.s.write(x, y + 90.0, w, 24.0, 15.0, 600i32, 1i32, fade(BONE, k), v.name)
-    b.s.write(x, y + 114.0, w, 20.0, 12.0, 400i32, 1i32, fade(DIM, k), v.what)
+    b.s.write(x, y + 114.0, w, 20.0, 12.0, 400i32, 1i32, fade(DIM, k), if v.pick.file != "" { v.what.clone() } else { ui_label(b.conf, v.what) })
 }
 priv fn best_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, red: u32, k: f64) needs { Com, std.Unsafe } {
     if r.on { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }

@@ -235,7 +235,7 @@ priv fn co_slot(b: Bar, key: str) -> u64 { for i in 0..CO_SLOTS { if b.co.faces[
 /// `level` is how much wider than tall a picture is, and 0 for files.
 priv fn co_entry(b: Bar, c: Copied, id: u64, on: bool) -> Row {
     let level = if c.what == CO_PICTURE { c.wide.to_f64() / c.tall.to_f64() } else { 0.0 }
-    Row { kind: .CoRow, id, text: c.line.clone(), note: if c.gone { "Not there any more" } else { c.note.clone() }, on, slot: co_slot(b, co_key(c)), level, sign: if c.kept { 0xE718u32 } else { 0u32 } }
+    Row { kind: .CoRow, id, text: if chinese(b.conf) && c.what == CO_PICTURE { "图片 ${c.wide} × ${c.tall}" } else { c.line.clone() }, note: if c.gone { ui_label(b.conf, "Not there any more") } else { c.note.clone() }, on, slot: co_slot(b, co_key(c)), level, sign: if c.kept { 0xE718u32 } else { 0u32 } }
 }
 /// A picture is as tall as two others. Below 0 it is the colour under the pointer, which also fits into the bar itself.
 priv fn co_tall(r: Row) -> f64 { if r.level > 0.0 { 68.0 } else if r.level < 0.0 { HALF * 2.0 - RIM * 2.0 } else { 34.0 } }
