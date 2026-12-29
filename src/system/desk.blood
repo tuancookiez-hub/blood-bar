@@ -262,20 +262,36 @@ pub fn open_as(s: Screen, verb: str, what: str, args: str) -> bool needs { Shell
 }
 pub fn open_file(s: Screen, what: str) -> bool needs { Shell, std.Unsafe } { let _ = put_text(s.m + 1024, 1000, what); Shell.run(0, 0, s.m + 1024, 0, 0, 1i32) > 32i64 }
 
-/// Is a game or a film filling the main screen?
-pub fn covered(s: Screen) -> bool needs { Os, Shell, std.Unsafe } {
-    let (h, m) = (Shell.front(), s.m)
-    if h == 0 || Shell.rect(h, m + 64) == 0i32 { return false }
+/// Is a game or a film filling the screen of this bar? It still does while the window in front is on another screen.
+pub fn covered(mut s: Screen) -> bool needs { Os, Shell, std.Unsafe } {
+    let h = Shell.front()
+    let how = if h != 0 && (h == s.input || h == s.shown) { 0 } else { screen_filled(s, h) }
+    if how == 1 { s.film = h; return true }
+    if s.film == 0 { return false }
+    if how == 2 && Shell.visible(s.film) != 0i32 && Shell.small(s.film) == 0i32 && screen_filled(s, s.film) == 1 { return true }
+    s.film = 0
+    false
+}
+/// 1 when this window fills the screen, 0 when it is another window there, 2 when it is none or somewhere else.
+priv fn screen_filled(s: Screen, h: u64) -> u64 needs { Os, Shell, std.Unsafe } {
+    let m = s.m
+    if h == 0 || Shell.rect(h, m + 64) == 0i32 { return 2 }
     let _ = Shell.class_of(h, m + 1024, 64i32)
     let class = get_text(m + 1024, 64)
-    if class == "Progman" || class == "WorkerW" { return false }
+    if class == "Progman" || class == "WorkerW" { return 2 }
     // A tool window is no game: screenshot programs lay one over the screen while a part of it is chosen.
-    if (Shell.long(h, -20i32) & 0x80i64) != 0i64 { return false }
+    if (Shell.long(h, -20i32) & 0x80i64) != 0i64 { return 2 }
     put(m, 40u32)
     let _ = Os.monitor_info(s.monitor(), m)
+    filled_by([get_i(m + 64), get_i(m + 68), get_i(m + 72), get_i(m + 76)], [get_i(m + 4), get_i(m + 8), get_i(m + 12), get_i(m + 16)])
+}
+/// The same for the edges alone: left, top, right and bottom of the window and of the screen.
+pub fn filled_by(w: Vec<i32>, s: Vec<i32>) -> u64 {
+    let (x, y) = ((w[0] + w[2]) / 2i32, (w[1] + w[3]) / 2i32)
+    if x < s[0] || x >= s[2] || y < s[1] || y >= s[3] { return 2 }
     // A maximised window hangs over the edges a little, and for a moment over the bar too while the Windows taskbar goes.
-    if get_i(m + 64) < get_i(m + 4) && get_i(m + 68) < get_i(m + 8) { return false }
-    get_i(m + 64) <= get_i(m + 4) && get_i(m + 68) <= get_i(m + 8) && get_i(m + 72) >= get_i(m + 12) && get_i(m + 76) >= get_i(m + 16)
+    if w[0] < s[0] && w[1] < s[1] { return 0 }
+    if w[0] <= s[0] && w[1] <= s[1] && w[2] >= s[2] && w[3] >= s[3] { 1 } else { 0 }
 }
 
 @derive(Copy)

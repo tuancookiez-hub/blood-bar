@@ -898,7 +898,7 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
             if b.pins != tray_pins(b).len() { tray_settle(mut b) }
             // Some programs change their windows without a word.
             b.rescan = now
-            let hidden = (b.op.aside && covered(b.s)) || b.ba.aside
+            let hidden = (b.op.aside && covered(mut b.s)) || b.ba.aside
             if hidden != b.covered { b.covered = hidden; b.s.show(!hidden); b.stale = true }
         }
         timer_look(mut b, now)

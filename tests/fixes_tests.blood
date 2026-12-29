@@ -41,3 +41,11 @@ test "a reminder that was missed during a film is told afterwards" {
     let e = Event { text: "a", day: 100i64, at: 600i64 }
     assert dy_due(e, 144690i64, 10i64, DY_LATE) == -1i64 && dy_due(e, 144690i64, 10i64, 120i64) == 144600i64
 }
+test "a film fills its own screen, and a window on another one does not end that" {
+    let screen: Vec<i32> = [0i32, 0i32, 1920i32, 1080i32]
+    assert filled_by([0i32, 0i32, 1920i32, 1080i32], screen) == 1
+    assert filled_by([100i32, 100i32, 900i32, 700i32], screen) == 0
+    // Maximised, it hangs over the edges.
+    assert filled_by([-8i32, -8i32, 1928i32, 1088i32], screen) == 0
+    assert filled_by([1920i32, 0i32, 3840i32, 1080i32], screen) == 2 && filled_by([-900i32, 50i32, -100i32, 600i32], screen) == 2
+}

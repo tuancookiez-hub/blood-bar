@@ -187,6 +187,8 @@ pub struct Screen {
     composer: u64 = 0, composed: u64 = 0, visual: u64 = 0
     writer: u64 = 0, styles: Vec<Style>, icons: Vec<u64>
     side: str = ""
+    // The game or film that fills the screen, see `covered`.
+    film: u64 = 0
     // Light: every colour is turned to its counterpart. And the colour of the album cover.
     // At the top of the screen.
     flip: bool = false,
