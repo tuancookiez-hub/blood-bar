@@ -75,3 +75,11 @@ test "files come by how well they fit, and places are places" {
     assert file_points(["tax"], "tax.pdf", 3) > file_points(["tax"], "tax.pdf", 9) && file_points(["tax"], "note.txt", 3) == 0i64
     assert is_place("C:\\Users") && is_place("\\\\server\\x") && is_place("shell:startup") && !is_place("c: drive") && !is_place("shell")
 }
+test "the room under the best match is filled, and never more than that" {
+    // Only the web has anything: it fills the panel.
+    assert results_share([0, 0, 0, 7], RESULT_ROOM) == [0, 0, 0, 6]
+    assert results_share([2, 0, 0, 7], RESULT_ROOM) == [2, 0, 0, 3]
+    assert results_share([20, 0, 0, 1], RESULT_ROOM) == [4, 0, 0, 1] && results_share([0, 0, 0, 0], RESULT_ROOM) == [0, 0, 0, 0]
+    // With some of each it can be scrolled, as before.
+    assert results_share([20, 20, 20, 7], RESULT_ROOM) == [4, 3, 4, 1]
+}

@@ -44,7 +44,7 @@ p = typed("notepad"); picture("notepad"); say(f"the results open: {p}", p is not
 if not p: print(boxes(), bad + 1, "bad"); sys.exit(1)
 end("notepad.exe"); end("Notepad.exe"); key(13, 5); say("Enter starts Notepad", runs("notepad.exe"))
 u_ = used(); say(f"that is remembered: {u_}", len(u_) == 1 and u_[0][3] == "notepad"); end("notepad.exe")
-typed("cmd"); picture("cmd"); key(27, 1)
+typed("note"); picture("note"); typed("code"); picture("code"); typed("paint"); picture("paint"); typed("sound"); picture("sound"); typed("cmd"); picture("cmd"); key(27, 1)
 typed("notpad"); picture("slip"); key(13, 5); say("with a letter missing Enter still starts Notepad", runs("notepad.exe")); end("notepad.exe")
 typed("dark mode"); picture("dark-mode"); key(13, 8); say("dark mode opens Windows' settings", runs("SystemSettings.exe")); end("SystemSettings.exe")
 typed("zebra"); time.sleep(6); picture("files")

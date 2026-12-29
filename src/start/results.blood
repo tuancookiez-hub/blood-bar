@@ -44,6 +44,21 @@ pub fn results_first(groups: Vec<u64>, first: u64, chosen: u64, room: f64) -> u6
     f
 }
 
+/// How many of the apps, settings, files and web rows show under the best match. `sizes` is how many there are. Some of each, and more of them
+/// one after another while there is room, so that the panel is not left empty.
+pub fn results_share(sizes: Vec<u64>, room: f64) -> Vec<u64> {
+    let some: Vec<u64> = [4, 3, 4, 1]
+    let out = [std.num.min(sizes[i], some[i]) for i in 0..4]
+    let left = room - R_TITLE - BEST_TALL
+    for n in out { if n > 0 { left = left - R_TITLE - R_ROW * n.to_f64() } }
+    let more = true
+    while more {
+        more = false
+        for i in [0u64, 2u64, 1u64, 3u64] { if out[i] > 0 && out[i] < sizes[i] && left >= R_ROW { out[i] = out[i] + 1; left = left - R_ROW; more = true } }
+    }
+    out
+}
+
 // ---- finding ----
 /// The order of everything that was found for what is typed.
 priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
@@ -55,6 +70,8 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
     let apps = find_best(b.start.programs, own, seen, q, now)
     let pages = settings_find(q, own, now)
     if apps.len() == 0 && pages.len() == 0 && told == 0 { apps = find_near(b.start.programs, own, seen, q, now) }
+    // With few of them also those that nearly fit.
+    if told == 0 && apps.len() > 0 && apps.len() < 5 { for h in find_near(b.start.programs, own, seen, q, now) { if !apps.any({ a => a.1 == h.1 }) { apps.push(h) } } }
     let files = if tab == 0 || tab == 2 { st_files(mut b, q) } else { [] }
     let (found, groups): (Vec<u64>, Vec<u64>) = ([], [])
     if tab == 1 { for h in apps { found.push(h.1); groups.push(0) } }
@@ -74,11 +91,17 @@ priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
             if files.len() > 0 && files[0].points > most { best = R_FILES }
             if best == 0 { best = R_WEB }
         }
-        let lists: Vec<(u64, u64, Vec<Answer>)> = [(R_SETTINGS, 3, pages), (R_FILES, 4, files), (R_WEB, 2, [op_search(b, a) for a in last])]
+        let web = [op_search(b, a) for a in last]
+        for (_, name, base) in PLACES { web.push(Answer { text: "$q on $name", sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
+        let sizes: Vec<u64> = [apps.len(), pages.len(), files.len(), web.len()]
+        // The best one stands above them already.
+        for i in 0..4 { if [R_APPS, R_SETTINGS, R_FILES, R_WEB][i] == best && sizes[i] > 0 { sizes[i] = sizes[i] - 1 } }
+        let share = results_share(sizes, RESULT_ROOM)
+        let lists: Vec<(u64, u64, Vec<Answer>)> = [(R_SETTINGS, share[1], pages), (R_FILES, share[2], files), (R_WEB, share[3], web)]
         if best == R_APPS { found.push(apps[0].1); groups.push(R_BEST) }
         for (g, _, l) in lists { if g == best && l.len() > 0 { found.push(ANSWER + answers.len()); groups.push(R_BEST); answers.push(l[0].clone()) } }
         let from: u64 = if best == R_APPS { 1 } else { 0 }
-        for i in from..std.num.min(apps.len(), from + 4) { found.push(apps[i].1); groups.push(R_APPS) }
+        for i in from..std.num.min(apps.len(), from + share[0]) { found.push(apps[i].1); groups.push(R_APPS) }
         for (g, n, l) in lists {
             let skip: u64 = if g == best { 1 } else { 0 }
             for i in skip..std.num.min(l.len(), skip + n) { found.push(ANSWER + answers.len()); groups.push(g); answers.push(l[i].clone()) }
