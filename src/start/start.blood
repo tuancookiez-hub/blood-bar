@@ -23,10 +23,14 @@ pub struct Start {
     corner: u64, corner_at: f64, corner_shut: f64, corner_over: u64, corner_keys: bool
     // Who uses this PC, and the file with the picture.
     me: str, face: str
+    // What was typed finds these groups under this tab, and what is known of the chosen one. See results.blood.
+    groups: Vec<u64>, tab: u64, view: Chosen
+    // What was used, by our own count and by that of Windows. See rank.blood.
+    own: Vec<Used>, seen: Vec<Used>, seen_next: f64
 }
 priv const PICTURES: u64 = 64
 pub fn Start.new() -> Start {
-    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], moved: false, query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, corner: 0, corner_at: 0.0, corner_shut: 0.0, corner_over: 0, corner_keys: false, me: "", face: "" }
+    Start { programs: [], source: 0, coming: [], next: 0.0, answers: [], moved: false, query: "", found: [], chosen: 0, first: 0, pictures: Vec.filled<(str, f64)>(PICTURES, ("", 0.0)), on: false, typed: false, before: 0, ran: false, corner: 0, corner_at: 0.0, corner_shut: 0.0, corner_over: 0, corner_keys: false, me: "", face: "", groups: [], tab: 0, view: Chosen.new(), own: [], seen: [], seen_next: 0.0 }
 }
 
 // ---- finding ----
@@ -124,7 +128,8 @@ priv fn start_load(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
 
 // ---- the panel ----
 priv const START_WIDE: f64 = 36.0
-priv const START_ROWS: u64 = 9
+/// So many pictures are loaded for what was found.
+priv const START_ROWS: u64 = 12
 /// Beside the place of a program.
 priv const PROGRAM: u64 = 5000
 priv const POWER: u64 = 18
@@ -206,6 +211,7 @@ priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Loo
         let (pins, i) = (start_pins(b), (id - TILE_PINS) * ACROSS + c)
         if i >= pins.len() { return }
         let a = b.apps[pins[i]].clone()
+        learn(mut b, a.id)
         b.start.ran = true
         if a.windows.len() > 0 { raise(b, a.windows[0].id) } else if open_file(b.s, a.launch) { b.apps[pins[i]].hop = 6.0 }
         shut(mut b)
@@ -216,43 +222,27 @@ priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Loo
 }
 priv fn start_sheet(b: Bar) -> Sheet {
     if start_grid(b) { return grid_sheet(b) }
-    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.start.query.clone(), note: "Type to search", on: false }]
-    for k in 0..START_ROWS {
-        let i = b.start.first + k
-        if i >= b.start.found.len() { rows.push(Row { kind: .Picture, id: 0, text: if k == 0 { if b.start.programs.len() == 0 { "Reading the list\u{2026}" } else { "Nothing found" } } else { "" }, note: "", on: false }); continue }
-        if b.start.found[i] >= ANSWER {
-            let a = b.start.answers[b.start.found[i] - ANSWER].clone()
-            rows.push(Row { on: i == b.start.chosen, sign: a.sign, ..Row.picture(PROGRAM + b.start.found[i], a.text, 0) })
-            continue
-        }
-        let p = b.start.programs[b.start.found[i]].clone()
-        rows.push(Row { on: i == b.start.chosen, ..Row.picture(PROGRAM + b.start.found[i], p.name, picture_slot(b, p.id)) })
-    }
-    rows.push(Row { kind: .Power, id: POWER, text: "", note: "", on: false })
-    Sheet { which: .Start, rows, wide: 620.0, from: start_x(b) }
+    results_sheet(b)
 }
 priv fn start_show(mut b: Bar) { let s = start_sheet(b); b.sheet = move s; b.stale = true }
-priv fn start_find(mut b: Bar) {
+priv fn start_find(mut b: Bar) needs { Os, std.Unsafe } {
     b.start.moved = false
     // Its menu goes with the list.
     if has_side(b) { b.goo.side.to = 0.0 }
-    let (first, last) = answers_for(b.start.query)
-    for a in op_focus(b) { first.push(a.clone()) }
-    let all: Vec<u64> = [ANSWER + i for i in 0..first.len()]
-    for i in find(b.start.programs, b.start.query) { all.push(i) }
-    for a in st_files(b, b.start.query) { all.push(ANSWER + first.len()); first.push(a.clone()) }
-    for a in last { all.push(ANSWER + first.len()); first.push(op_search(b, a)) }
-    b.start.answers = first
-    b.start.found = all
+    if b.start.query.trim() == "" { b.start.answers = []; b.start.found = find(b.start.programs, ""); b.start.groups = []; b.start.tab = 0 } else { results_find(mut b) }
     b.start.chosen = 0
     b.start.first = 0
     b.hover = .None
     start_show(mut b)
 }
-priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside } {
+priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside, Peek } {
     b.start.query = ""
     b.start.moved = false
     b.start.corner = 0
+    b.start.tab = 0
+    b.start.groups = []
+    b.start.view = Chosen.new()
+    used_look(mut b)
     b.start.found = find(b.start.programs, "")
     b.start.chosen = 0
     b.start.first = 0
@@ -269,6 +259,7 @@ priv fn start_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Keys, Inside
 priv fn start_run(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe, Look, CoOs } {
     if i >= ANSWER { if i - ANSWER < b.start.answers.len() { let a = b.start.answers[i - ANSWER].clone(); use_answer(mut b, a) }; return }
     if i >= b.start.programs.len() { return }
+    learn(mut b, b.start.programs[i].id.clone())
     b.start.ran = open_file(b.s, program_file(b.start.programs[i]))
     shut(mut b)
 }
@@ -278,12 +269,19 @@ priv fn start_move(mut b: Bar, by: i64) {
     let to = b.start.chosen.to_i64() + by
     b.start.chosen = (if to < 0i64 { 0i64 } else if to >= n { n - 1i64 } else { to }).to_u64()
     b.start.moved = true
+    if !start_grid(b) { b.start.first = results_first(b.start.groups, b.start.first, b.start.chosen, RESULT_ROOM); start_show(mut b); return }
     let (page, row) = start_page(b)
     if b.start.chosen < b.start.first { b.start.first = b.start.chosen / row * row }
     if b.start.chosen >= b.start.first + page { b.start.first = b.start.chosen / row * row + row - page }
     start_show(mut b)
 }
 priv fn start_wheel(mut b: Bar, turned: f64) {
+    if !start_grid(b) {
+        let most = results_last(b.start.groups, RESULT_ROOM)
+        b.start.first = if turned < 0.0 { std.num.min(b.start.first + 2, std.num.max(most, b.start.first)) } else if b.start.first > 2 { b.start.first - 2 } else { 0 }
+        start_show(mut b)
+        return
+    }
     let (page, row) = start_page(b)
     let n = (b.start.found.len() + row - 1) / row * row
     let most = if n > page { n - page } else { 0 }
@@ -302,11 +300,14 @@ priv fn start_type(mut b: Bar, c: u32) needs { Os, Com, Shell, std.Unsafe, Look,
     // The same Escape is seen in two places.
     if c == 27u32 { if b.s.now() - b.start.corner_shut > 0.5 { shut(mut b) }; return }
     if c == 13u32 && start_grid(b) && !b.op.all_apps { return }
+    // Enter came before the files.
+    if c == 13u32 && b.files.due > 0.0 && !b.start.moved { files_now(mut b) }
     if c == 13u32 { if b.start.chosen < b.start.found.len() { let i = b.start.found[b.start.chosen]; start_run(mut b, i) }; return }
     // Control and Enter: as administrator.
     if c == 10u32 {
         if b.start.chosen < b.start.found.len() && b.start.found[b.start.chosen] < b.start.programs.len() {
             let p = b.start.programs[b.start.found[b.start.chosen]].clone()
+            learn(mut b, p.id)
             b.start.ran = true
             shut(mut b)
             let _ = open_as(b.s, "runas", program_file(p), "")
@@ -345,6 +346,8 @@ priv fn start_watch(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, 
             b.stale = true
         }
     }
+    if b.files.due > 0.0 && now >= b.files.due { if b.start.moved { b.files.due = 0.0 } else { files_now(mut b) } }
+    if !start_grid(b) { view_look(mut b) }
     for k in 0..start_page(b).0 {
         let i = b.start.first + k
         if i >= b.start.found.len() { break }

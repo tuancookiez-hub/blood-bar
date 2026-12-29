@@ -1,0 +1,169 @@
+/// What comes first when something is typed in Start: how well the name fits, how often and how lately it was used, and what was chosen for the
+/// same letters before. Windows counts how often each program is started for its own Start, and that is read too. All of it stays on this PC.
+namespace bloodbar
+
+/// `words` are what was typed when it was chosen, the newest last.
+pub struct Used { id: str, count: f64, last: f64, words: Vec<str> }
+priv const USED_FILE: str = "used.txt"
+priv const USED_MOST: u64 = 300
+priv const LEARN: str = "learn what I use"
+/// After so many seconds a use counts half: two weeks.
+priv const HALF_LIFE: f64 = 1209600.0
+
+/// Points of `score` for one word, from 30000 for somewhere inside to 100000 for the whole name. 0 when it does not fit.
+pub fn fit_of(query: str, name: str) -> i64 {
+    let n = 0i64
+    for w in query.split(" ") { if w != "" { n = n + 1i64 } }
+    if n == 0i64 { 0i64 } else { score(query, name) / n }
+}
+pub fn used_worth(count: f64, last: f64, now: f64) -> f64 { count * std.f64.pow(0.5, std.f64.max(now - last, 0.0) / HALF_LIFE) }
+/// One more use of `id`, for which `word` was typed.
+pub fn used_note(mut list: Vec<Used>, id: str, word: str, now: f64) {
+    let words: Vec<str> = []
+    let count = 0.0f64
+    for u in list { if u.id == id { words = u.words.clone(); count = used_worth(u.count, u.last, now) } }
+    list.retain(|u| u.id != id)
+    let w = word.replace("\t", " ").replace("|", " ")
+    if w != "" && w.len() <= 30 { words.retain(|x| x != w); words.push(w); if words.len() > 5 { words = [words[i].clone() for i in 1..words.len()] } }
+    list.push(Used { id: id.clone(), count: count + 1.0, last: now, words })
+    if list.len() > USED_MOST { let oldest = list[0].id.clone(); list.retain(|u| u.id != oldest) }
+}
+pub fn used_read(lines: Vec<str>) -> Vec<Used> {
+    let list: Vec<Used> = []
+    for l in lines { let f = l.split("\t"); if f.len() == 4 && f[0] != "" { list.push(Used { id: f[0].clone(), count: std.num.parse_f64(f[1]) ?? 0.0, last: std.num.parse_f64(f[2]) ?? 0.0, words: if f[3] == "" { [] } else { f[3].split("|") } }) } }
+    list
+}
+pub fn used_lines(list: Vec<Used>) -> Vec<str> {
+    let lines: Vec<str> = []
+    for u in list {
+        let words = ""
+        for w in u.words { if words != "" { words.push("|") }; words.push(w) }
+        lines.push("${u.id}\t${std.text.fmt_f64_fixed(u.count, 3)}\t${std.text.fmt_f64_fixed(u.last, 0)}\t$words")
+    }
+    lines
+}
+/// Points on top of the fit: up to 35000 for use, and more when it was chosen for these letters before.
+pub fn liking(own: Vec<Used>, seen: Vec<Used>, id: str, query: str, now: f64) -> i64 {
+    let (worth, extra) = (0.0f64, 0i64)
+    for u in seen { if u.id == id { worth = worth + used_worth(std.f64.min(u.count, 60.0), u.last, now) * 0.5 } }
+    let q = query.trim().lower()
+    for u in own {
+        if u.id != id { continue }
+        worth = worth + used_worth(u.count, u.last, now)
+        for w in u.words { if w == q { extra = std.num.max(extra, 60000i64) } else if q != "" && w.starts_with(q) { extra = std.num.max(extra, 25000i64) } }
+    }
+    extra + (35000.0 * worth / (worth + 3.0)).to_i64()
+}
+/// The file of a program without its folder and ending: `cmd` is the Command Prompt.
+pub fn stem_of(id: str) -> str {
+    let l = id.lower()
+    if !l.contains("\\") || !l.ends_with(".exe") { return "" }
+    let p = l.split("\\")
+    p[p.len() - 1].replace(".exe", "")
+}
+/// Papers that come with a program are seldom meant.
+priv fn is_paper(name: str) -> bool { let l = name.lower(); for w in ["readme", "read me", "release notes", "documentation", "manual", "website", "web site", "license", "faq", "what's new", "changelog"] { if l.contains(w) { return true } }; false }
+/// The programs that fit, the best first, with their points.
+pub fn find_best(programs: Vec<Program>, own: Vec<Used>, seen: Vec<Used>, query: str, now: f64) -> Vec<(i64, u64)> {
+    let hits: Vec<(i64, u64)> = []
+    let q = query.trim().clone()
+    if q == "" { return hits }
+    let one = signs(q).len() == 1
+    for i in 0..programs.len() {
+        let p = programs[i].clone()
+        let s = std.num.max(fit_of(q, p.name), fit_of(q, stem_of(p.id)) * 9i64 / 10i64)
+        // One letter somewhere in a name says nothing.
+        if s <= 0i64 || (one && s < 35000i64) { continue }
+        // The whole name is stronger than any habit.
+        if s >= 95000i64 { s = s + 40000i64 }
+        hits.push((s + liking(own, seen, p.id, q, now) - if is_paper(p.name) { 25000i64 } else { 0i64 }, i))
+    }
+    by_points(mut hits)
+    hits
+}
+priv fn by_points(mut hits: Vec<(i64, u64)>) { hits.sort_by { (a: (i64, u64), c: (i64, u64)) -> Ordering => if a.0 > c.0 { .Less } else if a.0 < c.0 { .Greater } else if a.1 < c.1 { .Less } else { .Greater } } }
+
+// ---- a slip of the finger ----
+/// Is `a` the word `b` with one letter wrong, missing, too many, or two of them the wrong way round?
+pub fn one_slip(a: Vec<u32>, b: Vec<u32>) -> bool {
+    let (n, m) = (a.len(), b.len())
+    if n > m + 1 || m > n + 1 { return false }
+    let i: u64 = 0
+    while i < n && i < m && a[i] == b[i] { i = i + 1 }
+    let j: u64 = 0
+    while j < n - i && j < m - i && a[n - 1 - j] == b[m - 1 - j] { j = j + 1 }
+    let (x, y) = (n - i - j, m - i - j)
+    if x <= 1 && y <= 1 { return true }
+    x == 2 && y == 2 && a[i] == b[i + 1] && a[i + 1] == b[i]
+}
+/// Does a word of `name` begin like `query`, but for one slip?
+pub fn is_near(query: str, name: str) -> bool {
+    let q = signs(query.trim().lower())
+    if q.len() < 4 { return false }
+    for w in name.lower().split(" ") {
+        let l = signs(w)
+        for n in q.len() - 1..q.len() + 2 {
+            if n > l.len() { break }
+            let part = [l[k] for k in 0..n]
+            // The first letter is nearly always right.
+            if part[0] == q[0] && one_slip(q, part) { return true }
+        }
+    }
+    false
+}
+priv fn find_near(programs: Vec<Program>, own: Vec<Used>, seen: Vec<Used>, query: str, now: f64) -> Vec<(i64, u64)> {
+    let hits: Vec<(i64, u64)> = []
+    for i in 0..programs.len() { let p = programs[i].clone(); if is_near(query, p.name) { hits.push((20000i64 + liking(own, seen, p.id, "", now) - p.name.len().to_i64(), i)) } }
+    by_points(mut hits)
+    if hits.len() > 6 { hits.truncate(6) }
+    hits
+}
+
+// ---- learning ----
+priv fn learns(b: Bar) -> bool { b.conf.is_on(LEARN, true) }
+/// Something was started from Start.
+priv fn learn(mut b: Bar, id: str) needs { Os, std.Unsafe } {
+    if id == "" || !learns(b) { return }
+    // The bar of another screen may have written meanwhile.
+    let list = used_read(lines_read(b.s, b.home, USED_FILE))
+    used_note(mut list, id, b.start.query.trim().lower(), date_now(b.s))
+    let _ = lines_write(b.s, b.home, USED_FILE, used_lines(list))
+    b.start.own = list
+}
+/// Windows turns the letters of the names it counts by 13 places.
+pub fn unturned(t: str) -> str {
+    let out = ""
+    for c in signs(t) { out.push_scalar(if c >= 65u32 && c <= 90u32 { (c - 52u32) % 26u32 + 65u32 } else if c >= 97u32 && c <= 122u32 { (c - 84u32) % 26u32 + 97u32 } else { c }) }
+    out
+}
+priv const COUNTS: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\UserAssist\\{CEBFF5CD-ACE2-4F4F-9178-9926F41749EA}\\Count"
+/// When Start opens.
+priv fn used_look(mut b: Bar) needs { Os, Shell, Peek, std.Unsafe } {
+    if !learns(b) { b.start.own.clear(); b.start.seen.clear(); return }
+    b.start.own = used_read(lines_read(b.s, b.home, USED_FILE))
+    let now = b.s.now()
+    if now < b.start.seen_next { return }
+    b.start.seen_next = now + 300.0
+    b.start.seen.clear()
+    let m = b.s.m
+    // Whoever told Windows not to count means this too.
+    let _ = put_text(m + 1024, 500, "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced")
+    let _ = put_text(m + 4096, 60, "Start_TrackProgs")
+    put(m, 4u32)
+    if Shell.registry(-2147483647i64, m + 1024, m + 4096, 0x10u32, 0, m + 512, m) == 0i32 && get(m + 512) == 0u32 { return }
+    let _ = put_text(m + 1024, 500, COUNTS)
+    put_long(m + 512, 0)
+    if Peek.open(-2147483647i64, m + 1024, 0u32, 0x20019u32, m + 512) != 0i32 { return }
+    let k = get_long(m + 512)
+    for i in 0..2000u64 {
+        put(m, 1000u32)
+        put(m + 4, 400u32)
+        let r = Peek.value(k, i.to_u32(), m + 8192, m, 0, 0, m + 16, m + 4)
+        if r == 234i32 { continue }
+        if r != 0i32 { break }
+        if get(m + 4) != 72u32 { continue }
+        let (n, at) = (get(m + 16 + 4), (get(m + 16 + 60).to_u64() | (get(m + 16 + 64).to_u64() << 32)).to_f64() / 10000000.0 - 11644473600.0)
+        if n > 0u32 && at > 0.0 { b.start.seen.push(Used { id: unturned(get_text(m + 8192, 1000)), count: n.to_f64(), last: at, words: [] }) }
+    }
+    let _ = Peek.shut(k)
+}

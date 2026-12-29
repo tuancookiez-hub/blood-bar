@@ -13,7 +13,7 @@ The app connects to the internet for one thing, the weather, which is off until 
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 123 feature lines, 118 planned and 5 left out. Of the 118, 36 are tried, 79 are built but not fully tried, and 3 are untried.
+Total: 126 feature lines, 121 planned and 5 left out. Of the 121, 36 are tried, 82 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -108,9 +108,12 @@ Total: 123 feature lines, 118 planned and 5 left out. Of the 118, 36 are tried, 
 |---|---|
 | [~] | Windows key opens it |
 | [~] | Pinned apps and all apps |
-| [x] | Fuzzy app search |
+| [x] | Fuzzy app search, also by the name of the file (`cmd`) and with one letter wrong |
+| [~] | What you use comes first: by how often and how lately, and by what you chose for the same letters; can be switched off |
+| [~] | The best match large, the others by kind, with tabs for apps, files, settings and web |
+| [~] | At the right what can be done with the chosen one: open, as administrator, show its file, pin, uninstall |
 | [~] | Search files, recent files |
-| [x] | Search Windows settings |
+| [x] | Search Windows settings and its old tools, also by other words ("dark mode") |
 | [~] | Sums; typed web addresses and web searches open in the browser |
 | [~] | Words: timer 10, focus 25, colour, yt, gh, wiki, maps, so, crates |
 | [~] | Right-click: pin, administrator, file location, uninstall after a question |

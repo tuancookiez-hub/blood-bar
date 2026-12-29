@@ -448,7 +448,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
     }
     b.goo.aim(x, b.my, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
 }
-priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter } {
+priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter, Peek } {
     // While the bar is being put together its islands are only looked at.
     if is_open(b) && b.sheet.which is .Build { return }
     let thing = thing_at(b)

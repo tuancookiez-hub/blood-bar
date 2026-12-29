@@ -394,6 +394,8 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             .Wide | .Small | .Fat => qk_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Homes => pl_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Hue => hue_draw(mut b, x, y, w, h, k)
+            .Best => best_draw(mut b, r, x, y, w, h, red, k)
+            .StView => view_draw_chosen(mut b, x, w, y, red, k)
             .ClView => view_draw(mut b, x, y, w, h, k)
             .WeNow | .WeHours | .WeDay | .WeFoot => we_draw(mut b, red, r, x, y, w, h, k)
             .Dial => draw_dial(mut b, red, x, y, w, k)

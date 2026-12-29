@@ -37,7 +37,7 @@ To remove it, use *Installed apps* in Windows, or `bloodbar --uninstall`.
 | | |
 |---|---|
 | <img src="docs/assets/message.webp" width="100%" alt="A message parts the islands of the bar."><br>**Messages part the bar.** Blood fills the gap. To quiet an app, right-click its message in the clock's panel. | <img src="docs/assets/quick.webp" width="100%" alt="Quick settings, with a volume slider that fills with blood."><br>**Quick settings, filled with blood.** Volume, brightness, dark mode, power, Wi-Fi and Bluetooth. |
-| <img src="docs/assets/start.webp" width="100%" alt="Start finds a program and works out 15% of 80."><br>**Start finds and counts.** Programs, settings, files, `15% of 80`, `timer 10`. | <img src="docs/assets/clips.webp" width="100%" alt="The clipboard history, opened from Start and searched."><br>**A clipboard that remembers.** Search what you copied. Off until you want it. |
+| <img src="docs/assets/start.webp" width="100%" alt="Start finds a program and works out 15% of 80."><br>**Start finds and counts.** What you use most comes first: programs, settings, files, `15% of 80`, `timer 10`. | <img src="docs/assets/clips.webp" width="100%" alt="The clipboard history, opened from Start and searched."><br>**A clipboard that remembers.** Search what you copied. Off until you want it. |
 
 **Need a window somewhere else? Just pull it out.** Pull an icon up out of the bar, or a window out of its preview or Alt+Tab. Pick a layout at the top of the screen, then click
 what goes in the part that is still empty.
@@ -84,6 +84,8 @@ Off until you switch them on: the weather, reading notifications, login codes, c
 The microphone is never opened and nothing is recorded: the bar reads only how loud it is, as one number from Windows, and that moves only while another program uses it.
 If you use Claude Code, the bar reads your limits from its file on this PC.
 Start shows your name and picture, which Windows keeps on this PC.
+Its search puts first what you use: it reads how often Windows saw you open each program, and notes what you open from Start in `used.txt`. *What you use comes first* in the settings
+switches both off and empties the file.
 While Start is open it reads the names of files in your user folder, and keeps them in memory only. That can be switched off.
 
 Its own files are in `%LOCALAPPDATA%\BloodBar`: settings, lists, your `limits.json`, and the folders `calendars` and `icons`.
