@@ -12,6 +12,7 @@ pub shareable extern service Shell {
     priv fn class_of(h: u64, to: u64, room: i32) -> i32 = "GetClassNameW";
     priv fn owner(h: u64, pid: u64) -> u32 = "GetWindowThreadProcessId";
     priv fn key(k: i32) -> i16 = "GetAsyncKeyState";
+    priv fn on_screen(h: u64, how: u32) -> u64 = "MonitorFromWindow";
     priv fn front() -> u64 = "GetForegroundWindow";
     priv fn to_front(h: u64) -> i32 = "SetForegroundWindow";
     priv fn show_later(h: u64, how: i32) -> i32 = "ShowWindowAsync";

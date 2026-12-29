@@ -197,10 +197,10 @@ priv fn op_took(mut b: Bar, hex: str) -> bool needs { Os, Shell, std.Unsafe } {
 }
 
 // ---- apps ----
-/// Is this app nowhere on the bar? Either the user hid it, or it is only pinned in Start.
+/// Is this app nowhere on the bar? Either the user hid it, or it is only pinned in Start, or only open on another screen.
 priv fn op_off(b: Bar, i: u64) -> bool {
     if b.op.gone.len() > 0 && b.op.gone.contains(b.apps[i].key) { return true }
-    b.apps[i].start && !b.apps[i].pinned && b.apps[i].windows.len() == 0 && b.apps[i].hop <= 0.0
+    (b.apps[i].start || b.apps[i].elsewhere()) && !b.apps[i].pinned && b.apps[i].windows.len() == 0 && b.apps[i].hop <= 0.0
 }
 /// Lines as in added.txt, after a first one that says that there is a list.
 pub fn op_starts_put(mut apps: Vec<App>, lines: Vec<str>) {

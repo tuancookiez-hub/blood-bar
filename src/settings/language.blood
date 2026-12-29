@@ -27,6 +27,8 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("The Windows taskbar hides while this runs", "运行期间隐藏 Windows 任务栏"),
     ("On every screen", "在所有显示器上显示"),
     ("Each screen has a bar of its own", "为每台显示器单独显示任务栏"),
+    ("Only the apps of that screen", "仅显示所在显示器上的应用"),
+    ("Off shows every open app on every screen", "关闭后，每个任务栏都会显示所有已打开的应用"),
     ("Calendar files (.ics)", "日历文件 (.ics)"),
     ("The rest is in the settings on your main screen", "请在主显示器上调整其他设置"),
     ("Go through the onboarding again", "重新打开配置向导"),

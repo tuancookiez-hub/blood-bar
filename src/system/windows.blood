@@ -494,7 +494,7 @@ pub fn Screen.next(mut s: Screen, mut e: Vec<i32>) -> bool needs { Os, std.Unsaf
         let long = if told { (l >> 16) & 0xFFFFFFFF } else { l & 0xFFFFFFFF }
         if s.shell != 0u32 && code == s.shell {
             // Windows also tells of every new title, and some programs change theirs many times a second.
-            e[0] = if word == 0x8006u32 { FLASH } else if word == 1u32 || word == 2u32 || (word & 0x7FFFu32) == 4u32 { WINDOWS } else { 0i32 }
+            e[0] = if word == 0x8006u32 { FLASH } else if word == 1u32 || word == 2u32 || word == 16u32 || (word & 0x7FFFu32) == 4u32 { WINDOWS } else { 0i32 }
             e[1] = (long & 0x7FFFFFFF).to_i32()
             if e[0] != 0i32 { return true }
             continue

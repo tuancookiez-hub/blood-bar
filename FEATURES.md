@@ -13,7 +13,7 @@ The app connects to the internet for one thing, the weather, which is off until 
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 126 feature lines, 121 planned and 5 left out. Of the 121, 36 are tried, 82 are built but not fully tried, and 3 are untried.
+Total: 128 feature lines, 123 planned and 5 left out. Of the 123, 36 are tried, 84 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -31,6 +31,7 @@ Total: 126 feature lines, 121 planned and 5 left out. Of the 121, 36 are tried, 
 | [~] | Separate blobs: PC stats, apps, music, Claude, system and clock |
 | [x] | Bottom or top of the screen |
 | [x] | Shown on every screen, or only one |
+| [~] | Each screen shows only its own apps, or every bar shows them all |
 | [~] | Never hide / hide when a window is in the way / always hide; edge touch brings it back |
 | [x] | Keep space so maximised windows stop above the bar |
 | [~] | Drag blobs to reorder them, switch each one on or off |

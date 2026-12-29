@@ -35,7 +35,7 @@ priv fn ba_in_front(mut b: Bar) -> bool needs { Os, Shell, std.Unsafe } {
     // For a moment there may be none.
     if h == 0 { return b.ba.aside }
     if h == b.s.input { return false }
-    if b.apps.any({ a => a.windows.any({ w => w.id == h.to_i64() }) && ba_listed(b.ba.games, a.key) }) { return true }
+    if b.apps.any({ a => (a.windows.any({ w => w.id == h.to_i64() }) || a.away.any({ w => w.id == h.to_i64() })) && ba_listed(b.ba.games, a.key) }) { return true }
     // A question of the game, or a window without a title, is not in the list of windows. The desktop belongs to Explorer and does not count.
     if h != b.ba.front { b.ba.front = h; b.ba.front_file = program_of(b.s, h) }
     b.ba.front_file != "" && !b.ba.front_file.ends_with("\\explorer.exe") && ba_listed(b.ba.games, b.ba.front_file)

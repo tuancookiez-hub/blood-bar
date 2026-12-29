@@ -24,6 +24,8 @@ priv const SEE_MONTH: u64 = 885
 priv const WALLS_OPEN: u64 = 886
 priv const PICK_EDGE: u64 = 887
 priv const PICK_LANGUAGE: u64 = 888
+priv const OWN_SWITCH: u64 = 889
+priv const OWN_APPS: str = "own apps"
 priv const NOTES_ON: u64 = 784
 priv const QUIET: u64 = 785
 priv const DATA: u64 = 786
@@ -54,6 +56,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
             rows.push(with_note(Row.switch(REPLACE, "Replace the taskbar", b.replaced), "The Windows taskbar hides while this runs"))
         }
         rows.push(with_note(Row.switch(SCREENS, "On every screen", c.screens), "Each screen has a bar of its own"))
+        rows.push(with_note(Row.switch(OWN_SWITCH, "Only the apps of that screen", c.is_on(OWN_APPS, true)), "Off shows every open app on every screen"))
         if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(DAY_FILES, "Calendar files (.ics)") })) }
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
@@ -211,6 +214,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == TIME_ON { b.conf.time = !b.conf.time }
     else if id == CODEX_ON { b.conf.codex = !b.conf.codex; b.limits_next = 0.0 }
     else if id == SEE_TIMER { b.conf.see_timer = !b.conf.see_timer }
+    else if id == OWN_SWITCH { b.conf.flip(OWN_APPS, true); b.listed = "?"; b.rescan = b.s.now() }
     else if id == SEE_TABS { b.conf.see_tabs = !b.conf.see_tabs }
     else if id == SEE_MONTH { b.conf.see_month = !b.conf.see_month }
     else if id == WALLS_OPEN { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return true }

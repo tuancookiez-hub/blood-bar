@@ -18,8 +18,9 @@ pub struct App {
     start: bool = false
     // What it says on its icon, and since when it wants attention.
     badge: str = "", called: f64 = 0.0, asks: bool = false
+    // `away` are its windows on other screens, when each bar shows only those of its own. Then `windows` has the others.
     // Which of its windows want attention, when that is known, and how bright the orange light behind it is just now.
-    callers: Vec<i64> = [], glow: Spring = Spring { x: 0.0, v: 0.0, to: 0.0, w: 11.0, z: 1.0 }
+    callers: Vec<i64> = [], away: Vec<Win> = [], glow: Spring = Spring { x: 0.0, v: 0.0, to: 0.0, w: 11.0, z: 1.0 }
 }
 
 priv const EXPLORER: str = "c:\\windows\\explorer.exe"
@@ -84,7 +85,7 @@ pub fn take_pins(mut apps: Vec<App>, gone: Vec<str>) { for a in mut apps { if go
 /// Brings `apps` up to date with what bb_windows wrote: number, state, program, app name, title.
 /// Apps keep their place; new ones go to the end, and those without a pin leave with their last window.
 pub fn update_apps(mut apps: Vec<App>, windows: str) {
-    for a in mut apps { a.windows = [] }
+    for a in mut apps { a.windows = []; a.away = [] }
     for l in windows.lines() {
         let f = l.split("\t")
         if f.len() < 5 { continue }
@@ -107,6 +108,23 @@ pub fn update_apps(mut apps: Vec<App>, windows: str) {
         if apps[i].windows.len() == 0 && !apps[i].pinned && !apps[i].start && apps[i].hop <= 0.0 { let _ = apps.remove(i) catch { _ => { break } } } else { i = i + 1 }
     }
 }
+
+/// Leaves each app only the windows that are not in `there`, the ones on other screens. An app that calls over there does not call here.
+pub fn part_apps(mut apps: Vec<App>, there: Vec<i64>) {
+    if there.len() == 0 { return }
+    for a in mut apps {
+        a.away = [w for w in a.windows if there.contains(w.id)]
+        if a.away.len() == 0 { continue }
+        a.windows = [w for w in a.windows if !there.contains(w.id)]
+        let called = a.callers.len() > 0
+        a.callers = [c for c in a.callers if !there.contains(c)]
+        if a.windows.len() == 0 || (called && a.callers.len() == 0) { a.calls = false; a.callers = [] }
+    }
+}
+/// Is it open, but only on other screens?
+pub fn App.elsewhere(a: App) -> bool { a.windows.len() == 0 && a.away.len() > 0 }
+/// The window to bring up for it, one of this screen first.
+pub fn App.first(a: App) -> Option<i64> { if a.windows.len() > 0 { .Some(a.windows[0].id) } else if a.away.len() > 0 { .Some(a.away[0].id) } else { .None } }
 
 /// A window that calls is answered once it is in front or gone. Another window of the same app does not answer for it, unless nobody knows which one calls.
 fn App.answered(mut a: App) {

@@ -213,7 +213,7 @@ priv fn choose_tile(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe, Loo
         let a = b.apps[pins[i]].clone()
         learn(mut b, a.id)
         b.start.ran = true
-        if a.windows.len() > 0 { raise(b, a.windows[0].id) } else if open_file(b.s, a.launch) { b.apps[pins[i]].hop = 6.0 }
+        if a.first() is .Some(w) { raise(b, w) } else if open_file(b.s, a.launch) { b.apps[pins[i]].hop = 6.0 }
         shut(mut b)
         return
     }

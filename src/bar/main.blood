@@ -216,12 +216,27 @@ priv fn free_slot(apps: Vec<App>) -> u64 {
     while n < TRAY_FROM && apps.any({ a => a.slot == n }) { n = n + 1 }
     n
 }
+/// Does each bar show only the apps of its own screen? With one bar for all screens it has to show them all.
+pub fn own_apps(c: Config) -> bool { c.screens && c.is_on(OWN_APPS, true) }
+/// The windows on other screens, when this bar is to leave them out. A minimised one belongs where it was.
+priv fn windows_there(b: Bar, list: str) -> Vec<i64> needs { Os, Shell, std.Unsafe } {
+    let there: Vec<i64> = []
+    let here = if own_apps(b.conf) { b.s.monitor() } else { 0 }
+    if here == 0 { return there }
+    for l in list.lines() { let w = std.text.parse_u64(l.split("\t")[0]) ?? 0; if w != 0 && Shell.on_screen(w, 2u32) != here { there.push(w.to_i64()) } }
+    there
+}
 priv fn look_at_windows(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
     let list = b.desk.windows(b.s)
-    if list == b.listed { return }
-    let before = [a.windows.len() for a in b.apps]
+    let there = windows_there(b, list)
+    // A window that went to another screen changes nothing in the list itself.
+    let mark = list.clone()
+    for w in there { mark.push("$w ") }
+    if mark == b.listed { return }
+    let before = [a.windows.len() + a.away.len() for a in b.apps]
     update_apps(mut b.apps, list)
-    b.listed = list
+    part_apps(mut b.apps, there)
+    b.listed = mark
     for i in 0..b.apps.len() {
         if b.apps[i].slot == 0 {
             let slot = free_slot(b.apps)
@@ -229,7 +244,7 @@ priv fn look_at_windows(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
             ba_icon_load(mut b, i)
         }
         // It hops until its window is there.
-        if i < before.len() && b.apps[i].windows.len() > before[i] { b.apps[i].hop = 0.0 }
+        if i < before.len() && b.apps[i].windows.len() + b.apps[i].away.len() > before[i] { b.apps[i].hop = 0.0 }
     }
     plates_aim(mut b)
     b.stale = true
@@ -839,7 +854,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] != 0i32 || thing_at(b) == b.press { click(mut b, e[3]) } }
         else if kind == WINDOWS { b.rescan = b.s.now() + 0.05 }
         else if kind == FLASH {
-            for i in 0..b.apps.len() { if b.apps[i].windows.any({ w => w.id == e[1].to_i64() && !w.front }) { if !b.apps[i].callers.contains(e[1].to_i64()) { b.apps[i].callers.push(e[1].to_i64()) }; if !b.apps[i].calls { b.apps[i].calls = true; b.apps[i].called = b.s.now(); let h = badges_window(b.s); if h != 0 && b.s.side == "" { let _ = Os.post(h, 0x400u32, 0, 0i64) } }; b.stale = true } }
+            for i in 0..b.apps.len() { if b.apps[i].windows.any({ w => w.id == e[1].to_i64() && !w.front }) { if !b.apps[i].callers.contains(e[1].to_i64()) { b.apps[i].callers.push(e[1].to_i64()) }; if !b.apps[i].calls { b.apps[i].calls = true; b.apps[i].called = b.s.now(); let h = badges_window(b.s); if h != 0 && (b.s.side == "" || own_apps(b.conf)) { let _ = Os.post(h, 0x400u32, 0, 0i64) } }; b.stale = true } }
         }
         else if kind == RESET {
             thumbs_hide(mut b)

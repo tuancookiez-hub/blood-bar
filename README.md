@@ -51,7 +51,7 @@ what goes in the part that is still empty.
 - **Music:** the song, its place in time, the volume of its player, and of every other program. If you like, a wave that moves with it, on the cover, as bars along the edge, or as the blood of the island itself.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
 - **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
-- **Every screen,** at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
+- **Every screen,** each with only its own apps or all of them, at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
 - **Keyboard and screen readers:** `Win+B` puts the keyboard on the bar, once you let it take that key, and everything on it has a name.
 - **Starts with Windows** if you like, and is there soon after you sign in.
 

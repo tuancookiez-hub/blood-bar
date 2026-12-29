@@ -267,7 +267,7 @@ priv fn draw_shots(mut b: Bar, red: u32, k: f64) needs { Com, std.Unsafe } {
         let chosen = first + i == b.switch.at
         // Behind the live picture, and all there is of a window that has none.
         b.s.block(x + 8.0, y + SHOT_HEAD, wide - 16.0, tall - SHOT_HEAD - 8.0, std.f64.max(round - 4.0, 2.0), fade(0x50000000u32, k))
-        for a in b.apps { if a.windows.any({ w => w.id == one.id }) { b.s.icon(a.slot, x + 10.0, y + 9.0, 18.0, k) } }
+        for a in b.apps { if a.windows.any({ w => w.id == one.id }) || a.away.any({ w => w.id == one.id }) { b.s.icon(a.slot, x + 10.0, y + 9.0, 18.0, k) } }
         b.s.write(x + 34.0, y + 4.0, wide - 64.0, 28.0, 12.5, if chosen { 600i32 } else { 400i32 }, 0i32, fade(if chosen { BONE } else { DIM }, k), one.title)
         if first + i < 9 { b.s.write(x + wide - 28.0, y + 4.0, 18.0, 28.0, 12.0, 400i32, 2i32, fade(DIM, k), "${first + i + 1}") }
     }

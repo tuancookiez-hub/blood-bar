@@ -105,7 +105,7 @@ priv fn time_look(mut b: Bar, now: f64) needs { Os, Look, Still, std.Unsafe } {
     let _ = Still.input(b.s.m)
     // Nobody is there after five minutes without a key or the mouse.
     let quiet = (Still.ticks().to_u64() + 0x100000000 - get(b.s.m + 4).to_u64()) & 0xFFFFFFFF
-    if quiet < 300000 { for a in b.apps { if a.windows.any({ w => w.front }) { spend(mut b.spent, day_today(b.s), a.name, passed); break } } }
+    if quiet < 300000 { for a in b.apps { if a.windows.any({ w => w.front }) || a.away.any({ w => w.front }) { spend(mut b.spent, day_today(b.s), a.name, passed); break } } }
     if now > b.time_save { b.time_save = now + 60.0; let _ = lines_write(b.s, b.home, TIME_FILE, ["${s.day}\t${s.name}\t${s.seconds.to_u64()}" for s in b.spent]) }
 }
 priv fn time_sheet(b: Bar, from: f64) -> Sheet needs { Look, std.Unsafe } {

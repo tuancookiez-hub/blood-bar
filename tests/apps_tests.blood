@@ -43,3 +43,26 @@ test "without its pin an app is there only while it is open" {
     update_apps(mut apps, "")
     assert apps.len() == 1 && apps[0].name == "a"
 }
+test "each screen has only its own apps" {
+    let apps = pinned_apps(PINS)
+    let list = "10\t1\tC:\\Apps\\Files.exe\t\tA\n11\t0\tC:\\Apps\\Files.exe\t\tB\n20\t0\tC:\\x\\Paint.exe\t\tP\n"
+    update_apps(mut apps, list)
+    apps[0].calls = true
+    apps[0].callers = [11i64]
+    part_apps(mut apps, [11i64, 20i64])
+    assert apps[0].windows.len() == 1 && apps[0].away.len() == 1 && !apps[0].calls && apps[0].click() is .Minimise(10)
+    assert apps[3].elsewhere() && !apps[0].elsewhere() && !apps[1].elsewhere()
+    // Alt+Tab, Start and messages still find it.
+    assert apps[3].first() == .Some(20i64) && apps[0].first() == .Some(10i64) && apps[1].first() is .None
+    // It comes over, and nothing is left behind.
+    update_apps(mut apps, list)
+    part_apps(mut apps, [10i64])
+    assert apps[0].windows.len() == 1 && apps[0].windows[0].id == 11i64 && apps[3].windows.len() == 1 && apps[3].away.len() == 0
+    update_apps(mut apps, list)
+    part_apps(mut apps, [])
+    assert apps[0].windows.len() == 2 && apps[0].away.len() == 0
+    let c = Config.read(["every screen = on"])
+    assert own_apps(c)
+    c.flip(OWN_APPS, true)
+    assert !own_apps(Config.read(c.lines())) && !own_apps(Config.read(["every screen = off"]))
+}

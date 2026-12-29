@@ -74,7 +74,7 @@ priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.
         return
     }
     if !from.ends_with(":") {
-        for a in b.apps { if a.windows.len() > 0 && a.id.lower() == from.lower() { raise(b, a.windows[0].id); b.rescan = b.s.now() + 0.1; return } }
+        for a in b.apps { if a.id.lower() == from.lower() && a.first() is .Some(w) { raise(b, w); b.rescan = b.s.now() + 0.1; return } }
         // It has no window now, or hides among the tray icons. Starting it brings it up.
         if open_file(b.s, "shell:AppsFolder\\$from") { return }
     }
