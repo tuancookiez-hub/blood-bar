@@ -175,7 +175,7 @@ Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 
 | [~] | Settings window with 12 pages: general, appearance, bar, Start and search, notifications, shortcuts, AI limits, privacy, clock, motion and type, more, about |
 | [~] | Onboarding: shortcuts, colours, islands, apps |
 | - | Polish language (left out) |
-| [x] | Start with Windows, by a task of its own that does not wait for slower programs |
+| [x] | Start with Windows, by a task of its own |
 
 ## Keys and access
 
