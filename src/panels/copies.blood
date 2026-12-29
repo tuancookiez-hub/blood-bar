@@ -27,6 +27,7 @@ pub shareable extern service CoOs {
 priv const CO: u64 = 5004000
 priv const CO_PICTURES_ON: u64 = CO + 1
 priv const CO_FILES_ON: u64 = CO + 2
+priv const CO_LAST: u64 = CO + 3
 /// Places for small pictures at the end of the icons.
 priv const CO_SLOT: u64 = 192
 priv const CO_SLOTS: u64 = 12
@@ -65,16 +66,21 @@ priv fn co_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
      with_note(Row.switch(CO_FILES_ON, "Files too", b.conf.is_on("copied files", false)), if b.conf.clips { "Reads where they are, not what is in them" } else { first })]
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
-priv fn co_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
+priv fn co_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == CO_PICTURES_ON { b.conf.flip("copied pictures", false) } else if id == CO_FILES_ON { b.conf.flip("copied files", false) }
+    else if id == CO_LAST && k < CLIPS_CHOICES.len() { b.conf.put("copies kept", "${CLIPS_CHOICES[k]}") }
+    clip_limit(mut b.clips.list, CLIPS_CHOICES[clips_choice(b.conf)])
     b.co.next = 0.0
+    if clips_open(b) { clips_find(mut b) }
 }
 
 // ---- what is kept ----
 /// What is switched off is forgotten, also what was kept.
 priv fn co_settle(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let (pictures, files, n) = (b.conf.is_on("copied pictures", false), b.conf.is_on("copied files", false), b.clips.list.len())
-    if n == 0 || (pictures && files) { return }
+    if n == 0 { return }
+    // Another bar may have changed it.
+    clip_limit(mut b.clips.list, CLIPS_CHOICES[clips_choice(b.conf)])
     b.clips.list.retain(|c| (pictures || c.what != CO_PICTURE) && (files || c.what != CO_FILES))
     if b.clips.list.len() != n && clips_open(b) { clips_find(mut b) }
 }
@@ -239,8 +245,8 @@ priv fn co_face(s: Screen, slot: u64, x: f64, y: f64, w: f64, h: f64, k: f64) ne
 priv fn co_row(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
     if r.level < 0.0 { co_draw_colour(mut b, r, x, y, w, h, k); return }
     if r.on { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
-    if r.sign != 0u32 { b.s.sign(x + w - 14.0, y + h / 2.0 - 8.0, 12.0, fade(red, k), r.sign) }
-    let right = if r.sign != 0u32 { 24.0 } else { 0.0 }
+    if r.sign != 0u32 { b.s.sign(x + w - 14.0 - CLIP_BUTTON, y + h / 2.0 - 8.0, 12.0, fade(red, k), r.sign) }
+    let right = CLIP_BUTTON + if r.sign != 0u32 { 24.0 } else { 0.0 }
     let there = r.slot != 0 && b.s.icons[r.slot] != 0
     if r.level > 0.0 {
         let (room_x, room_y) = (CO_FACE_WIDE.to_f64() / 2.0, CO_FACE_TALL.to_f64() / 2.0)

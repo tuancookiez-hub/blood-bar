@@ -11,3 +11,23 @@ test "what was copied" {
     assert l[f[0]].text == "two" && clip_find(l, "TEXT 79").len() == 1 && clip_find(l, "nothing").len() == 0
     assert one_line("  a\r\n\tb  c ") == "a b c"
 }
+test "only the last ones are remembered, and the kept ones on top" {
+    let l: Vec<Copied> = []
+    for i in 0..12u64 { clip_add(mut l, "text $i") }
+    l[11].kept = true
+    clip_limit(mut l, 5)
+    assert l.len() == 6 && l[0].text == "text 11" && l[4].text == "text 7" && l[5].text == "text 0"
+    let c = Config.new()
+    assert CLIPS_CHOICES[clips_choice(c)] == 60
+    c.put("copies kept", "5")
+    assert CLIPS_CHOICES[clips_choice(Config.read(c.lines()))] == 5
+    c.put("copies kept", "nonsense")
+    assert clips_choice(c) == 3
+}
+test "an entry has the same mark in every bar" {
+    let a = Copied { text: "1", line: "1920 x 1080 picture", kept: false, what: CO_PICTURE, id: 1, bytes: 8294440 }
+    let b = Copied { text: "7", line: "1920 x 1080 picture", kept: true, what: CO_PICTURE, id: 7, bytes: 8294440 }
+    assert clip_mark(a) == clip_mark(b) && clip_mark(a) < 32768
+    assert clip_mark(words_copied("one")) != clip_mark(words_copied("two")) && clip_mark(words_copied("one")) == clip_mark(words_copied("one"))
+}
+priv fn words_copied(t: str) -> Copied { Copied { text: t.clone(), line: t.clone(), kept: false } }
