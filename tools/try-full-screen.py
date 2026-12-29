@@ -19,6 +19,8 @@ def say(what, good):
 def bar(): h = u.FindWindowW("BloodBarInput", None); return bool(h and u.IsWindowVisible(h))
 def title(): b = C.create_unicode_buffer(200); u.GetWindowTextW(u.GetForegroundWindow(), b, 200); return b.value
 def front(h):
+    # Windows' own Search opens by itself on a fresh computer and holds the front.
+    subprocess.run(["taskkill", "/F", "/IM", "SearchHost.exe"], capture_output=True)
     # Alt lets a program that is not in front change what is.
     u.keybd_event(0x12, 0, 0, 0); u.SetForegroundWindow(h); u.keybd_event(0x12, 0, 2, 0); time.sleep(2.5)
 
