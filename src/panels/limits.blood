@@ -179,12 +179,18 @@ priv fn claude_account(b: Bar) -> Account {
     a
 }
 /// At this pace, will it last until it starts over? `now` and `ends` in seconds.
-pub fn pace_words(q: Quota, now: f64) -> str {
+pub fn pace_words(q: Quota, now: f64) -> str { quota_pace(q, now, false) }
+priv fn quota_pace(q: Quota, now: f64, zh: bool) -> str {
     let long = q.minutes * 60.0
     if long <= 0.0 || q.ends <= now || q.used < 1.0 { return "" }
     let gone = std.f64.max(long - (q.ends - now), 60.0)
     // Too early to say anything.
     if gone < long * 0.05 { return "" }
     let dry = now + gone * (100.0 - q.used) / q.used
+    if zh {
+        if dry >= q.ends { return "可用至重置" }
+        if dry <= now { return "已用完" }
+        return "${zh_duration(dry - now)}后用完"
+    }
     if dry >= q.ends { "lasts" } else { "empty ${until(dry - now)}" }
 }

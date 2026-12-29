@@ -23,6 +23,7 @@ priv const SEE_TABS: u64 = 884
 priv const SEE_MONTH: u64 = 885
 priv const WALLS_OPEN: u64 = 886
 priv const PICK_EDGE: u64 = 887
+priv const PICK_LANGUAGE: u64 = 888
 priv const NOTES_ON: u64 = 784
 priv const QUIET: u64 = 785
 priv const DATA: u64 = 786
@@ -56,6 +57,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(DAY_FILES, "Calendar files (.ics)") })) }
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
+        rows.push(language_row(c, PICK_LANGUAGE))
         rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
         rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
@@ -156,7 +158,8 @@ priv fn draw_nav(mut b: Bar, red: u32, p: Panel, shown: f64) needs { Com, std.Un
         let under = over is .Some(n) && n == i
         if on || under { b.s.block(x + 8.0, y + 1.0, NAV - 14.0, NAV_ITEM - 2.0, inner_round(b.goo.round, INSET), fade(if on { (red & 0xffffffu32) | 0x38000000u32 } else { 0x18ffffffu32 }, shown)) }
         b.s.sign(x + 18.0, y + 9.0, 15.0, fade(if on { red } else { DIM }, shown), PAGES_OF[i].0)
-        b.s.write(x + 46.0, y, NAV - 56.0, NAV_ITEM, 13.0, if on { 600i32 } else { 400i32 }, 0i32, fade(BONE, shown), PAGES_OF[i].1)
+        let name = ui_label(b.conf, PAGES_OF[i].1)
+        b.s.write(x + 46.0, y, NAV - 56.0, NAV_ITEM, 13.0, if on { 600i32 } else { 400i32 }, 0i32, fade(BONE, shown), name)
     }
     b.s.block(x + NAV + 1.0, top + 12.0, 1.0, p.tall * 2.0 - RIM * 2.0 - 24.0, 0.5, fade(0x28ffffffu32, shown))
 }
@@ -182,7 +185,8 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
         let at = (b.px - (p.x + p.half - 18.0 - CHOICE * n.to_f64())) / CHOICE
         if at < 0.0 || at >= n.to_f64() { return true }
         let k = at.to_u64()
-        if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
+        if id == PICK_LANGUAGE { set_language(mut b.conf, k); b.stale = true }
+        else if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
         else if id == PICK_SHADE { b.conf.shade = k; let light = k == 1 || (k == 2 && !is_dark(b.s)); b.s.light = light }
         else if id == PICK_EDGE { b.conf.top = k == 1; edge_look(mut b) }
         else if id == PICK_LEFT { b.conf.left = k == 1 }

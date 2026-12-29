@@ -125,14 +125,18 @@ priv fn claude_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
     for a in all {
         rows.push(Row.title(a.name))
         for (name, l) in a.windows {
-            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(name, "started over")); continue }
-            let pace = pace_words(l, now)
-            rows.push(Row.meter(0, if name == "" { "Used" } else { name.clone() }, "${used_words(b, l.used)} ${if b.conf.left { "left" } else { "used" }}${if l.ends > 0.0 { ", starts over ${until(l.ends - now)}" } else { "" }}", l.used / 100.0))
-            if pace != "" { rows.push(Row.text("At this pace", pace)) }
+            let label = ui_window(b.conf, name, l.minutes)
+            if l.ends > 0.0 && now >= l.ends { rows.push(Row.text(label, ui_label(b.conf, "started over"))); continue }
+            let pace = quota_pace(l, now, chinese(b.conf))
+            rows.push(Row.meter(0, label, ui_quota(b.conf, used_words(b, l.used), l.ends, now), l.used / 100.0))
+            if pace != "" { rows.push(Row.text(ui_label(b.conf, "At this pace"), pace)) }
         }
     }
-    if b.claude.limits.asked > 0.0 { rows.push(Row.text("Claude Code checked", "${((now - b.claude.limits.asked) / 60.0).to_u64()} min ago")) }
-    else { rows.push(Row.text("Claude Code has saved no numbers yet", "")) }
+    if b.claude.limits.asked > 0.0 {
+        let mins = (std.f64.max(now - b.claude.limits.asked, 0.0) / 60.0).to_u64()
+        rows.push(Row.text(ui_label(b.conf, "Claude Code checked"), ui_checked(b.conf, mins)))
+    }
+    else { rows.push(Row.text(ui_label(b.conf, "Claude Code has saved no numbers yet"), "")) }
     Sheet { which: .Claude, rows, wide: 320.0, from }
 }
 
@@ -367,7 +371,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
     if s.two > 0 { b.s.block(p.x + p.half - s.beside, p.y - p.tall + 20.0, 1.0, p.tall * 2.0 - 40.0, 0.5, fade(0x28ffffffu32, shown * std.f64.clamp((b.goo.open.x - 0.94) / 0.04, 0.0, 1.0))) }
     for i in 0..s.rows.len() {
         if s.two > 0 && (i == 0 || i == s.two) { let q = s.part(p, i); x = q.x - q.half + 18.0; w = q.half * 2.0 - 36.0; y = p.y - p.tall + RIM }
-        let r = s.rows[i].clone()
+        let r = ui_row(b.conf, s, i)
         let h = r.tall()
         // Where the liquid of this row is, for that is what has to be there first.
         let mid = if b.s.flip { 2.0 * p.y - y - h / 2.0 } else { y + h / 2.0 }

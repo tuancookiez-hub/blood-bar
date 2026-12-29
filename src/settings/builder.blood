@@ -18,6 +18,7 @@ priv const BR_TABS: u64 = BR + 30
 priv const BR_STEPS: str = "Shortcuts|Colours|Islands|Apps|Finish"
 /// The strip with every colour, and beside it the button that takes one from the screen.
 priv const BR_HUE: u64 = BR + 9
+priv const BR_LANGUAGE: u64 = BR + 10
 priv const BR_FIRST_OWN: str = "#FF8C2E"
 priv const BR_ROUNDS: Vec<f64> = [4.0, 14.0, 24.0]
 /// So far above the bar the welcome floats, that the blood can be seen running down from it.
@@ -131,6 +132,7 @@ priv fn br_numbers(b: Bar, mut v: Vec<f32>) needs { Os, std.Unsafe } {
 priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
     let rows: Vec<Row> = [Row { kind: .Chips, id: BR_TABS, text: "", note: BR_STEPS, on: false, slot: b.br.step + 1 }]
     if b.br.step == 0 {
+        rows.push(language_row(b.conf, BR_LANGUAGE))
         rows.push(Row.title(if b.br.fresh { "Welcome to Blood Bar. What should it take over from Windows?" } else { "Take over from Windows" }))
         rows.push(with_note(Row.switch(REPLACE, "Hide the Windows taskbar", b.replaced), "Blood Bar takes its place. You get 30 seconds to change your mind"))
         rows.push(with_note(Row.switch(KEYS_SWITCH, "Windows key", b.conf.keys), "Opens Blood Bar's Start. Also Win+1 to 9, Win+A, Win+B, Win+S"))
@@ -238,7 +240,8 @@ priv fn br_press(mut b: Bar, _i: u64, id: u64, k: u64) needs { Os, Com, Shell, s
     let step = b.br.step
     // From the menu of the bar: the same steps, with everything as it is now.
     if id == BR_EDIT { shut(mut b); b.br.step = 0; b.br.fresh = false; b.op.welcome = b.s.now() + 0.3; return }
-    if id == BR_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if k == 1 { 1.0 } else { 0.0 } }
+    if id == BR_LANGUAGE { set_language(mut b.conf, k) }
+    else if id == BR_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if k == 1 { 1.0 } else { 0.0 } }
     else if id == BR_COLOUR {
         if k < 4 { b.conf.colour = k; b.conf.put("own colour", "") } else if b.conf.get("own colour", "") == "" { b.conf.put("own colour", BR_FIRST_OWN) }
         op_take(mut b)

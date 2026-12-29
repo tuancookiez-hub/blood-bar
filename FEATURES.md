@@ -167,6 +167,7 @@ Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 
 
 | Done | Feature |
 |---|---|
+| [~] | English or Simplified Chinese for onboarding, settings, taskbar menus, quick settings and the disk, memory, processor and AI usage panels |
 | [~] | Blood and Glass themes |
 | [x] | Dark and light |
 | [~] | Blurred wallpaper behind the glass, on or off |
