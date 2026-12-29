@@ -75,16 +75,23 @@ priv const SETTINGS_ALL: Vec<(str, str, str)> = [
 ]
 /// Those that fit, the best first. A program with the same name comes before them.
 priv fn settings_find(query: str, own: Vec<Used>, now: f64) -> Vec<Answer> {
+    settings_in(query, own, now, false)
+}
+priv fn settings_in(query: str, own: Vec<Used>, now: f64, zh: bool) -> Vec<Answer> {
     let hits: Vec<(i64, u64)> = []
     if query.trim().len() < 2 { return [] }
     for i in 0..SETTINGS_ALL.len() {
         let (name, words, to) = SETTINGS_ALL[i].clone()
         let s = page_fit(query, name, words)
+        if zh {
+            let extra = if name == "Colours" { "深色模式 浅色模式 暗色模式 强调色" } else if name == "Wallpaper" { "桌面背景" } else if name == "Display" { "亮度 分辨率 缩放" } else if name == "Sound" { "扬声器 音频" } else { "" }
+            s = std.num.max(s, page_fit(query, zh_label(name), extra))
+        }
         if s > 0i64 { hits.push((s - 5000i64 + liking(own, [], "set:$to", query, now), i)) }
     }
     by_points(mut hits)
     let out: Vec<Answer> = []
-    for h in hits { let (name, _, to) = SETTINGS_ALL[h.1].clone(); out.push(Answer { text: name, sign: 0xE713u32, act: "open:$to", group: R_SETTINGS, points: h.0, under: "Windows settings" }) }
+    for h in hits { let (name, _, to) = SETTINGS_ALL[h.1].clone(); out.push(Answer { text: if zh { zh_label(name) } else { name }, sign: 0xE713u32, act: "open:$to", group: R_SETTINGS, points: h.0, under: "Windows settings" }) }
     out
 }
 /// The name counts more than the other words, and of those only their beginnings.

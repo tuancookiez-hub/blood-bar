@@ -69,7 +69,7 @@ priv const HEAVIEST: u64 = 6
 priv const TIME_HERE: u64 = 742
 
 priv fn disk_sheet(b: Bar, from: f64) -> Sheet needs { Shell, Look, std.Unsafe } {
-    let (m, rows, all): (u64, Vec<Row>, u32) = (b.s.m, [Row.title("Disks")], Look.drives())
+    let (m, rows, all): (u64, Vec<Row>, u32) = (b.s.m, [Row.title(ui_label(b.conf, "Disks"))], Look.drives())
     for k in 0..26u64 {
         if (all >> k.to_u32()) & 1u32 == 0u32 { continue }
         let letter = std.text.from_scalar(65u32 + k.to_u32())
@@ -79,26 +79,26 @@ priv fn disk_sheet(b: Bar, from: f64) -> Sheet needs { Shell, Look, std.Unsafe }
         wipe(m, 24)
         if Shell.disk(m + 1024, m, m + 8, 0) == 0i32 { continue }
         let (free, size) = (get_long(m).to_f64(), std.f64.max(get_long(m + 8).to_f64(), 1.0))
-        rows.push(Row.meter(DRIVE + k, "$letter:", "${gigabytes(free)} GB free of ${gigabytes(size)} GB", 1.0 - free / size))
+        rows.push(Row.meter(DRIVE + k, "$letter:", ui_capacity(b.conf, free, size, true), 1.0 - free / size))
     }
-    rows.push(Row.button(CLEAN, "Free up space"))
+    rows.push(Row.button(CLEAN, ui_label(b.conf, "Free up space")))
     Sheet { which: .Disk, rows, wide: 300.0, from }
 }
 priv fn programs_sheet(b: Bar, memory: bool, from: f64) -> Sheet needs { Shell, std.Unsafe } {
     let n = numbers_now(b.s)
     let used = n.memory - n.memory_free
-    let rows: Vec<Row> = if memory { [Row.title("Memory"), Row.meter(0, "In use", "${gigabytes(used)} GB of ${gigabytes(n.memory)} GB", b.full)] }
-        else { [Row.title("Processor"), Row.meter(0, "In use", b.cpu, b.load[b.load.len() - 1])] }
-    if !memory && b.net.text != "" { rows.push(Row.text("Network", b.net.text)) }
-    rows.push(Row.title(if memory { "Using the most" } else { "Working the hardest" }))
+    let rows: Vec<Row> = if memory { [Row.title(ui_label(b.conf, "Memory")), Row.meter(0, ui_label(b.conf, "In use"), ui_capacity(b.conf, used, n.memory, false), b.full)] }
+        else { [Row.title(ui_label(b.conf, "Processor")), Row.meter(0, ui_label(b.conf, "In use"), b.cpu, b.load[b.load.len() - 1])] }
+    if !memory && b.net.text != "" { rows.push(Row.text(ui_label(b.conf, "Network"), ui_measurement(b.conf, b.net.text))) }
+    rows.push(Row.title(ui_label(b.conf, if memory { "Using the most" } else { "Working the hardest" })))
     let list = b.detail.list.clone()
     list.sort_by { (a: Usage, c: Usage) -> Ordering => { let (x, y) = if memory { (a.memory, c.memory) } else { (a.cpu, c.cpu) }; if x > y { .Less } else if x < y { .Greater } else { .Equal } } }
     for i in 0..HEAVIEST {
-        if i >= list.len() || (!memory && b.detail.fresh) { rows.push(Row.text(if i == 0 { "Measuring\u{2026}" } else { "" }, "")); continue }
+        if i >= list.len() || (!memory && b.detail.fresh) { rows.push(Row.text(if i == 0 { ui_label(b.conf, "Measuring\u{2026}") } else { "" }, "")); continue }
         rows.push(Row.text(list[i].name, if memory { if list[i].memory < 1073741824.0 { "${(list[i].memory / 1048576.0).to_u64()} MB" } else { "${gigabytes(list[i].memory)} GB" } } else { "${std.text.fmt_f64_fixed(list[i].cpu * 100.0, 1)}%" }))
     }
-    rows.push(Row.button(TASKS_HERE, "Task Manager"))
-    if b.conf.time && !memory && b.s.side == "" { rows.push(Row { note: "\u{203A}", ..Row.button(TIME_HERE, "Screen time") }) }
+    rows.push(Row.button(TASKS_HERE, ui_label(b.conf, "Task Manager")))
+    if b.conf.time && !memory && b.s.side == "" { rows.push(Row { note: "\u{203A}", ..Row.button(TIME_HERE, ui_label(b.conf, "Screen time")) }) }
     Sheet { which: if memory { .Memory } else { .Processor }, rows, wide: 290.0, from }
 }
 /// The island under the pointer.

@@ -163,18 +163,18 @@ priv fn clip_sign(c: Copied) -> u32 {
     0xE8C8u32
 }
 priv fn clips_sheet(b: Bar) -> Sheet {
-    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.clips.query.clone(), note: "Search what you copied", on: false }]
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.clips.query.clone(), note: ui_label(b.conf, "Search what you copied"), on: false }]
     // Without room for two columns there is no view.
     let two = if b.conf.clips && b.s.wide() > 830.0 { true } else { false }
     let from: u64 = 0
-    if !b.conf.clips { rows.push(Row.text("What you copy is not remembered", "")); rows.push(Row.button(CLIPS_ON, "Remember it from now on")) }
+    if !b.conf.clips { rows.push(Row.text(ui_label(b.conf, "What you copy is not remembered"), "")); rows.push(Row.button(CLIPS_ON, ui_label(b.conf, "Remember it from now on"))) }
     else {
-        rows.push(Row { slot: b.clips.tab + 1, note: CLIPS_TABS, ..Row { kind: .Chips, id: CO_TAB, text: "", note: "", on: false } })
+        rows.push(Row { slot: b.clips.tab + 1, note: ui_label(b.conf, CLIPS_TABS), ..Row { kind: .Chips, id: CO_TAB, text: "", note: "", on: false } })
         // The panel is always as tall, whatever is in it. A picture takes the room of two.
         let (i, left) = (b.clips.first, CLIPS_ROWS)
         while left > 0 {
             if i >= b.clips.found.len() || co_units(b.clips.list[b.clips.found[i]]) > left {
-                rows.push(Row { kind: .Picture, id: 0, text: if left < CLIPS_ROWS { "" } else if b.clips.query == "" && b.clips.tab == 0 { if b.conf.is_on("copied pictures", false) { "Copy a text or a picture, and it waits here" } else { "Copy a text, and it waits here" } } else { if b.clips.tab == 0 { "Nothing found" } else { "Nothing of this kind yet" } }, note: "", on: false })
+                rows.push(Row { kind: .Picture, id: 0, text: if left < CLIPS_ROWS { "" } else if b.clips.query == "" && b.clips.tab == 0 { if b.conf.is_on("copied pictures", false) { ui_label(b.conf, "Copy a text or a picture, and it waits here") } else { ui_label(b.conf, "Copy a text, and it waits here") } } else { if b.clips.tab == 0 { ui_label(b.conf, "Nothing found") } else { ui_label(b.conf, "Nothing of this kind yet") } }, note: "", on: false })
                 i = b.clips.found.len()
                 left = left - 1
                 continue
@@ -184,14 +184,14 @@ priv fn clips_sheet(b: Bar) -> Sheet {
             left = left - co_units(c)
             i = i + 1
         }
-        rows.push(Row.text("Enter pastes, Ctrl+Enter copies, Ctrl+P keeps, Del deletes", ""))
+        rows.push(Row.text(ui_label(b.conf, "Enter pastes, Ctrl+Enter copies, Ctrl+P keeps, Del deletes"), ""))
         let key = !b.conf.clips_key
         if two { from = rows.len(); rows.push(Row { kind: .ClView, id: 0, text: "", note: "", on: false, level: if key { CLIP_VIEW - 34.0 } else { CLIP_VIEW } }) }
-        if key { rows.push(Row.button(CLIPS_KEY, "Open this with Win+V")) }
-        rows.push(Row.text("Keep the last", ""))
+        if key { rows.push(Row.button(CLIPS_KEY, ui_label(b.conf, "Open this with Win+V"))) }
+        rows.push(Row.text(ui_label(b.conf, "Keep the last"), ""))
         rows.push(Row { slot: clips_choice(b.conf) + 1, note: "5|10|20|60", ..Row { kind: .Chips, id: CO_LAST, text: "", note: "", on: false } })
-        rows.push(Row.switch(CO_PICTURES_ON, "Pictures too", b.conf.is_on("copied pictures", false)))
-        rows.push(Row.button(CLIPS_CLEAR, "Clear all but the kept ones"))
+        rows.push(Row.switch(CO_PICTURES_ON, ui_label(b.conf, "Pictures too"), b.conf.is_on("copied pictures", false)))
+        rows.push(Row.button(CLIPS_CLEAR, ui_label(b.conf, "Clear all but the kept ones")))
     }
     if from > 0 { Sheet { which: .Clips, rows, wide: 780.0, from: b.s.wide() / 2.0, two: from, beside: 320.0 } } else { Sheet { which: .Clips, rows, wide: 620.0, from: b.s.wide() / 2.0 } }
 }

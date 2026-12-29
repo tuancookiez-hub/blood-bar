@@ -89,11 +89,11 @@ priv fn view_draw(mut b: Bar, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Co
         for i in 0..lines.len() { b.s.write(x + 2.0, y + 11.0 + VIEW_LINE * i.to_f64(), w - 4.0, VIEW_LINE, 12.0, 400i32, 0i32, fade(BONE, k), lines[i]) }
     }
     let when = ago(b.s.now() - c.at)
-    let much = if c.what == CO_PICTURE { "${c.wide} x ${c.tall}, ${c.note}" } else if c.what == CO_FILES { let n = c.text.split("\n").len(); "$n file${if n == 1 { "" } else { "s" }}" } else { c.note.clone() }
-    let facts: Vec<(str, str)> = [("Type", view_kind(c)), ("Size", much), ("Copied", if when == "now" { "Just now" } else { "$when ago" })]
+    let much = if c.what == CO_PICTURE { "${c.wide} x ${c.tall}, ${c.note}" } else if c.what == CO_FILES { let n = c.text.split("\n").len(); if chinese(b.conf) { "$n 个文件" } else { "$n file${if n == 1 { "" } else { "s" }}" } } else if chinese(b.conf) { c.note.replace(" lines, ", " 行，").replace(" line, ", " 行，").replace(" signs", " 个字符").replace(" sign", " 个字符") } else { c.note.clone() }
+    let facts: Vec<(str, str)> = [("Type", ui_label(b.conf, view_kind(c))), ("Size", much), ("Copied", if when == "now" { ui_label(b.conf, "Just now") } else if chinese(b.conf) { "${when.replace(" min", "分钟").replace(" h", "小时").replace(" d", "天")}前" } else { "$when ago" })]
     for i in 0..3u64 {
         let q = y + tall + 5.0 + 21.0 * i.to_f64()
-        b.s.write(x, q, 80.0, 20.0, 12.0, 400i32, 0i32, fade(DIM, k), facts[i].0)
+        b.s.write(x, q, 80.0, 20.0, 12.0, 400i32, 0i32, fade(DIM, k), ui_label(b.conf, facts[i].0))
         b.s.write(x + 80.0, q, w - 80.0, 20.0, 12.0, 600i32, 2i32, fade(BONE, k), facts[i].1)
     }
 }

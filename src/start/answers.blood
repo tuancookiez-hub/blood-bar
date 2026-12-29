@@ -104,21 +104,22 @@ pub fn is_address(t: str) -> bool {
 /// `C:\Users` or `\\server\share` or `shell:startup`.
 pub fn is_place(t: str) -> bool { let c = signs(t); (c.len() > 2 && c[1] == 58u32 && c[2] == 92u32) || (t.starts_with("\\\\") && t.len() > 3) || (t.lower().starts_with("shell:") && t.len() > 8) }
 /// Those that come before the programs, and those after.
-priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
+priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) { answers_in(query, false) }
+priv fn answers_in(query: str, zh: bool) -> (Vec<Answer>, Vec<Answer>) {
     let (first, last): (Vec<Answer>, Vec<Answer>) = ([], [])
     let q = query.trim().clone()
     if q == "" { return (first, last) }
-    for n in timer_asked(q) { first.push(Answer { text: "Start a timer: ${span_words(n)}", sign: 0xE916u32, act: "timer:${n.to_u64()}", under: "Counts down on the bar" }) }
+    for n in timer_asked(q) { first.push(Answer { text: if zh { "启动计时器：${zh_span(n)}" } else { "Start a timer: ${span_words(n)}" }, sign: 0xE916u32, act: "timer:${n.to_u64()}", under: "Counts down on the bar" }) }
     // The same, and messages wait until it is over.
     if q.lower().starts_with("focus ") {
         let n = span_of(q.lower().replace("focus ", ""))
-        if n > 0.0 { first.push(Answer { text: "Focus for ${span_words(n)}, messages wait", sign: 0xE916u32, act: "focus:${n.to_u64()}" }) }
+        if n > 0.0 { first.push(Answer { text: if zh { "专注${zh_span(n)}，暂停通知" } else { "Focus for ${span_words(n)}, messages wait" }, sign: 0xE916u32, act: "focus:${n.to_u64()}" }) }
     }
-    if sum_of(q) is .Some(v) { first.push(Answer { text: "= $v     Enter copies it", sign: 0xE8EFu32, act: "copy:$v" }) }
-    if co_asked(q) { first.push(Answer { text: "Pick a colour from the screen", sign: 0xEF3Cu32, act: "colour:" }) }
+    if sum_of(q) is .Some(v) { first.push(Answer { text: if zh { "= $v     按回车复制" } else { "= $v     Enter copies it" }, sign: 0xE8EFu32, act: "copy:$v" }) }
+    if co_asked(q) { first.push(Answer { text: if zh { "从屏幕取色" } else { "Pick a colour from the screen" }, sign: 0xEF3Cu32, act: "colour:" }) }
     // A place on this PC, typed as it is.
-    if is_place(q) { first.push(Answer { text: "Open $q", sign: 0xE8B7u32, act: "open:$q" }) }
-    if is_address(q) { first.push(Answer { text: "Open $q", sign: 0xE774u32, act: if q.contains("://") { "open:$q" } else { "open:https://$q" } }) }
+    if is_place(q) { first.push(Answer { text: if zh { "打开 $q" } else { "Open $q" }, sign: 0xE8B7u32, act: "open:$q" }) }
+    if is_address(q) { first.push(Answer { text: if zh { "打开 $q" } else { "Open $q" }, sign: 0xE774u32, act: if q.contains("://") { "open:$q" } else { "open:https://$q" } }) }
     for (key, name, base) in PLACES {
         if q.lower().starts_with("$key ") {
             let words = q.split(" ")
@@ -127,7 +128,7 @@ priv fn answers_for(query: str) -> (Vec<Answer>, Vec<Answer>) {
             if rest != "" { first.push(Answer { text: "$name: $rest", sign: 0xE774u32, act: "open:$base${web_text(rest)}" }) }
         }
     }
-    last.push(Answer { text: "Search the web for $q", sign: 0xE721u32, act: "open:https://www.google.com/search?q=${web_text(q)}", group: R_WEB })
+    last.push(Answer { text: if zh { "在网上搜索 $q" } else { "Search the web for $q" }, sign: 0xE721u32, act: "open:https://www.google.com/search?q=${web_text(q)}", group: R_WEB })
     (first, last)
 }
 priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsafe, CoOs } {

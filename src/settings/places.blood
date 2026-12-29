@@ -74,8 +74,8 @@ priv fn pl_islands(b: Bar) -> Vec<u64> { [i for i in b.ba.order if i != CLOCKWOR
 priv fn pl_tiles(b: Bar) -> Vec<QkTile> {
     let out: Vec<QkTile> = []
     for i in pl_islands(b) {
-        if i == 3 { out.push(QkTile { sign: 0xE71Du32, title: "Apps", on: true, act: 3 }) }
-        for t in BR_SIGNS { if t.0 == i { out.push(QkTile { sign: t.1, title: t.2.clone(), on: b.conf.shown[i], act: i }) } }
+        if i == 3 { out.push(QkTile { sign: 0xE71Du32, title: ui_label(b.conf, "Apps"), on: true, act: 3 }) }
+        for t in BR_SIGNS { if t.0 == i { out.push(QkTile { sign: t.1, title: ui_label(b.conf, t.2), on: b.conf.shown[i], act: i }) } }
     }
     out
 }
