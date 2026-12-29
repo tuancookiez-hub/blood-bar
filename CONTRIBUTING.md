@@ -51,7 +51,7 @@ The other folders are in the [README](README.md#build-it).
 
 ## Rules
 
-- **Local only.** The program never goes online and links no network library. `b.ps1 dist` refuses a build that does.
+- **Local only.** The program links no network library, and nothing may go online but the weather, which is off until it is switched on. `b.ps1 dist` refuses a build that does.
 - **Whatever reads private things starts switched off:** notifications, the clipboard, login codes, recent files.
 - **The Windows taskbar must always come back,** also after a crash.
 - `src/liquid/shaders.blood` is written by `b.ps1` from `src/liquid/blood.hlsl`. Do not edit it by hand.

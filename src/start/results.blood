@@ -1,0 +1,199 @@
+/// What was found in Start, and how it is shown: the best one large, the others by what they are, and at the right what can be done with the chosen one.
+namespace bloodbar
+
+priv const R_BEST: u64 = 9
+priv const R_APPS: u64 = 1
+priv const R_SETTINGS: u64 = 2
+priv const R_FILES: u64 = 3
+priv const R_WEB: u64 = 4
+/// Other answers of the same kind, such as more lengths of a timer.
+priv const R_MORE: u64 = 5
+pub const RESULT_TABS: str = "All|Apps|Files|Settings|Web"
+/// Room for the list. The panel is always as tall, whatever is in it.
+pub const RESULT_ROOM: f64 = 340.0
+pub const BEST_TALL: f64 = 58.0
+priv const VIEW_TALL: f64 = 150.0
+priv const BESIDE: f64 = 236.0
+priv const R_TITLE: f64 = 30.0
+priv const R_ROW: f64 = 34.0
+
+/// The chosen one: `pick` is what the actions are for, and `at` its place in `found`.
+pub struct Chosen { at: u64, fresh: bool, name: str, what: str, sign: u32, picture: str, pick: Picked }
+pub fn Chosen.new() -> Chosen { Chosen { at: 0, fresh: false, name: "", what: "", sign: 0u32, picture: "", pick: Picked.new() } }
+pub fn result_title(group: u64) -> str { if group == R_BEST { "Best match" } else if group == R_APPS { "Apps" } else if group == R_SETTINGS { "Settings" } else if group == R_FILES { "Files and folders" } else if group == R_MORE { "Or" } else { "Web" } }
+/// What of the list fits from `first` on: places in it, and -1 where a title stands. `groups` has the group of each, 0 for one without a title.
+pub fn results_fit(groups: Vec<u64>, first: u64, room: f64) -> (Vec<i64>, f64) {
+    let (out, left): (Vec<i64>, f64) = ([], room)
+    for i in first..groups.len() {
+        let title = groups[i] > 0 && (i == first || groups[i] != groups[i - 1])
+        let tall = (if title { R_TITLE } else { 0.0 }) + if groups[i] == R_BEST { BEST_TALL } else { R_ROW }
+        if tall > left { break }
+        if title { out.push(-1i64) }
+        out.push(i.to_i64())
+        left = left - tall
+    }
+    (out, left)
+}
+/// The first place that still fills the panel to the end.
+pub fn results_last(groups: Vec<u64>, room: f64) -> u64 {
+    for i in 0..groups.len() { let (l, _) = results_fit(groups, i, room); if l.len() > 0 && l[l.len() - 1] == groups.len().to_i64() - 1i64 { return i } }
+    0
+}
+/// Where the list has to begin so that `chosen` shows.
+pub fn results_first(groups: Vec<u64>, first: u64, chosen: u64, room: f64) -> u64 {
+    let f = std.num.min(first, chosen)
+    while f < chosen { let (l, _) = results_fit(groups, f, room); if l.contains(chosen.to_i64()) { break }; f = f + 1 }
+    f
+}
+
+/// How many of the apps, settings, files and web rows show under the best match. `sizes` is how many there are. Some of each, and more of them
+/// one after another while there is room, so that the panel is not left empty.
+pub fn results_share(sizes: Vec<u64>, room: f64) -> Vec<u64> {
+    let some: Vec<u64> = [4, 3, 4, 1]
+    let out = [std.num.min(sizes[i], some[i]) for i in 0..4]
+    let left = room - R_TITLE - BEST_TALL
+    for n in out { if n > 0 { left = left - R_TITLE - R_ROW * n.to_f64() } }
+    let more = true
+    while more {
+        more = false
+        for i in [0u64, 2u64, 1u64, 3u64] { if out[i] > 0 && out[i] < sizes[i] && left >= R_ROW { out[i] = out[i] + 1; left = left - R_ROW; more = true } }
+    }
+    out
+}
+
+// ---- finding ----
+/// The order of everything that was found for what is typed.
+priv fn results_find(mut b: Bar) needs { Os, std.Unsafe } {
+    let (q, tab, now) = (b.start.query.trim().clone(), b.start.tab, date_now(b.s))
+    let (own, seen) = (b.start.own.clone(), b.start.seen.clone())
+    let (answers, last) = answers_for(q)
+    for a in op_focus(b) { answers.push(a.clone()) }
+    let told = answers.len()
+    let apps = find_best(b.start.programs, own, seen, q, now)
+    let pages = settings_find(q, own, now)
+    if apps.len() == 0 && pages.len() == 0 && told == 0 { apps = find_near(b.start.programs, own, seen, q, now) }
+    // With few of them also those that nearly fit.
+    if told == 0 && apps.len() > 0 && apps.len() < 5 { for h in find_near(b.start.programs, own, seen, q, now) { if !apps.any({ a => a.1 == h.1 }) { apps.push(h) } } }
+    let files = if tab == 0 || tab == 2 { st_files(mut b, q) } else { [] }
+    let (found, groups): (Vec<u64>, Vec<u64>) = ([], [])
+    if tab == 1 { for h in apps { found.push(h.1); groups.push(0) } }
+    else if tab == 2 { for a in files { found.push(ANSWER + answers.len()); groups.push(0); answers.push(a.clone()) } }
+    else if tab == 3 { for a in pages { found.push(ANSWER + answers.len()); groups.push(0); answers.push(a.clone()) } }
+    else if tab == 4 {
+        for a in last { found.push(ANSWER + answers.len()); groups.push(0); answers.push(op_search(b, a)) }
+        for (_, name, base) in PLACES { found.push(ANSWER + answers.len()); groups.push(0); answers.push(Answer { text: "$q on $name", sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
+    } else {
+        // Sums and the like are exactly what was asked for. Otherwise the one with the most points.
+        for i in 0..told { found.push(ANSWER + i); groups.push(if i == 0 { R_BEST } else { R_MORE }) }
+        let best: u64 = 0
+        if told == 0 {
+            let most = 0i64
+            if apps.len() > 0 { best = R_APPS; most = apps[0].0 }
+            if pages.len() > 0 && pages[0].points > most { best = R_SETTINGS; most = pages[0].points }
+            if files.len() > 0 && files[0].points > most { best = R_FILES }
+            if best == 0 { best = R_WEB }
+        }
+        let web = [op_search(b, a) for a in last]
+        for (_, name, base) in PLACES { web.push(Answer { text: "$q on $name", sign: 0xE774u32, act: "open:$base${web_text(q)}", group: R_WEB }) }
+        let sizes: Vec<u64> = [apps.len(), pages.len(), files.len(), web.len()]
+        // The best one stands above them already.
+        for i in 0..4 { if [R_APPS, R_SETTINGS, R_FILES, R_WEB][i] == best && sizes[i] > 0 { sizes[i] = sizes[i] - 1 } }
+        let share = results_share(sizes, RESULT_ROOM - if told > 1 { R_TITLE + R_ROW * (told - 1).to_f64() } else { 0.0 })
+        let lists: Vec<(u64, u64, Vec<Answer>)> = [(R_SETTINGS, share[1], pages), (R_FILES, share[2], files), (R_WEB, share[3], web)]
+        if best == R_APPS { found.push(apps[0].1); groups.push(R_BEST) }
+        for (g, _, l) in lists { if g == best && l.len() > 0 { found.push(ANSWER + answers.len()); groups.push(R_BEST); answers.push(l[0].clone()) } }
+        let from: u64 = if best == R_APPS { 1 } else { 0 }
+        for i in from..std.num.min(apps.len(), from + share[0]) { found.push(apps[i].1); groups.push(R_APPS) }
+        for (g, n, l) in lists {
+            let skip: u64 = if g == best { 1 } else { 0 }
+            for i in skip..std.num.min(l.len(), skip + n) { found.push(ANSWER + answers.len()); groups.push(g); answers.push(l[i].clone()) }
+        }
+    }
+    b.start.answers = answers
+    b.start.found = found
+    b.start.groups = groups
+    b.start.view.fresh = false
+}
+
+// ---- showing ----
+priv fn results_sheet(b: Bar) -> Sheet {
+    let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: b.start.query.clone(), note: "Type to search", on: false }]
+    rows.push(Row { kind: .Chips, id: ST_TAB, text: "", note: RESULT_TABS, on: false, slot: b.start.tab + 1 })
+    let (list, left) = results_fit(b.start.groups, b.start.first, RESULT_ROOM)
+    for n in 0..list.len() {
+        if list[n] < 0i64 { rows.push(Row.title(result_title(b.start.groups[list[n + 1].to_u64()]))); continue }
+        let i = list[n].to_u64()
+        let (f, on, best) = (b.start.found[i], i == b.start.chosen, b.start.groups[i] == R_BEST)
+        let (text, under, sign, slot): (str, str, u32, u64) = if f >= ANSWER { let a = b.start.answers[f - ANSWER].clone(); (a.text.clone(), a.under.clone(), a.sign, 0) } else { let p = b.start.programs[f].clone(); (p.name.clone(), if best { "App" } else { "" }, 0u32, picture_slot(b, p.id)) }
+        if best { rows.push(Row { kind: .Best, id: PROGRAM + f, text, note: under, on, slot, sign }) }
+        else { rows.push(Row { on, sign, ..Row.picture(PROGRAM + f, if under == "" || b.start.groups[i] == R_MORE { text } else { "$text     $under" }, slot) }) }
+    }
+    if list.len() == 0 { rows.push(Row { kind: .Picture, id: 0, text: if b.start.programs.len() == 0 { "Reading the list\u{2026}" } else if b.start.tab == 2 && !b.conf.files { "Finding files is off in the settings" } else { "Nothing found" }, note: "", on: false }); left = left - R_ROW }
+    if left > 0.0 { rows.push(Row { kind: .Space, id: 0, text: "", note: "", on: false, level: left }) }
+    let two = rows.len()
+    rows.push(Row { kind: .StView, id: 0, text: "", note: "", on: false })
+    if b.start.view.name != "" && b.start.found.len() > 0 {
+        let p = b.start.view.pick.clone()
+        rows.push(Row.button(ST_ACT + P_OPEN, if b.start.view.what == "Sum" { "Copy it" } else if b.start.view.sign == 0xE916u32 { "Start it" } else { "Open" }))
+        if p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_ADMIN, "Run as administrator")) }
+        if p.file != "" { rows.push(Row.button(ST_ACT + P_FOLDER, "Show its file")) }
+        if !p.program && p.file != "" { rows.push(Row.button(ST_ACT + P_COPY, "Copy its path")) }
+        if p.program && p.key != "" {
+            rows.push(Row.button(ST_ACT + if is_pinned(b, p.key) { P_UNPIN } else { P_PIN }, if is_pinned(b, p.key) { "Unpin from this bar" } else { "Pin to this bar" }))
+            rows.push(Row.button(ST_ACT + P_START, if op_in_start(b, p.key) { "Unpin from Start" } else { "Pin to Start" }))
+        }
+        if p.program { rows.push(Row.button(ST_ACT + P_REMOVE, if b.st.sure > 0.0 && b.picked.launch == p.launch { "Press again to uninstall" } else { "Uninstall" })) }
+    }
+    Sheet { which: .Start, rows, wide: 620.0, from: start_x(b), two, beside: BESIDE }
+}
+/// Finds out about the chosen one, once for each.
+priv fn view_look(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if b.start.found.len() == 0 { if b.start.view.name != "" { b.start.view = Chosen.new(); start_show(mut b) }; return }
+    let at = std.num.min(b.start.chosen, b.start.found.len() - 1)
+    if b.start.view.fresh && b.start.view.at == at { return }
+    let f = b.start.found[at]
+    let v = Chosen.new()
+    v.at = at
+    v.fresh = true
+    if f < ANSWER {
+        let g = b.start.programs[f].clone()
+        v.name = g.name.clone()
+        v.what = "App"
+        v.picture = g.id.clone()
+        v.pick = program_pick(b, g)
+        if v.pick.file != "" { let p = v.pick.file.split("\\"); v.what = p[p.len() - 1].clone() }
+        if steam_number(g.id) != "" { v.what = "Steam game" }
+    } else {
+        let a = b.start.answers[f - ANSWER].clone()
+        v.name = a.text.clone()
+        v.sign = a.sign
+        v.what = if a.group == R_SETTINGS { "Windows settings" } else if a.group == R_FILES { a.under.clone() } else if a.act.starts_with("copy:") { "Sum" } else if a.act.starts_with("open:http") { "Opens in your browser" } else if a.act.starts_with("timer:") && b.timer_ends > 0.0 { "In place of the one that runs" } else { a.under.clone() }
+        if a.group == R_FILES { v.pick = st_picked_file(a.act.replace("open:", "")) }
+    }
+    b.start.view = v
+    start_show(mut b)
+}
+priv fn view_act(mut b: Bar, what: u64) needs { Os, Com, Shell, std.Unsafe, Look, CoOs } {
+    let v = b.start.view.clone()
+    if !v.fresh || v.at >= b.start.found.len() { return }
+    if what == P_OPEN { let i = b.start.found[v.at]; start_run(mut b, i); return }
+    if what == P_COPY { if copy_text(b.s, v.pick.file) { b.notices.push(Notice { title: v.name.clone(), text: "Its path is copied" }) }; return }
+    if v.pick.launch == "" { return }
+    if b.picked.launch != v.pick.launch { b.picked = v.pick.clone(); st_pick(mut b, v.pick) }
+    choose_pick(mut b, what)
+    if start_open(b) { start_show(mut b) }
+}
+priv fn view_draw_chosen(mut b: Bar, x: f64, w: f64, y: f64, red: u32, k: f64) needs { Com, std.Unsafe } {
+    let v = b.start.view.clone()
+    if v.name == "" || b.start.found.len() == 0 { return }
+    if v.picture != "" { if k > 0.4 { b.s.icon(picture_slot(b, v.picture), x + w / 2.0 - 28.0, y + 22.0, 56.0, k) } } else { b.s.sign(x + w / 2.0 - 24.0, y + 28.0, 44.0, fade(red, k), v.sign) }
+    b.s.write(x, y + 90.0, w, 24.0, 15.0, 600i32, 1i32, fade(BONE, k), v.name)
+    b.s.write(x, y + 114.0, w, 20.0, 12.0, 400i32, 1i32, fade(DIM, k), v.what)
+}
+priv fn best_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, red: u32, k: f64) needs { Com, std.Unsafe } {
+    if r.on { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
+    if r.sign != 0u32 { b.s.sign(x + 1.0, y + h / 2.0 - 15.0, 26.0, fade(red, k), r.sign) } else if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 16.0, 32.0, k) }
+    let down = if r.note == "" { 0.0 } else { 9.0 }
+    b.s.write(x + 44.0, y + h / 2.0 - 13.0 - down, w - 44.0, 26.0, 15.0, 600i32, 0i32, fade(BONE, k), r.text)
+    if r.note != "" { b.s.write(x + 44.0, y + h / 2.0 + 3.0, w - 44.0, 20.0, 12.0, 400i32, 0i32, fade(DIM, k), r.note) }
+}

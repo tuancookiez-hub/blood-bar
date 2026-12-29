@@ -76,7 +76,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
     } else if b.page == 3 {
         rows.push(Row.text("Type in Start to find programs and Windows settings", ""))
-        for (a, what) in [("15% of 80", "works out a sum"), ("timer 10, timer 1h 30, timer 90s", "starts a timer"), ("focus 25", "a timer that keeps messages quiet"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")] { rows.push(card(Row.text(a, what))) }
+        for (a, what) in [("15% of 80", "works out a sum"), ("timer, timer 10, 5 min, timer 1h 30", "starts a timer"), ("focus 25", "a timer that keeps messages quiet"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")] { rows.push(card(Row.text(a, what))) }
         rows.push(with_note(Row.switch(FILES_ON, "Find files", c.files), "By name, in your own folders. Nothing is written down"))
         rows.push(Row.text("Web searches open in your browser", ""))
     } else if b.page == 4 {
@@ -216,7 +216,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == WALLS_OPEN { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return true }
     else if id == NEXT_UP { b.conf.next_up = !b.conf.next_up; b.events.next = 0.0 }
     else if id == DAY_FILES { calendars_open(mut b); return true }
-    else if id == CLIPS_ON { b.conf.clips = !b.conf.clips }
+    else if id == CLIPS_ON { b.conf.clips = !b.conf.clips; if b.conf.clips { b.conf.clips_key = true } }
     else if id == CLIPS_KEY { b.conf.clips_key = !b.conf.clips_key }
     else if id == TABS_SWITCH { b.conf.tabs = !b.conf.tabs }
     else if id == DATA { shut(mut b); let _ = open_as(b.s, "", b.home, ""); return true }

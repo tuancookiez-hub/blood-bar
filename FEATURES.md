@@ -6,14 +6,14 @@ x = tried and works, ~ = built, but not all of it tried, ! = built and never tri
 
 ## Rule: local only
 
-The app never connects to the internet. No updater, weather, GitHub, online calendars or web addresses as sources, and no tracking.
+The app connects to the internet for one thing, the weather, which is off until the user switches it on. With the weather on, Windows' own `curl.exe` asks open-meteo.com, only while the calendar is open, with nothing but the name you search for or the rough place you chose. No updater, GitHub, online calendars or web addresses as sources, and no tracking.
 - Data comes from Windows and from files on this PC, and stays on this PC.
 - Web searches and links are only handed to the default browser, when the user clicks one.
 - Each release is checked: the program must not contain Windows' internet libraries (winhttp, wininet, ws2_32, urlmon). The build stops if it does.
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 76 are built but not fully tried, and 3 are untried.
+Total: 126 feature lines, 121 planned and 5 left out. Of the 121, 36 are tried, 82 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -68,7 +68,7 @@ Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 
 | [~] | Disks, with free space and a clean-up link |
 | [~] | Network speed, up and down |
 | [~] | Clock and date, automatic / 12h / 24h |
-| - | Weather beside the clock, with forecast panel (Open-Meteo) (left out: online) |
+| [~] | Weather with forecast (Open-Meteo): under the month in the calendar, off at first; not beside the clock |
 | [~] | Screen time per app and per day |
 | - | GitHub contributions (left out: online) |
 | [x] | Wallpaper changer |
@@ -108,11 +108,14 @@ Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 
 |---|---|
 | [~] | Windows key opens it |
 | [~] | Pinned apps and all apps |
-| [x] | Fuzzy app search |
+| [x] | Fuzzy app search, also by the name of the file (`cmd`) and with one letter wrong |
+| [~] | What you use comes first: by how often and how lately, and by what you chose for the same letters; can be switched off |
+| [~] | The best match large, the others by kind, with tabs for apps, files, settings and web |
+| [~] | At the right what can be done with the chosen one: open, as administrator, show its file, pin, uninstall |
 | [~] | Search files, recent files |
-| [x] | Search Windows settings |
+| [x] | Search Windows settings and its old tools, also by other words ("dark mode") |
 | [~] | Sums; typed web addresses and web searches open in the browser |
-| [~] | Words: timer 10, focus 25, colour, yt, gh, wiki, maps, so, crates |
+| [~] | Words: timer (offers a few lengths), timer 10, 5 min, focus 25, colour, yt, gh, wiki, maps, so, crates |
 | [~] | Right-click: pin, administrator, file location, uninstall after a question |
 | [x] | A power button with a menu, as in Windows: lock, sleep, sign out, restart, shut down |
 | [x] | Your picture and name with a menu, as in Windows: account settings, switch user, sign out |
@@ -146,8 +149,10 @@ Total: 121 feature lines, 115 planned and 6 left out. Of the 115, 36 are tried, 
 
 | Done | Feature |
 |---|---|
-| [~] | Texts, links, colours, files, pictures; search and filter |
-| [~] | Paste where you were typing, copy only, keep, delete, clear |
+| [~] | Texts, links, code, colours, files, pictures; search, and tabs for the pinned ones, links, code and pictures |
+| [~] | A view of the chosen one: its beginning or its picture, what it is, how long, and when it was copied |
+| [~] | Paste where you were typing, copy only (with a button on each entry), keep, delete, clear |
+| [~] | Choose how many are remembered (5, 10, 20 or 60), and whether pictures are, in the panel itself; on every screen |
 | [~] | Drag items into any program |
 | [~] | Skips what password managers mark private |
 

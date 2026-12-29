@@ -1,0 +1,97 @@
+/// The pages of the Windows settings and its old tools, with the words people look for them by.
+namespace bloodbar
+
+/// Its name, other words for it, and what to open.
+priv const SETTINGS_ALL: Vec<(str, str, str)> = [
+    ("Display", "screen resolution scale brightness monitor orientation hdr refresh rate", "ms-settings:display")
+    ("Night light", "blue light warm screen", "ms-settings:nightlight")
+    ("Graphics", "gpu performance game", "ms-settings:display-advancedgraphics")
+    ("Sound", "audio volume speaker headphones output input", "ms-settings:sound")
+    ("Volume mixer", "app volume audio", "ms-settings:apps-volume")
+    ("Microphone privacy", "mic permission", "ms-settings:privacy-microphone")
+    ("Camera privacy", "webcam permission", "ms-settings:privacy-webcam")
+    ("Location privacy", "gps permission", "ms-settings:privacy-location")
+    ("Privacy and security", "permissions", "ms-settings:privacy")
+    ("Notifications", "messages banners alerts", "ms-settings:notifications")
+    ("Do not disturb", "focus quiet notifications", "ms-settings:quiethours")
+    ("Power and battery", "sleep screen timeout saver energy", "ms-settings:powersleep")
+    ("Storage", "disk space clean up free", "ms-settings:storagesense")
+    ("Multitasking", "snap windows desktops alt tab", "ms-settings:multitasking")
+    ("Clipboard", "copy paste history", "ms-settings:clipboard")
+    ("Remote Desktop", "rdp", "ms-settings:remotedesktop")
+    ("About this PC", "system info specs processor ram memory version rename computer name", "ms-settings:about")
+    ("Bluetooth and devices", "pair connect wireless", "ms-settings:bluetooth")
+    ("Printers and scanners", "print", "ms-settings:printers")
+    ("Mouse", "pointer speed scroll cursor", "ms-settings:mousetouchpad")
+    ("Touchpad", "gestures trackpad", "ms-settings:devices-touchpad")
+    ("Typing", "keyboard autocorrect spelling", "ms-settings:typing")
+    ("USB", "devices", "ms-settings:usb")
+    ("AutoPlay", "usb stick cd", "ms-settings:autoplay")
+    ("Network and internet", "connection ethernet ip dns", "ms-settings:network")
+    ("Wi-Fi", "wifi wlan wireless internet", "ms-settings:network-wifi")
+    ("Ethernet", "lan cable ip dns", "ms-settings:network-ethernet")
+    ("VPN", "tunnel", "ms-settings:network-vpn")
+    ("Proxy", "network", "ms-settings:network-proxy")
+    ("Mobile hotspot", "share internet tethering", "ms-settings:network-mobilehotspot")
+    ("Aeroplane mode", "airplane flight", "ms-settings:network-airplanemode")
+    ("Personalisation", "personalization customise customize theme", "ms-settings:personalization")
+    ("Wallpaper", "background desktop picture", "ms-settings:personalization-background")
+    ("Colours", "colors dark mode light mode accent transparency", "ms-settings:personalization-colors")
+    ("Themes", "desktop icons cursor", "ms-settings:themes")
+    ("Lock screen", "screen saver", "ms-settings:lockscreen")
+    ("Fonts", "typeface install font", "ms-settings:fonts")
+    ("Taskbar", "alignment tray widgets", "ms-settings:taskbar")
+    ("Installed apps", "uninstall remove program programs features", "ms-settings:appsfeatures")
+    ("Default apps", "browser file types open with", "ms-settings:defaultapps")
+    ("Startup apps", "autostart boot login", "ms-settings:startupapps")
+    ("Optional features", "add feature", "ms-settings:optionalfeatures")
+    ("Your account", "profile picture microsoft", "ms-settings:yourinfo")
+    ("Sign-in options", "password pin fingerprint face hello login", "ms-settings:signinoptions")
+    ("Email and accounts", "mail", "ms-settings:emailandaccounts")
+    ("Other users", "family add user", "ms-settings:otherusers")
+    ("Date and time", "clock timezone time zone", "ms-settings:dateandtime")
+    ("Language and region", "keyboard layout country format", "ms-settings:regionlanguage")
+    ("Game Bar", "xbox", "ms-settings:gaming-gamebar")
+    ("Game Mode", "gaming fps", "ms-settings:gaming-gamemode")
+    ("Accessibility", "ease of access", "ms-settings:easeofaccess")
+    ("Text size", "bigger font larger", "ms-settings:easeofaccess-display")
+    ("Mouse pointer and touch", "cursor size colour", "ms-settings:easeofaccess-mousepointer")
+    ("Magnifier settings", "zoom", "ms-settings:easeofaccess-magnifier")
+    ("Animations and transparency", "visual effects motion scrollbars", "ms-settings:easeofaccess-visualeffects")
+    ("Captions", "subtitles", "ms-settings:easeofaccess-closedcaptioning")
+    ("Windows Update", "check for updates upgrade patch", "ms-settings:windowsupdate")
+    ("Windows Security", "antivirus defender firewall virus", "windowsdefender:")
+    ("Recovery", "reset this pc restore advanced startup bios", "ms-settings:recovery")
+    ("Troubleshoot", "fix problem", "ms-settings:troubleshoot")
+    ("Activation", "product key licence license", "ms-settings:activation")
+    ("For developers", "developer mode", "ms-settings:developers")
+    ("Device Manager", "drivers hardware", "devmgmt.msc")
+    ("Disk Management", "partition format drive", "diskmgmt.msc")
+    ("Environment variables", "path system properties advanced", "SystemPropertiesAdvanced.exe")
+    ("Restore point", "system protection", "SystemPropertiesProtection.exe")
+    ("Network connections", "adapter ethernet", "ncpa.cpl")
+    ("Power plan", "high performance options lid", "powercfg.cpl")
+    ("Sound devices", "recording playback old control panel", "mmsys.cpl")
+]
+/// Those that fit, the best first. A program with the same name comes before them.
+priv fn settings_find(query: str, own: Vec<Used>, now: f64) -> Vec<Answer> {
+    let hits: Vec<(i64, u64)> = []
+    if query.trim().len() < 2 { return [] }
+    for i in 0..SETTINGS_ALL.len() {
+        let (name, words, to) = SETTINGS_ALL[i].clone()
+        let s = page_fit(query, name, words)
+        if s > 0i64 { hits.push((s - 5000i64 + liking(own, [], "set:$to", query, now), i)) }
+    }
+    by_points(mut hits)
+    let out: Vec<Answer> = []
+    for h in hits { let (name, _, to) = SETTINGS_ALL[h.1].clone(); out.push(Answer { text: name, sign: 0xE713u32, act: "open:$to", group: R_SETTINGS, points: h.0, under: "Windows settings" }) }
+    out
+}
+/// The name counts more than the other words, and of those only their beginnings.
+pub fn page_fit(query: str, name: str, words: str) -> i64 {
+    let s = fit_of(query, name)
+    if s >= 45000i64 { return s }
+    let o = fit_of(query, "$words $name")
+    if o < 45000i64 { return if query.len() > 3 { s } else { 0i64 } }
+    std.num.min(o, 58000i64)
+}

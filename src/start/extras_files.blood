@@ -45,14 +45,14 @@ priv fn st_draw_recent(mut b: Bar, x: f64, y: f64, w: f64, k: f64) needs { Com, 
     }
 }
 /// What typing finds among files: the recent ones first, then those of the user's folders.
-priv fn st_files(b: Bar, query: str) -> Vec<Answer> {
+priv fn st_files(mut b: Bar, query: str) -> Vec<Answer> needs { Os, std.Unsafe } {
     let (out, words): (Vec<Answer>, Vec<str>) = ([], [])
     let q = query.trim().lower()
     if q.len() > 1 {
         for w in q.split(" ") { if w != "" { words.push(w.clone()) } }
-        for path in b.st.recent { if file_score(words, st_file_name(path)) > 0 { out.push(Answer { text: "${st_file_name(path)}     opened lately", sign: 0xE8A5u32, act: "open:$path" }) } }
+        for path in b.st.recent { if file_score(words, st_file_name(path)) > 0 { out.push(Answer { text: st_file_name(path), sign: 0xE8A5u32, act: "open:$path", group: R_FILES, points: file_points(words, st_file_name(path), 0) + 20000i64, under: "opened lately" }) } }
     }
-    for a in files_find(b, query) { if !out.any({ o => o.act.lower() == a.act.lower() }) { out.push(a.clone()) } }
+    for a in files_find(mut b, query) { if !out.any({ o => o.act.lower() == a.act.lower() }) { out.push(a.clone()) } }
     out
 }
 

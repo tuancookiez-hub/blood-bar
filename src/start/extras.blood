@@ -14,7 +14,11 @@ priv const ST_RECENT: u64 = ST + 2
 priv const ST_SHOW_AS: u64 = ST + 3
 priv const ST_BARS: u64 = ST + 4
 priv const ST_DAYS: u64 = ST + 5
+priv const ST_LEARN: u64 = ST + 6
 priv const ST_DEVICE: u64 = ST + 10
+priv const ST_TAB: u64 = ST + 20
+/// And which of the P_ in pick.blood.
+priv const ST_ACT: u64 = ST + 30
 pub struct StState {
     next: f64
     // The newest documents. `links` remembers where each shortcut leads, `queue` is what is being looked through.
@@ -47,13 +51,16 @@ priv fn st_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, Keys
 }
 /// Rows for a page of the settings. See PAGE_ in parts.blood.
 priv fn st_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
-    if page == PAGE_START { return [with_note(Row.switch(ST_RECENT_ON, "Recent files", b.conf.is_on("recent files", false)), "Read from the list Windows keeps")] }
+    if page == PAGE_START { return [with_note(Row.switch(ST_RECENT_ON, "Recent files", b.conf.is_on("recent files", false)), "Read from the list Windows keeps"), with_note(Row.switch(ST_LEARN, "What you use comes first", learns(b)), "Counted on this PC, for this PC only")] }
     if page == PAGE_LIMITS { return [pick(ST_SHOW_AS, "Show as", "Numbers|Rings|Both", st_as(b))] }
     []
 }
 /// Row `id` of this part was pressed, in the settings or in any panel. `k` is which choice, in rows that have several.
 priv fn st_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
     if id == ST_RECENT_ON { b.conf.flip("recent files", false); b.st.wants = true }
+    else if id == ST_LEARN { b.conf.flip(LEARN, true); b.start.seen_next = 0.0; if !learns(b) { b.start.own.clear(); b.start.seen.clear(); let _ = lines_write(b.s, b.home, USED_FILE, []) } }
+    else if id == ST_TAB { b.start.tab = k; start_find(mut b) }
+    else if id > ST_ACT && id <= ST_ACT + P_COPY { view_act(mut b, id - ST_ACT) }
     else if id == ST_RECENT {
         let path = st_recent_at(b)
         if path == "" { return }

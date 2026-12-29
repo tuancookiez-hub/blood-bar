@@ -1,0 +1,28 @@
+namespace bloodbar
+
+/// As open-meteo.com really answered.
+priv const WE_FORECAST: str = "{\"latitude\":51.51147,\"longitude\":-0.13078308,\"generationtime_ms\":0.5252361297607422,\"utc_offset_seconds\":0,\"timezone\":\"Europe/London\",\"timezone_abbreviation\":\"GMT\",\"elevation\":29.0,\"current_units\":{\"time\":\"unixtime\",\"interval\":\"seconds\",\"temperature_2m\":\"°C\",\"apparent_temperature\":\"°C\",\"relative_humidity_2m\":\"%\",\"weather_code\":\"wmo code\",\"wind_speed_10m\":\"km/h\",\"wind_direction_10m\":\"°\",\"is_day\":\"\"},\"current\":{\"time\":1798526700,\"interval\":900,\"temperature_2m\":7.4,\"apparent_temperature\":4.2,\"relative_humidity_2m\":81,\"weather_code\":1,\"wind_speed_10m\":12.6,\"wind_direction_10m\":244,\"is_day\":0},\"hourly_units\":{\"time\":\"unixtime\",\"temperature_2m\":\"°C\",\"weather_code\":\"wmo code\",\"is_day\":\"\"},\"hourly\":{\"time\":[1798524000,1798527600,1798531200,1798534800,1798538400,1798542000,1798545600,1798549200,1798552800,1798556400,1798560000,1798563600],\"temperature_2m\":[7.4,7.4,7.2,7.3,8.1,8.6,9.6,10.6,11.0,11.0,10.8,10.7],\"weather_code\":[0,2,0,0,2,2,0,0,3,3,3,3],\"is_day\":[0,0,0,1,1,1,1,1,1,1,0,0]},\"daily_units\":{\"time\":\"unixtime\",\"weather_code\":\"wmo code\",\"temperature_2m_max\":\"°C\",\"temperature_2m_min\":\"°C\",\"precipitation_probability_max\":\"%\"},\"daily\":{\"time\":[1798502400,1798588800,1798675200,1798761600,1798848000],\"weather_code\":[51,55,3,61,3],\"temperature_2m_max\":[11.1,10.2,7.0,7.9,5.3],\"temperature_2m_min\":[6.9,4.0,3.3,3.5,2.1],\"precipitation_probability_max\":[37,92,10,53,27]}}"
+priv const WE_PLACES: str = "{\"results\":[{\"id\":3448439,\"name\":\"São Paulo\",\"latitude\":-23.5475,\"longitude\":-46.63611,\"elevation\":769.0,\"feature_code\":\"PPLA\",\"country_code\":\"BR\",\"admin1_id\":3448433,\"timezone\":\"America/Sao_Paulo\",\"population\":12400232,\"postcodes\":[\"82010-340\",\"22640-101\"],\"country_id\":3469034,\"country\":\"Brazil\",\"admin1\":\"São Paulo\"},{\"id\":13645899,\"name\":\"São Paulo\",\"latitude\":16.60249,\"longitude\":-22.90311,\"elevation\":1.0,\"feature_code\":\"PPL\",\"country_code\":\"CV\",\"admin1_id\":3374249,\"admin2_id\":11996036,\"timezone\":\"Atlantic/Cape_Verde\",\"population\":3198,\"country_id\":3374766,\"country\":\"Cabo Verde\",\"admin1\":\"Sal\",\"admin2\":\"Nossa Senhora das Dores\"},{\"id\":2263259,\"name\":\"São Paulo\",\"latitude\":39.955,\"longitude\":-8.36583,\"elevation\":249.0,\"feature_code\":\"PPL\",\"country_code\":\"PT\",\"admin1_id\":2740636,\"admin2_id\":8010494,\"admin3_id\":8011882,\"timezone\":\"Europe/Lisbon\",\"country_id\":2264397,\"country\":\"Portugal\",\"admin1\":\"Coimbra District\",\"admin2\":\"Penela Municipality\",\"admin3\":\"Cumeeira\"},{\"id\":2410768,\"name\":\"São Paulo\",\"latitude\":0.20613,\"longitude\":6.64377,\"elevation\":298.0,\"feature_code\":\"PPL\",\"country_code\":\"ST\",\"admin1_id\":2410764,\"admin2_id\":11204213,\"timezone\":\"Africa/Sao_Tome\",\"country_id\":2410758,\"country\":\"São Tomé and Príncipe\",\"admin1\":\"São Tomé Island\",\"admin2\":\"Cantagalo\"},{\"id\":2734380,\"name\":\"São Paulo\",\"latitude\":40.309,\"longitude\":-8.30066,\"elevation\":260.0,\"feature_code\":\"PPL\",\"country_code\":\"PT\",\"admin1_id\":2740636,\"admin2_id\":8010493,\"admin3_id\":8011877,\"timezone\":\"Europe/Lisbon\",\"country_id\":2264397,\"country\":\"Portugal\",\"admin1\":\"Coimbra District\",\"admin2\":\"Penacova Municipality\",\"admin3\":\"Carvalho\"}],\"generationtime_ms\":0.211494}"
+
+test "a real forecast is read" {
+    let w = read_weather(WE_FORECAST) ?? Weather { east: 0i64, degrees: 0.0, feels: 0.0, damp: 0.0, wind: 0.0, from: 0.0, code: 0, day: false, hours: [], days: [] }
+    assert w.hours.len() == 12 && w.days.len() == 5
+    assert w.hours[1].at - w.hours[0].at == 3600i64 && w.days[0].high >= w.days[0].low && w.damp > 0.0
+    assert we_day(w.days[0].at + w.east, w.hours[0].at + w.east) == "Today"
+}
+test "what is no forecast is none" { for t in ["", "{", "<html>", "{\"error\":true,\"reason\":\"no\"}", "{\"current\":{\"temperature_2m\":3}}"] { assert read_weather(t) is .None }; assert read_places("{\"generationtime_ms\":0.3}").len() == 0 }
+test "a place is found, kept and read again" {
+    let all = read_places(WE_PLACES)
+    assert all.len() > 0 && all[0].name.contains("Paulo")
+    let back = place_read(place_line(all[0])) ?? Place { name: "", wide: "", lat: 0.0, long: 0.0 }
+    assert back.name == all[0].name && std.f64.abs(back.lat - all[0].lat) < 0.006 && std.f64.abs(back.long - all[0].long) < 0.006
+    for t in ["", "A", "A|1", "A|x|2", "A|91|0", "|1|2"] { assert place_read(t) is .None }
+}
+test "nothing but letters and numbers gets into an address" { assert in_address("a\" -o x & S\u{00E3}o") == "a%22%20%2Do%20x%20%26%20S%C3%A3o" }
+test "words for the weather" {
+    assert degrees_words(20.0, false) == "20\u{00B0}" && degrees_words(20.0, true) == "68\u{00B0}" && degrees_words(-0.4, false) == "0\u{00B0}" && degrees_words(-3.6, false) == "-4\u{00B0}"
+    assert wind_words(17.7, 315.0, true) == "11 mph NW" && wind_words(10.0, 359.0, false) == "10 km/h N"
+    assert hour_words(0i64, 0i64, true) == "12a" && hour_words(46800i64, 0i64, true) == "1p" && hour_words(0i64, -3600i64, false) == "23:00"
+    assert sky_words(0, true) == "Sunny" && sky_words(0, false) == "Clear" && sky_words(65, true) == "Rain" && sky_words(81, true) == "Showers" && sky_words(75, true) == "Snow" && sky_words(95, true) == "Thunderstorm"
+    assert warmth(-20.0) == 0xff6fa8ffu32 && warmth(50.0) == 0xffffaa42u32
+}

@@ -5,16 +5,19 @@ namespace bloodbar
 pub shareable extern service Peek {
     priv fn open(root: i64, key: u64, none: u32, rights: u32, out: u64) -> i32 = "RegOpenKeyExW";
     priv fn each(k: u64, i: u32, name: u64, n: u64, a: u64, b: u64, c: u64, d: u64) -> i32 = "RegEnumKeyExW";
+    priv fn value(k: u64, i: u32, name: u64, n: u64, a: u64, b: u64, c: u64, d: u64) -> i32 = "RegEnumValueW";
     priv fn shut(k: u64) -> i32 = "RegCloseKey";
     priv fn seek(f: i64, by: i64, out: u64, from: u32) -> i32 = "SetFilePointerEx";
     priv fn file(name: u64, level: i32, out: u64) -> i32 = "GetFileAttributesExW";
 }
 
+/// With many files the search waits for a pause in the typing, until `due`. `go` says that it was long enough.
+/// `fits` are those that `asked` finds: with one letter more only they can still fit.
 /// `dirs` has each folder once; a file or folder in `list` has its name, its place there, and whether it is a folder.
-pub struct Files { dirs: Vec<str>, list: Vec<(str, u64, bool)>, new_dirs: Vec<str>, new_list: Vec<(str, u64, bool)>, at: u64, reads: bool, next: f64 }
-pub fn Files.new() -> Files { Files { dirs: [], list: [], new_dirs: [], new_list: [], at: 0, reads: false, next: 0.0 } }
+pub struct Files { dirs: Vec<str>, list: Vec<(str, u64, bool)>, new_dirs: Vec<str>, new_list: Vec<(str, u64, bool)>, at: u64, reads: bool, next: f64, asked: str = "", fits: Vec<u64>, due: f64 = 0.0, go: bool = false }
+pub fn Files.new() -> Files { Files { dirs: [], list: [], new_dirs: [], new_list: [], at: 0, reads: false, next: 0.0, asked: "", fits: [] } }
 priv const FILES_MOST: u64 = 60000
-priv const FILES_SHOWN: u64 = 6
+priv const FILES_SHOWN: u64 = 30
 priv const FILES_ON: u64 = 857
 
 /// Folders nobody looks for by name, or that lead round in circles.
@@ -43,6 +46,7 @@ priv fn files_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
         if b.files.at >= b.files.new_dirs.len() || b.files.new_list.len() >= FILES_MOST {
             b.files.dirs = b.files.new_dirs.clone()
             b.files.list = b.files.new_list.clone()
+            b.files.asked = ""
             b.files.new_dirs = []
             b.files.new_list = []
             b.files.reads = false
@@ -60,23 +64,56 @@ priv fn files_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
         }
     }
 }
-priv fn files_find(b: Bar, query: str) -> Vec<Answer> {
-    let (good, fair): (Vec<Answer>, Vec<Answer>) = ([], [])
+/// Points for a file or folder on the scale of the programs, a little lower: a program is meant more often.
+pub fn file_points(words: Vec<str>, name: str, deep: u64) -> i64 {
+    if file_score(words, name) == 0 { return 0i64 }
+    let whole = ""
+    for w in words { if whole != "" { whole.push(" ") }; whole.push(w) }
+    let f = fit_of(whole, name)
+    // "tax" is the whole of tax.pdf.
+    let l = name.lower()
+    if l.starts_with("$whole.") { f = 95000i64 }
+    std.num.max(f * 7i64 / 10i64, 15000i64) - std.num.min(deep, 12).to_i64() * 900i64
+}
+/// The files that still wait, at once or when it is time.
+priv fn files_now(mut b: Bar) needs { Os, std.Unsafe } {
+    b.files.due = 0.0
+    b.files.go = true
+    start_find(mut b)
+    b.files.go = false
+}
+priv fn files_find(mut b: Bar, query: str) -> Vec<Answer> needs { Os, std.Unsafe } {
+    let (hits, words): (Vec<(i64, u64)>, Vec<str>) = ([], [])
     let q = query.trim().lower()
-    if q.len() < 2 || !b.conf.files { return good }
-    let words: Vec<str> = []
+    if q.len() < 2 || !b.conf.files { return [] }
     for w in q.split(" ") { if w != "" { words.push(w.clone()) } }
-    for (name, at, folder) in b.files.list {
-        let s = file_score(words, name)
-        if s == 0 || (s == 1 && fair.len() >= FILES_SHOWN) { continue }
+    let (fits, looked): (Vec<u64>, u64) = ([], 0)
+    let less = b.files.asked != "" && q.starts_with(b.files.asked)
+    if !b.files.go && (if less { b.files.fits.len() } else { b.files.list.len() }) > 2000 { b.files.due = b.s.now() + 0.12; return [] }
+    b.files.due = 0.0
+    for n in 0..if less { b.files.fits.len() } else { b.files.list.len() } {
+        let i = if less { b.files.fits[n] } else { n }
+        let how = file_score(words, b.files.list[i].0)
+        if how == 0 { continue }
+        fits.push(i)
+        // A common word fits thousands. Those that begin with it are looked at longer, and only the best go on.
+        looked = looked + 1
+        if looked > 2000 || (how == 1 && looked > 1000) { continue }
+        hits.push((file_points(words, b.files.list[i].0, b.files.dirs[b.files.list[i].1].split("\\").len()), i))
+        if hits.len() > 400 { by_points(mut hits); hits.truncate(FILES_SHOWN) }
+    }
+    b.files.asked = q.clone()
+    b.files.fits = fits
+    by_points(mut hits)
+    if hits.len() > FILES_SHOWN { hits.truncate(FILES_SHOWN) }
+    let out: Vec<Answer> = []
+    for h in hits {
+        let (name, at, folder) = b.files.list[h.1].clone()
         let dir = b.files.dirs[at].clone()
         let parts = dir.split("\\")
-        let a = Answer { text: "$name     in ${parts[parts.len() - 1]}", sign: if folder { 0xE8B7u32 } else { 0xE8A5u32 }, act: "open:$dir\\$name" }
-        if s == 2 { good.push(a) } else { fair.push(a) }
-        if good.len() >= FILES_SHOWN { return good }
+        out.push(Answer { text: name.clone(), sign: if folder { 0xE8B7u32 } else { 0xE8A5u32 }, act: "open:$dir\\$name", group: R_FILES, points: h.0, under: "in ${parts[parts.len() - 1]}" })
     }
-    for a in fair { if good.len() < FILES_SHOWN { good.push(a.clone()) } }
-    good
+    out
 }
 
 // ---- microphone and camera ----

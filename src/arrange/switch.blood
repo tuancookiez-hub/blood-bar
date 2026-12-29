@@ -64,9 +64,10 @@ priv fn switch_end(mut b: Bar, go: bool) needs { Os, Com, Shell, Keys, Inside, s
     if b.sheet.which is .Switch && is_open(b) { shut(mut b) }
 }
 /// What the watcher tells: see `alt_step`.
-priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe, Dials } {
+priv fn switch_told(mut b: Bar, code: i32) needs { Os, Com, Shell, Keys, Inside, std.Unsafe, Dials, Peek } {
     let c = code.to_u32()
     if c == TELL_CLIPS { clips_begin(mut b); return }
+    if c == TELL_CLEAR || c >= CLIP_FORGET { clips_told(mut b, c); return }
     if c == TELL_ALL { if b.switch.on && b.switch.stay { switch_end(mut b, false) } else { all_begin(mut b, []) }; return }
     if c > TELL_FILL && c < TELL_FILL + 200u32 { b.cg.fill = (c - TELL_FILL).to_u64(); b.cg.fill_at = b.s.now() + 0.45; return }
     if c >= 601u32 && c <= 603u32 { volume_key(mut b, c); return }

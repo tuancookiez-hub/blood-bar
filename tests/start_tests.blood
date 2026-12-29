@@ -29,3 +29,57 @@ test "the menu of the account lies in the other corner, and its head cannot be c
     for i in 0..3u64 { assert (corner_row(p, ACCOUNT_MENU, x + 20.0, y + 5.0 + ACCOUNT_HEAD + 36.0 * i.to_f64() + 18.0) ?? 99) == i }
     assert (corner_row(p, ACCOUNT_MENU, x + 20.0, y + 30.0) ?? 99) == 3
 }
+priv fn used_once(id: str, count: f64, last: f64) -> Used { Used { id: id.clone(), count, last, words: [] } }
+priv fn best(own: Vec<Used>, seen: Vec<Used>, q: str) -> str { let (l, p) = (find_best(some(), own, seen, q, 1000000.0), some()); if l.len() == 0 { "" } else { p[l[0].1].name.clone() } }
+test "what is used more and lately comes first" {
+    assert best([], [], "s") == "Steam" && best([], [], "visual") == "Visual Studio Code"
+    assert best([], [used_once("SteelSeries GG", 20.0, 990000.0)], "s") == "SteelSeries GG"
+    // Two uses today beat many of long ago.
+    assert best([], [used_once("Visual Studio Installer", 4.0, 999000.0), used_once("Visual Studio Code", 30.0, 1000000.0 - 20000000.0)], "visual") == "Visual Studio Installer"
+    // The whole name is stronger than any habit.
+    assert best([], [used_once("Notepad++", 60.0, 1000000.0)], "notepad") == "Notepad" && best([], [], "zzz") == ""
+}
+test "what was chosen for the same letters is remembered" {
+    let l: Vec<Used> = []
+    used_note(mut l, "Visual Studio Installer", "vi", 999000.0)
+    assert best(l, [], "vi") == "Visual Studio Installer" && best(l, [], "v") == "Visual Studio Installer"
+    for w in ["a", "b", "c", "d", "e", "vi"] { used_note(mut l, "Visual Studio Installer", w, 999500.0) }
+    assert l.len() == 1 && l[0].words.len() == 5 && l[0].count > 6.0
+    let again = used_read(used_lines(l))
+    assert again.len() == 1 && again[0].words == l[0].words && again[0].id == l[0].id
+    assert used_read(["broken", "\t1\t2\t"]).len() == 0
+}
+test "a slip of the finger still finds it" {
+    assert is_near("notpad", "Notepad") && is_near("ntoepad", "Notepad") && is_near("calcc", "Calculator") && is_near("stduio", "Visual Studio Code")
+    assert !is_near("not", "Notepad") && !is_near("paint", "Notepad") && !is_near("steam", "Notepad")
+    assert unturned("{P:\\Abgrcnq.rkr") == "{C:\\Notepad.exe" && stem_of("{1AC1}\\cmd.exe") == "cmd" && stem_of("App!Main") == ""
+}
+test "settings are found by other words" {
+    let first_of = [("dark mode", "Colours"), ("resolution", "Display"), ("uninstall", "Installed apps"), ("drivers", "Device Manager"), ("wifi", "Wi-Fi"), ("mouse", "Mouse"), ("blue", "Bluetooth and devices")]
+    for (q, name) in first_of { let l = settings_find(q, [], 0.0); assert l.len() > 0 && l[0].text == name }
+    assert settings_find("x", [], 0.0).len() == 0 && settings_find("zzzz", [], 0.0).len() == 0
+}
+test "the list of what was found keeps to its room" {
+    let g: Vec<u64> = [9, 1, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4]
+    let (l, left) = results_fit(g, 0, RESULT_ROOM)
+    assert l[0] == -1i64 && l[1] == 0i64 && l[2] == -1i64 && left >= 0.0 && l.len() > 8
+    // Every one can be reached with the arrows, down and up again.
+    let first: u64 = 0
+    for i in 0..g.len() { first = results_first(g, first, i, RESULT_ROOM); assert results_fit(g, first, RESULT_ROOM).0.contains(i.to_i64()) }
+    for k in 0..g.len() { let i = g.len() - 1 - k; first = results_first(g, first, i, RESULT_ROOM); assert results_fit(g, first, RESULT_ROOM).0.contains(i.to_i64()) }
+    let last = results_fit(g, results_last(g, RESULT_ROOM), RESULT_ROOM).0
+    assert first == 0 && last[last.len() - 1] == 12i64 && results_last([1, 1], RESULT_ROOM) == 0 && results_last([], RESULT_ROOM) == 0
+}
+test "files come by how well they fit, and places are places" {
+    assert file_points(["tax"], "tax.pdf", 3) > file_points(["tax"], "Tax return 2026.pdf", 3) && file_points(["tax"], "Tax return.pdf", 3) > file_points(["tax"], "My syntax.txt", 3)
+    assert file_points(["tax"], "tax.pdf", 3) > file_points(["tax"], "tax.pdf", 9) && file_points(["tax"], "note.txt", 3) == 0i64
+    assert is_place("C:\\Users") && is_place("\\\\server\\x") && is_place("shell:startup") && !is_place("c: drive") && !is_place("shell")
+}
+test "the room under the best match is filled, and never more than that" {
+    // Only the web has anything: it fills the panel.
+    assert results_share([0, 0, 0, 7], RESULT_ROOM) == [0, 0, 0, 6]
+    assert results_share([2, 0, 0, 7], RESULT_ROOM) == [2, 0, 0, 3]
+    assert results_share([20, 0, 0, 1], RESULT_ROOM) == [4, 0, 0, 1] && results_share([0, 0, 0, 0], RESULT_ROOM) == [0, 0, 0, 0]
+    // With some of each it can be scrolled, as before.
+    assert results_share([20, 20, 20, 7], RESULT_ROOM) == [4, 3, 4, 1]
+}

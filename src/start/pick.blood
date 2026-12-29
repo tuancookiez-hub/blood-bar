@@ -16,6 +16,7 @@ priv const P_PIN: u64 = 4
 priv const P_UNPIN: u64 = 5
 priv const P_REMOVE: u64 = 6
 priv const P_START: u64 = 7
+priv const P_COPY: u64 = 8
 
 /// The program file behind an entry of Start, or nothing.
 priv fn program_target(s: Screen, id: str) -> str needs { Os, Com, std.Unsafe } {
@@ -34,6 +35,12 @@ priv fn program_target(s: Screen, id: str) -> str needs { Os, Com, std.Unsafe } 
 }
 priv fn is_pinned(b: Bar, key: str) -> bool { b.apps.any({ a => a.pinned && a.key == key }) }
 
+/// What can be done with an entry of Start.
+priv fn program_pick(b: Bar, g: Program) -> Picked needs { Os, Com, std.Unsafe } {
+    let game = steam_number(g.id) != ""
+    let file = if game { "" } else { program_target(b.s, g.id) }
+    Picked { name: g.name.clone(), id: g.id.clone(), key: if game { "${steam_folder(g.id).lower()}\\*" } else { key_of(file, g.id) }, launch: program_file(g), file, program: true }
+}
 /// Opens the menu for what is under the pointer in Start.
 priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
     let r = row_of(b, i)
@@ -61,9 +68,7 @@ priv fn start_menu(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe } {
         } else {
             if n >= b.start.programs.len() { return }
             let g = b.start.programs[n].clone()
-            let game = steam_number(g.id) != ""
-            let file = if game { "" } else { program_target(b.s, g.id) }
-            p = Picked { name: g.name.clone(), id: g.id.clone(), key: if game { "${steam_folder(g.id).lower()}\\*" } else { key_of(file, g.id) }, launch: program_file(g), file, program: true }
+            p = program_pick(b, g)
         }
     }
     st_pick(mut b, p)
@@ -88,6 +93,7 @@ priv fn choose_pick(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
     }
     if id != P_OPEN && id != P_ADMIN && id != P_FOLDER && id != P_REMOVE { return }
     if id == P_REMOVE && st_remove(mut b) { return }
+    if p.program && (id == P_OPEN || id == P_ADMIN) { learn(mut b, p.id) }
     b.start.ran = true
     shut(mut b)
     if id == P_OPEN { let _ = open_file(b.s, p.launch) }

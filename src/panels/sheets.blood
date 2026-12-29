@@ -220,7 +220,7 @@ priv fn ask_on(mut b: Bar, now: f64) needs { Os, Com, Shell, Care, TrayOs, std.U
 priv fn save(b: Bar) needs { Os, std.Unsafe } { let _ = lines_write(b.s, b.home, "settings.txt", b.conf.lines()) }
 
 /// A row was pressed. False when the bar should end.
-priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late, CoOs, StOs, LoOs, Peek, BaOs, Carry, Clip, Zone, Meter, Cargo } {
+priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std.Unsafe, TrayOs, Power, Look, Keys, Inside, Dials, Late, CoOs, StOs, LoOs, Peek, BaOs, Carry, Clip, Zone, Meter, Cargo, Sides } {
     let (id, from) = (row_of(b, i).id, b.sheet.from)
     if b.sheet.which is .Switch { choose_shot(mut b); return true }
     // The welcome has this one too.
@@ -381,7 +381,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if k <= 0.0 { y = y + h; continue }
         if s.which is .Preview && (r.kind is .Thumb || r.kind is .Button) && r.id >= PREVIEW && window_calls(b, r.id - PREVIEW) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0xa0ff9d2eu32, k)) }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Space) && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Homes) && !(r.kind is .Hue) && !(r.kind is .Shelf) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Space) && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .WeHours) && !(r.kind is .WeDay) && !(r.kind is .WeFoot) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Homes) && !(r.kind is .Hue) && !(r.kind is .Shelf) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => {
                 b.s.write(x, y, w, h, 14.0, 600i32, 0i32, fade(red, k), r.text)
@@ -398,9 +398,13 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             .Wide | .Small | .Fat => qk_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Homes => pl_draw(mut b, red, r, x, y, w, h, k, b.hover is .Some(n) && n == i + base)
             .Hue => hue_draw(mut b, x, y, w, h, k)
+            .Best => best_draw(mut b, r, x, y, w, h, red, k)
+            .StView => view_draw_chosen(mut b, x, w, y, red, k)
+            .ClView => view_draw(mut b, x, y, w, h, k)
+            .WeNow | .WeHours | .WeDay | .WeFoot => we_draw(mut b, red, r, x, y, w, h, k)
             .Dial => draw_dial(mut b, red, x, y, w, k)
             .Level => draw_level(mut b, red, r, x, y, w, h, k)
-            .CoRow => co_row(mut b, red, r, x, y, w, h, k)
+            .CoRow => { co_row(mut b, red, r, x, y, w, h, k); if r.id >= CLIP && r.id < CLIP + 1000 && b.sheet.which is .Clips { let hover = b.hover is .Some(n) && n == i + base; clip_button(mut b, r.id - CLIP, x + w, y, h, hover, red, k) } }
             .Walls => draw_walls(mut b, red, r, x, y, w, k)
             .StWeek => st_draw_week(mut b, red, r, x, y, w, k)
             .Task => draw_task(mut b, red, r, x, y, w, h, k)
@@ -454,7 +458,9 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 if r.on && r.note == "" { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
                 if r.sign != 0u32 { b.s.sign(x - 1.0, y + h / 2.0 - 10.0, 16.0, fade(red, k), r.sign) }
                 if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 9.0, 18.0, k) }
-                b.s.write(x + 28.0, y, w - 28.0, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                let copied = b.sheet.which is .Clips && r.id >= CLIP && r.id < CLIP + 1000
+                b.s.write(x + 28.0, y, w - 28.0 - if copied { CLIP_BUTTON } else { 0.0 }, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
+                if copied { let hover = b.hover is .Some(n) && n == i + base; clip_button(mut b, r.id - CLIP, x + w, y, h, hover, red, k) }
                 if r.id == CLIPS_OPEN { b.s.write(x, y, w, h, 12.5, 400i32, 2i32, fade(DIM, k), r.note) }
             }
             .Thumb => {
