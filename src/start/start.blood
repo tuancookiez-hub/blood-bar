@@ -167,7 +167,7 @@ priv fn start_pins(b: Bar) -> Vec<u64> {
 priv fn tiles(id: u64) -> Row { Row { kind: .Tiles, id, text: "", note: "", on: false } }
 priv fn grid_sheet(b: Bar) -> Sheet {
     let rows: Vec<Row> = [Row { kind: .Field, id: 0, text: "", note: "Search apps, settings and the web", on: false }]
-    rows.push(Row { sign: 0xE77Fu32, note: if b.conf.clips { "Win+V" } else { "Off" }, ..Row.picture(CLIPS_OPEN, "Clipboard: what you copied earlier", 0) })
+    rows.push(Row { sign: 0xE77Fu32, note: if !b.conf.clips { "Off" } else if b.conf.clips_key { "Win+V" } else { "" }, ..Row.picture(CLIPS_OPEN, "Clipboard: what you copied earlier", 0) })
     let pins = start_pins(b).len()
     if pins > 0 { rows.push(Row.title("Pinned")) }
     for k in 0..(pins + ACROSS - 1) / ACROSS { rows.push(tiles(TILE_PINS + k)) }

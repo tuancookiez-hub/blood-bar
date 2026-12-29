@@ -86,6 +86,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     let two = if b.s.wide() > 800.0 { rows.len() } else { 0 }
     rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false })
     rows.push(Row { slot: at.to_u64(), kind: .Month, id: if b.s.side == "" { MONTH_DAYS } else { 0 }, text: month_marks(b, day_number(at / 12i64, at % 12i64 + 1i64, 1i64), month_length(at / 12i64, at % 12i64 + 1i64).to_u64()), note: "", on: false })
+    for r in we_under(b) { rows.push(r.clone()) }
     if two > 0 { Sheet { which: .Calendar, rows, wide: 430.0 + MONTH_WIDE, from, two, beside: MONTH_WIDE } } else { Sheet { which: .Calendar, rows, wide: 400.0, from } }
 }
 priv fn calendar_again(mut b: Bar) needs { Os, Com, Look, std.Unsafe } {

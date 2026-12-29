@@ -1,0 +1,344 @@
+/// The weather under the month. Off until the user wants it, for it is the one thing here that goes online: only while the calendar is
+/// open, only to open-meteo.com, and with nothing but the place that was chosen. The bar itself still has no internet library: Windows'
+/// own curl.exe asks and leaves the answer in a file.
+namespace bloodbar
+
+/// Rows of this part have numbers from here on, up to 999 more.
+priv const WE: u64 = 5030000
+priv const WE_SWITCH: u64 = WE + 1
+priv const WE_FIELD: u64 = WE + 2
+priv const WE_CHANGE: u64 = WE + 3
+priv const WE_UNIT: u64 = WE + 4
+priv const WE_FOUND: u64 = WE + 100
+priv const WE_ON: str = "weather"
+priv const WE_PLACE: str = "weather place"
+/// The answer that came last, and when: shared by the bars of all screens.
+priv const WE_FILE: str = "weather.txt"
+/// Seconds after which it is asked again, and after which it is tried again when there was no answer.
+priv const WE_FRESH: f64 = 900.0
+priv const WE_AGAIN: f64 = 30.0
+pub const WE_NOW_TALL: f64 = 78.0
+pub const WE_HOURS_TALL: f64 = 70.0
+pub const WE_DAY_TALL: f64 = 27.0
+pub const WE_FOOT_TALL: f64 = 32.0
+priv const WE_BUTTON: f64 = 34.0
+
+/// Degrees are Celsius and speeds km/h, whatever is shown. Times are seconds since 1970.
+pub struct WeHour { at: i64, degrees: f64, code: u64, day: bool }
+pub struct WeDay { at: i64, code: u64, high: f64, low: f64, rain: f64 }
+/// `east` is how many seconds the clock there is ahead of Greenwich.
+pub struct Weather { east: i64, degrees: f64, feels: f64, damp: f64, wind: f64, from: f64, code: u64, day: bool, hours: Vec<WeHour>, days: Vec<WeDay> }
+pub struct Place { name: str, wide: str, lat: f64, long: f64 }
+pub struct WeState {
+    next: f64, now: Option<Weather>, at: f64, whose: str
+    // The search for a place.
+    typing: bool, query: str, found: Vec<Place>, word: str
+    // curl while it runs, whether it looks for a place, and when to ask at the earliest.
+    job: u64, seeks: bool, wait: f64, away: bool
+    // Does Windows count in miles here?
+    miles: bool
+}
+pub fn WeState.new() -> WeState { WeState { next: 0.0, now: .None, at: 0.0, whose: "", typing: false, query: "", found: [], word: "", job: 0, seeks: false, wait: 0.0, away: false, miles: false } }
+
+// ---- what the answers say ----
+priv fn we_number(all: Vec<(str, str)>, path: str) -> Option<f64> { let t = json_at(all, path); if t == "" { .None } else { .Some(std.num.parse_f64(t) ?? 0.0) } }
+/// The forecast, or nothing when the answer is not one.
+pub fn read_weather(text: str) -> Option<Weather> {
+    let all = flat_json(text)
+    let degrees = we_number(all, "current.temperature_2m")
+    if degrees is .None { return .None }
+    let (hours, days): (Vec<WeHour>, Vec<WeDay>) = ([], [])
+    for i in 0..24u64 {
+        let at = we_number(all, "hourly.time.$i") ?? 0.0
+        if at <= 0.0 { break }
+        hours.push(WeHour { at: at.to_i64(), degrees: we_number(all, "hourly.temperature_2m.$i") ?? 0.0, code: (we_number(all, "hourly.weather_code.$i") ?? 0.0).to_u64(), day: (we_number(all, "hourly.is_day.$i") ?? 1.0) > 0.5 })
+    }
+    for i in 0..8u64 {
+        let at = we_number(all, "daily.time.$i") ?? 0.0
+        if at <= 0.0 { break }
+        days.push(WeDay { at: at.to_i64(), code: (we_number(all, "daily.weather_code.$i") ?? 0.0).to_u64(), high: we_number(all, "daily.temperature_2m_max.$i") ?? 0.0, low: we_number(all, "daily.temperature_2m_min.$i") ?? 0.0, rain: we_number(all, "daily.precipitation_probability_max.$i") ?? 0.0 })
+    }
+    if hours.len() == 0 || days.len() == 0 { return .None }
+    .Some(Weather { east: (we_number(all, "utc_offset_seconds") ?? 0.0).to_i64(), degrees: degrees ?? 0.0, feels: we_number(all, "current.apparent_temperature") ?? 0.0, damp: we_number(all, "current.relative_humidity_2m") ?? 0.0, wind: we_number(all, "current.wind_speed_10m") ?? 0.0, from: we_number(all, "current.wind_direction_10m") ?? 0.0, code: (we_number(all, "current.weather_code") ?? 0.0).to_u64(), day: (we_number(all, "current.is_day") ?? 1.0) > 0.5, hours, days })
+}
+pub fn read_places(text: str) -> Vec<Place> {
+    let (all, out): (Vec<(str, str)>, Vec<Place>) = (flat_json(text), [])
+    for i in 0..5u64 {
+        let name = json_at(all, "results.$i.name")
+        if name == "" { break }
+        let (part, land) = (json_at(all, "results.$i.admin1"), json_at(all, "results.$i.country"))
+        out.push(Place { name: we_plain(name), wide: we_plain(if part == "" || part == name { land } else if land == "" { part } else { "$part, $land" }), lat: we_number(all, "results.$i.latitude") ?? 0.0, long: we_number(all, "results.$i.longitude") ?? 0.0 })
+    }
+    out
+}
+/// Without the signs that part a line of the settings.
+priv fn we_plain(t: str) -> str { t.replace("=", " ").replace("|", " ").replace("\n", " ") }
+/// How a place is kept. Two places behind the point are about a kilometre: nobody has to know it better.
+pub fn place_line(p: Place) -> str { "${p.name}|${std.text.fmt_f64_fixed(p.lat, 2)}|${std.text.fmt_f64_fixed(p.long, 2)}" }
+pub fn place_read(line: str) -> Option<Place> {
+    let f = line.split("|")
+    if f.len() != 3 || f[0] == "" { return .None }
+    let (lat, long) = (std.num.parse_f64(f[1]) ?? 999.0, std.num.parse_f64(f[2]) ?? 999.0)
+    if std.f64.abs(lat) > 90.0 || std.f64.abs(long) > 180.0 { return .None }
+    .Some(Place { name: f[0].clone(), wide: "", lat, long })
+}
+/// A word as it stands in an address: only plain letters and numbers stay as they are, so that nothing else can come through.
+pub fn in_address(t: str) -> str {
+    let (out, hex) = ("", "0123456789ABCDEF")
+    for c in std.bytes.of_str(t) {
+        if (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) { out.push_scalar(c.to_u32()) }
+        else { let (a, b) = ((c >> 4u8).to_u64(), (c & 15u8).to_u64()); out.push("%${hex[a..a + 1]}${hex[b..b + 1]}") }
+    }
+    out
+}
+/// 0 clear, 1 some clouds, 2 clouds, 3 fog, 4 rain, 5 showers, 6 snow, 7 thunder.
+pub fn sky_kind(code: u64) -> u64 { if code == 0 { 0 } else if code <= 2 { 1 } else if code == 3 { 2 } else if code <= 48 { 3 } else if code <= 67 { 4 } else if code <= 77 { 6 } else if code <= 82 { 5 } else if code <= 86 { 6 } else { 7 } }
+pub fn sky_words(code: u64, day: bool) -> str {
+    let k = sky_kind(code)
+    if k == 0 { if day { "Sunny" } else { "Clear" } } else if code == 1 { if day { "Mostly sunny" } else { "Mostly clear" } } else if k == 1 { "Partly cloudy" } else if k == 2 { "Cloudy" } else if k == 3 { "Fog" }
+    else if code <= 57 { "Drizzle" } else if k == 4 { "Rain" } else if k == 5 { "Showers" } else if k == 6 { "Snow" } else { "Thunderstorm" }
+}
+pub fn degrees_words(c: f64, miles: bool) -> str { let v = std.f64.floor((if miles { c * 1.8 + 32.0 } else { c }) + 0.5); "${v.to_i64()}\u{00B0}" }
+pub fn wind_words(kmh: f64, from: f64, miles: bool) -> str {
+    let names: Vec<str> = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    let n = std.f64.floor((if miles { kmh * 0.621371 } else { kmh }) + 0.5).to_i64()
+    "$n ${if miles { "mph" } else { "km/h" }} ${names[(std.f64.floor(from / 45.0 + 0.5)).to_u64() % 8]}"
+}
+/// `3p` or `15` for a moment there.
+pub fn hour_words(at: i64, east: i64, twelve: bool) -> str {
+    let h = (((at + east) / 3600i64) % 24i64 + 24i64) % 24i64
+    if !twelve { return "$h:00" }
+    "${if h % 12i64 == 0i64 { 12i64 } else { h % 12i64 }}${if h < 12i64 { "a" } else { "p" }}"
+}
+
+// ---- asking ----
+priv fn we_place(b: Bar) -> Option<Place> { place_read(b.conf.get(WE_PLACE, "")) }
+priv fn we_on(b: Bar) -> bool { b.conf.is_on(WE_ON, false) }
+priv fn we_miles(b: Bar) -> bool { let u = b.conf.get("weather in", ""); if u == "" { b.we.miles } else { u == "f" } }
+/// Once, when the bar starts.
+priv fn we_load(mut b: Bar) needs { Os, Shell, std.Unsafe } {
+    let m = b.s.m
+    let _ = put_text(m + 1024, 100, "Control Panel\\International")
+    let _ = put_text(m + 2048, 40, "iMeasure")
+    put(m, 40u32)
+    b.we.miles = Shell.registry(-2147483647i64, m + 1024, m + 2048, 2u32, 0, m + 4096, m) == 0i32 && get_text(m + 4096, 4) == "1"
+    we_kept(mut b)
+}
+/// Takes over what came last, also when the bar of another screen asked for it.
+priv fn we_kept(mut b: Bar) needs { Os, std.Unsafe } {
+    let l = lines_read(b.s, b.home, WE_FILE)
+    if l.len() < 3 { return }
+    let at = std.num.parse_f64(l[0]) ?? 0.0
+    if at <= b.we.at && b.we.whose == l[1] { return }
+    if read_weather(l[2]) is .Some(w) { b.we.now = .Some(w); b.we.at = at; b.we.whose = l[1].clone() }
+}
+/// Lets curl fetch one page. `address` holds nothing but what is written here and in_address made.
+priv fn we_ask(mut b: Bar, address: str, seeks: bool, now: f64) needs { Os, Care, BaOs, std.Unsafe } {
+    let m = b.s.m
+    let _ = BaOs.windows_dir(m + 4096, 300u32)
+    let dir = get_text(m + 4096, 300)
+    let out = "${b.home}\\weather.new"
+    let _ = put_text(m + 1024, 1000, out)
+    let _ = Care.forget(m + 1024)
+    // -q: no settings of the user's own. Only https, and an end after 15 seconds.
+    let line = "\"$dir\\System32\\curl.exe\" -q -s -f --proto =https --max-time 15 --max-filesize 60000 -o \"$out\" \"$address\""
+    let _ = put_text(m + 1024, 1500, line)
+    wipe(m, 256)
+    put(m, 104u32)
+    b.we.wait = now + WE_AGAIN
+    b.we.seeks = seeks
+    b.we.away = false
+    // Without a window.
+    if Care.start(0, m + 1024, 0, 0, 0i32, 0x08000200u32, 0, 0, m, m + 128) == 0i32 { b.we.away = true; return }
+    let _ = Os.close_handle(get_long(m + 136))
+    b.we.job = get_long(m + 128)
+}
+priv fn we_answer(mut b: Bar) needs { Os, Com, Look, Care, std.Unsafe } {
+    let _ = Os.close_handle(b.we.job)
+    b.we.job = 0
+    let text = ""
+    for l in lines_read(b.s, b.home, "weather.new") { text.push(l) }
+    let _ = put_text(b.s.m + 1024, 1000, "${b.home}\\weather.new")
+    let _ = Care.forget(b.s.m + 1024)
+    if b.we.seeks {
+        b.we.found = read_places(text)
+        b.we.word = if text == "" { "No answer. Is the PC online?" } else if b.we.found.len() == 0 { "No place of that name" } else { "" }
+    } else if read_weather(text) is .Some(w) {
+        b.we.now = .Some(w)
+        b.we.at = date_now(b.s)
+        b.we.whose = b.conf.get(WE_PLACE, "")
+        let _ = lines_write(b.s, b.home, WE_FILE, ["${b.we.at.to_i64()}", b.we.whose.clone(), text])
+    } else { b.we.away = true }
+    calendar_again(mut b)
+}
+/// In every round of the loop. Nothing is asked unless the calendar is open and shows the weather.
+priv fn we_look(mut b: Bar, now: f64) needs { Os, Com, Look, Care, BaOs, std.Unsafe } {
+    if b.we.typing && !b.todo.typing { b.we.typing = false; calendar_again(mut b) }
+    if now < b.we.next { return }
+    b.we.next = now + 0.1
+    if b.we.job != 0 { if Os.wait_for(b.we.job, 0u32, 0i32) == 0u32 { we_answer(mut b) }; return }
+    if !we_on(b) || !b.conf.see_month || !is_open(b) || !(b.sheet.which is .Calendar) || b.we.typing || now < b.we.wait { return }
+    let place = we_place(b)
+    if place is .None { return }
+    let whose = b.conf.get(WE_PLACE, "")
+    if b.we.whose != whose || date_now(b.s) - b.we.at > WE_FRESH { we_kept(mut b); if b.we.whose == whose && date_now(b.s) - b.we.at <= WE_FRESH { calendar_again(mut b); return } } else { return }
+    if place is .Some(p) { we_ask(mut b, "https://api.open-meteo.com/v1/forecast?latitude=${std.text.fmt_f64_fixed(p.lat, 2)}&longitude=${std.text.fmt_f64_fixed(p.long, 2)}&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m,is_day&hourly=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&timeformat=unixtime&forecast_days=5&forecast_hours=12", false, now) }
+}
+
+// ---- the rows ----
+priv fn we_rows(b: Bar, page: u64) -> Vec<Row> { if page != PAGE_CLOCK { return [] }; [with_note(Row.switch(WE_SWITCH, "Weather under the month", we_on(b)), "From open-meteo.com, asked when you open the calendar")] }
+/// What stands under the month.
+priv fn we_under(b: Bar) -> Vec<Row> needs { Os, std.Unsafe } {
+    if !we_on(b) { return if b.s.side == "" { [Row.button(WE_SWITCH, "Show the weather here")] } else { [] } }
+    let place = we_place(b)
+    if place is .None || b.we.typing {
+        if b.s.side != "" { return [Row.text("Choose a place on your main screen", "")] }
+        let rows: Vec<Row> = [Row { kind: .Field, id: WE_FIELD, text: b.we.query.clone(), note: if b.we.typing { "Your city, then Enter" } else { "Click here and type your city" }, on: false }]
+        if b.we.job != 0 { rows.push(Row.text("Looking for it", "")) } else if b.we.word != "" { rows.push(Row.text(b.we.word, "")) }
+        for i in 0..b.we.found.len() { let p = b.we.found[i].clone(); rows.push(Row.button(WE_FOUND + i, both_words(p.name, p.wide))) }
+        return rows
+    }
+    let mine = b.we.whose == b.conf.get(WE_PLACE, "")
+    let name = match place { .Some(p) => p.name.clone(), .None => "" }
+    if b.we.now is .Some(w) && mine {
+        let miles = we_miles(b)
+        let rows: Vec<Row> = [Row { kind: .WeNow, id: if b.s.side == "" { WE_CHANGE } else { 0 }, text: name, note: "${sky_words(w.code, w.day)}, ${degrees_words(w.degrees, miles)}", on: false }]
+        rows.push(Row { kind: .WeHours, id: 0, text: "The next hours", note: "", on: false })
+        for i in 0..std.num.min(w.days.len(), 5) { let d = w.days[i].clone(); rows.push(Row { kind: .WeDay, id: 0, text: we_day(d.at + w.east, date_now(b.s).to_i64() + w.east), note: "${sky_words(d.code, true)}, ${degrees_words(d.low, miles)} to ${degrees_words(d.high, miles)}", on: false, slot: i }) }
+        rows.push(Row { kind: .WeFoot, id: WE_UNIT, text: if b.we.away && date_now(b.s) - b.we.at > WE_FRESH { "No answer now, from ${ago(date_now(b.s) - b.we.at)}" } else { "Open-Meteo.com" }, note: "", on: miles })
+        return rows
+    }
+    [Row { note: if b.we.away { "No answer yet" } else { "Asking" }, ..Row.button(WE_CHANGE, name) }]
+}
+/// The name of a day there, both in seconds of the clock there.
+pub fn we_day(at: i64, now: i64) -> str { if at / 86400i64 == now / 86400i64 { "Today" } else { WEEKDAY_SHORT[weekday(at / 86400i64)].clone() } }
+priv const WEEKDAY_SHORT: Vec<str> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+priv fn we_press(mut b: Bar, id: u64) needs { Os, Com, Shell, Keys, Inside, Look, std.Unsafe } {
+    if id == WE_SWITCH { b.conf.flip(WE_ON, false); b.we.wait = 0.0 }
+    else if id == WE_CHANGE { b.we.query = ""; b.we.found.clear(); b.we.word = ""; b.we.typing = true; task_field(mut b) }
+    else if id == WE_FIELD { b.we.typing = true; task_field(mut b) }
+    else if id == WE_UNIT {
+        let p = b.sheet.part(panel_now(b), b.sheet.two)
+        let from = p.x + p.half - 18.0 - WE_BUTTON * 2.0
+        if b.px >= from { b.conf.put("weather in", if b.px >= from + WE_BUTTON { "f" } else { "c" }) }
+    }
+    else if id >= WE_FOUND && id - WE_FOUND < b.we.found.len() {
+        let line = place_line(b.we.found[id - WE_FOUND])
+        b.conf.put(WE_PLACE, line)
+        b.we.found.clear()
+        b.we.query = ""
+        b.we.wait = 0.0
+        b.we.typing = false
+        if b.todo.typing { b.todo.typing = false; if Shell.front() == b.s.input && b.todo.before != 0 { give_keyboard(b.s, b.todo.before) } }
+    }
+    calendar_again(mut b)
+}
+priv fn we_type(mut b: Bar, c: u32) needs { Os, Com, Look, Care, BaOs, std.Unsafe } {
+    if c == 27u32 { shut(mut b); return }
+    if c == 13u32 {
+        if b.we.query.trim().len() < 2 || b.we.job != 0 { return }
+        b.we.found.clear()
+        b.we.word = ""
+        let now = b.s.now()
+        let q = in_address(b.we.query.trim())
+        we_ask(mut b, "https://geocoding-api.open-meteo.com/v1/search?name=$q&count=5&language=en&format=json", true, now)
+        if b.we.away { b.we.word = "Windows' curl.exe is missing" }
+        b.we.wait = 0.0
+    }
+    else if c == 8u32 { b.we.query = shorter(b.we.query) }
+    else if c == 127u32 { b.we.query = "" }
+    else if c >= 32u32 && (c < 0xD800u32 || c > 0xDFFFu32) && b.we.query.len() < 60 { b.we.query.push_scalar(c) }
+    else { return }
+    calendar_again(mut b)
+}
+
+// ---- how it looks ----
+priv const SUN: u32 = 0xffffc83du32
+priv const RAIN: u32 = 0xff6fa8ffu32
+/// A colour for how warm it is: blue in the frost, amber in the heat.
+pub fn warmth(c: f64) -> u32 {
+    let t = std.f64.clamp((c + 2.0) / 34.0, 0.0, 1.0)
+    0xff000000u32 | ((111.0 + 144.0 * t + 0.5).to_u32() << 16u32) | ((168.0 + 2.0 * t + 0.5).to_u32() << 8u32) | (255.0 - 189.0 * t + 0.5).to_u32()
+}
+/// A round spot in a small picture that begins at `x`, `y` and is `z` wide. Its middle and radius are shares of that.
+priv fn we_disc(b: Bar, x: f64, y: f64, z: f64, k: f64, cx: f64, cy: f64, r: f64, c: u32) needs { Com, std.Unsafe } { b.s.block(x + (cx - r) * z, y + (cy - r) * z, r * 2.0 * z, r * 2.0 * z, r * z, fade(c, k)) }
+/// The sky as a small picture, `z` wide.
+priv fn we_sky(mut b: Bar, x: f64, y: f64, z: f64, code: u64, day: bool, k: f64) needs { Com, std.Unsafe } {
+    let kind = sky_kind(code)
+    if kind <= 1 {
+        let (cx, cy, r): (f64, f64, f64) = if kind == 0 { (0.5, 0.5, 0.21) } else { (0.62, 0.36, 0.17) }
+        if day {
+            we_disc(b, x, y, z, k, cx, cy, r, SUN)
+            for i in 0..8u64 { let a = i.to_f64() * 0.785398; let (dx, dy) = (std.f64.cos(a), std.f64.sin(a)); b.s.line(x + (cx + dx * r * 1.45) * z, y + (cy + dy * r * 1.45) * z, x + (cx + dx * r * 1.95) * z, y + (cy + dy * r * 1.95) * z, std.f64.max(z * 0.065, 1.2), fade(SUN, k)) }
+        } else { let t = z * (if kind == 0 { 0.74 } else { 0.56 }); b.s.sign(x + cx * z - t / 2.0 - 2.0, y + cy * z - t / 2.0 - 2.0, t, fade(BONE, k), 0xE708u32) }
+        if kind == 0 { return }
+    }
+    if kind == 3 { for i in 0..4u64 { let q = i.to_f64(); b.s.block(x + z * (0.12 + 0.06 * (q % 2.0)), y + z * (0.22 + 0.17 * q), z * 0.70, std.f64.max(z * 0.075, 1.5), z * 0.04, fade(DIM, k)) }; return }
+    // The cloud: three heads on a flat foot.
+    let up = if kind == 1 { 0.12 } else if kind == 2 { 0.04 } else { -0.10 }
+    we_disc(b, x, y, z, k, 0.30, 0.55 + up, 0.15, BONE)
+    we_disc(b, x, y, z, k, 0.49, 0.45 + up, 0.21, BONE)
+    we_disc(b, x, y, z, k, 0.69, 0.55 + up, 0.15, BONE)
+    b.s.block(x + 0.29 * z, y + (0.50 + up) * z, 0.41 * z, 0.20 * z, 0.02 * z, fade(BONE, k))
+    let thick = std.f64.max(z * 0.07, 1.3)
+    if kind == 4 || kind == 5 { for i in 0..3u64 { let q = x + z * (0.33 + 0.18 * i.to_f64()); let d = if kind == 5 && i == 1 { z * 0.08 } else { 0.0 }; b.s.line(q, y + z * 0.69 + d, q - z * 0.06, y + z * 0.86 + d, thick, fade(RAIN, k)) } }
+    else if kind == 6 { for i in 0..3u64 { we_disc(b, x, y, z, k, 0.32 + 0.18 * i.to_f64(), if i == 1 { 0.86 } else { 0.74 }, 0.045, RAIN) } }
+    else if kind == 7 { b.s.line(x + z * 0.54, y + z * 0.60, x + z * 0.43, y + z * 0.77, thick * 1.2, fade(SUN, k)); b.s.line(x + z * 0.43, y + z * 0.77, x + z * 0.55, y + z * 0.77, thick * 1.2, fade(SUN, k)); b.s.line(x + z * 0.55, y + z * 0.77, x + z * 0.44, y + z * 0.95, thick * 1.2, fade(SUN, k)) }
+}
+priv fn we_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, Os, std.Unsafe } {
+    let got: Option<Weather> = b.we.now.clone()
+    let miles = we_miles(b)
+    if got is .Some(f) {
+        if r.kind is .WeNow {
+            b.s.block(x, y + 1.0, w, 1.0, 0.5, fade(0x28ffffffu32, k))
+            b.s.write(x - 2.0, y + 10.0, 84.0, 56.0, 40.0, 300i32, 0i32, fade(BONE, k), degrees_words(f.degrees, miles))
+            b.s.write(x + 84.0, y + 10.0, w - 84.0 - 104.0, 20.0, 13.5, 600i32, 0i32, fade(BONE, k), r.text)
+            b.s.write(x + 84.0, y + 29.0, w - 84.0 - 104.0, 18.0, 12.0, 400i32, 0i32, fade(BONE, k), sky_words(f.code, f.day))
+            b.s.write(x + 84.0, y + 47.0, w - 84.0 - 104.0, 18.0, 12.0, 400i32, 0i32, fade(DIM, k), "H ${degrees_words(f.days[0].high, miles)}  L ${degrees_words(f.days[0].low, miles)}")
+            let facts: Vec<(str, str)> = [("Feels", degrees_words(f.feels, miles)), ("Humidity", "${f.damp.to_u64()}%"), ("", wind_words(f.wind, f.from, miles))]
+            for i in 0..3u64 { let q = y + 11.0 + 18.0 * i.to_f64(); b.s.write(x + w - 100.0, q, 60.0, 18.0, 12.0, 400i32, 0i32, fade(DIM, k), facts[i].0); b.s.write(x + w - 100.0, q, 100.0, 18.0, 12.0, 600i32, 2i32, fade(BONE, k), facts[i].1) }
+        } else if r.kind is .WeHours {
+            let (now, n, each) = (date_now(b.s).to_i64(), 0u64, w / 8.0)
+            for t in f.hours {
+                if t.at + 3600i64 <= now || n >= 8 { continue }
+                let q = x + each * n.to_f64()
+                if n == 0 { b.s.block(q, y + 3.0, each, h - 6.0, inner_round(b.goo.round, INSET + 2.0), fade(0x20ffffffu32, k)) }
+                b.s.write(q, y + 6.0, each, 18.0, 11.0, if n == 0 { 600i32 } else { 400i32 }, 1i32, fade(if n == 0 { BONE } else { DIM }, k), if n == 0 { "Now" } else { hour_words(t.at, f.east, b.dy.twelve) })
+                we_sky(mut b, q + each / 2.0 - 9.0, y + 25.0, 18.0, if n == 0 { f.code } else { t.code }, if n == 0 { f.day } else { t.day }, k)
+                b.s.write(q, y + 44.0, each, 18.0, 12.0, 600i32, 1i32, fade(BONE, k), degrees_words(if n == 0 { f.degrees } else { t.degrees }, miles))
+                n = n + 1
+            }
+        } else if r.kind is .WeDay && r.slot < f.days.len() {
+            let d = f.days[r.slot].clone()
+            let (low, high) = (d.low, d.high)
+            for o in f.days { low = std.f64.min(low, o.low); high = std.f64.max(high, o.high) }
+            let (span, from, long) = (std.f64.max(high - low, 1.0), x + 146.0, w - 146.0 - 38.0)
+            b.s.write(x, y, 46.0, h, 12.5, 600i32, 0i32, fade(BONE, k), r.text)
+            we_sky(mut b, x + 48.0, y + h / 2.0 - 9.0, 18.0, d.code, true, k)
+            if d.rain >= 20.0 { b.s.write(x + 70.0, y, 34.0, h, 11.0, 600i32, 2i32, fade(RAIN, k), "${d.rain.to_u64()}%") }
+            b.s.write(x + 106.0, y, 32.0, h, 12.0, 400i32, 2i32, fade(DIM, k), degrees_words(d.low, miles))
+            b.s.block(from, y + h / 2.0 - 2.0, long, 4.0, 2.0, fade(0x30efe6dcu32, k))
+            // From the coldest to the warmest of the day, in small steps of colour.
+            let (a, e) = (from + long * (d.low - low) / span, from + long * (d.high - low) / span)
+            e = std.f64.max(e, a + 5.0)
+            b.s.block(a, y + h / 2.0 - 2.0, 6.0, 4.0, 2.0, fade(warmth(d.low), k))
+            b.s.block(e - 6.0, y + h / 2.0 - 2.0, 6.0, 4.0, 2.0, fade(warmth(d.high), k))
+            // On whole dots of the screen and without overlapping, or the seams would show.
+            let dots = b.s.scale
+            let (q, end) = (std.f64.floor((a + 3.0) * dots) / dots, std.f64.floor((e - 3.0) * dots + 0.5) / dots)
+            let each = std.f64.floor(3.0 * dots + 0.5) / dots
+            while q < end - 0.01 { let step = std.f64.min(each, end - q); b.s.block(q, y + h / 2.0 - 2.0, step, 4.0, 0.0, fade(warmth(d.low + (d.high - d.low) * (q - a) / (e - a)), k)); q = q + step }
+            b.s.write(x + w - 34.0, y, 34.0, h, 12.5, 600i32, 2i32, fade(BONE, k), degrees_words(d.high, miles))
+        } else if r.kind is .WeFoot {
+            b.s.write(x, y, w - WE_BUTTON * 2.0 - 8.0, h, 11.0, 400i32, 0i32, fade(DIM, k), r.text)
+            let from = x + w - WE_BUTTON * 2.0
+            let round = inner_round(b.goo.round, INSET + 2.0)
+            b.s.block(from, y + 5.0, WE_BUTTON * 2.0, h - 10.0, round, fade(0x40000000u32, k))
+            for i in 0..2u64 {
+                let on = r.on == (i == 1)
+                if on { b.s.block(from + WE_BUTTON * i.to_f64() + 2.0, y + 7.0, WE_BUTTON - 4.0, h - 14.0, std.f64.max(round - 2.0, 2.0), fade(red, k)) }
+                b.s.write(from + WE_BUTTON * i.to_f64(), y, WE_BUTTON, h, 11.0, 600i32, 1i32, fade(if on { 0xff1a0305u32 } else { BONE }, k), if i == 0 { "\u{00B0}C" } else { "\u{00B0}F" })
+            }
+        }
+    }
+}

@@ -19,7 +19,7 @@ def wanted(k):
 
 
 HOME = os.environ["LOCALAPPDATA"] + "/BloodBar"; os.makedirs(HOME, exist_ok=True)
-open(HOME + "/settings.txt", "w").write("glass = off\nremember copies = on\n")
+open(HOME + "/settings.txt", "w").write("glass = off\nremember copies = on\nwindows v = on\n")
 subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process WWAHost,UserOOBEBroker,WebExperienceHostApp -ErrorAction Ignore | Stop-Process -Force"])
 print("screen", screen(1920, 1080))
 subprocess.Popen([exe, "--try"]); time.sleep(16)

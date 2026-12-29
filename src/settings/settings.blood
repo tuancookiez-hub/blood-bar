@@ -212,7 +212,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == WALLS_OPEN { walls_find(mut b); let s = walls_sheet(b); show_sheet(mut b, move s); return true }
     else if id == NEXT_UP { b.conf.next_up = !b.conf.next_up; b.events.next = 0.0 }
     else if id == DAY_FILES { calendars_open(mut b); return true }
-    else if id == CLIPS_ON { b.conf.clips = !b.conf.clips }
+    else if id == CLIPS_ON { b.conf.clips = !b.conf.clips; if b.conf.clips { b.conf.clips_key = true } }
     else if id == CLIPS_KEY { b.conf.clips_key = !b.conf.clips_key }
     else if id == TABS_SWITCH { b.conf.tabs = !b.conf.tabs }
     else if id == DATA { shut(mut b); let _ = open_as(b.s, "", b.home, ""); return true }

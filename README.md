@@ -8,7 +8,7 @@
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
 
-One file of 2.6 MB. Free, open source, and it never goes online.
+One file of 2.6 MB. Free, open source, and it only goes online if you switch the weather on.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
@@ -47,7 +47,7 @@ what goes in the part that is still empty.
 - **Icons tell you:** the count or dot a program puts on its taskbar icon, and an orange light when it wants attention.
 - **Alt+Tab** with live windows. Type to filter, `Delete` closes.
 - **All windows** at once, open until you are done sorting: `Win+Alt+Tab`. `Win+Tab` and its desktops stay with Windows.
-- **Your day:** calendar, your own appointments and `.ics` files, reminders, to-dos and timers.
+- **Your day:** calendar, the weather if you want it, your own appointments and `.ics` files, reminders, to-dos and timers.
 - **Music:** the song, its place in time, the volume of its player, and of every other program. If you like, a wave that moves with it, on the cover, as bars along the edge, or as the blood of the island itself.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
 - **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
@@ -77,10 +77,10 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 
 <h2 id="local-only"><img src="docs/assets/local.webp" width="100%" alt="Local only"></h2>
 
-**Everything stays on your PC.** No account, no tracking, no updater. The program links no network library, and a build that did would not be released. Web searches open in your
+**Your things stay on your PC.** No account, no tracking, no updater. The one thing that goes online is the weather, off until you switch it on: Windows' own `curl.exe` asks open-meteo.com while the calendar is open, with nothing but the name you search for or the rough place you chose. The program itself links no network library, and a build that did would not be released. Web searches open in your
 own browser, and only when you click one.
 
-Off until you switch them on: reading notifications, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
+Off until you switch them on: the weather, reading notifications, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
 The microphone is never opened and nothing is recorded: the bar reads only how loud it is, as one number from Windows, and that moves only while another program uses it.
 If you use Claude Code, the bar reads your limits from its file on this PC.
 Start shows your name and picture, which Windows keeps on this PC.
@@ -120,7 +120,7 @@ powershell -ExecutionPolicy Bypass -File b.ps1 dist
 | `src/liquid` | how the blood moves and looks, and its shader |
 | `src/panels` | what opens above the bar: menus, quick settings, messages, clipboard, limits |
 | `src/start` | Start, search and its answers |
-| `src/day` | calendar, appointments, to-dos and timers |
+| `src/day` | calendar, weather, appointments, to-dos and timers |
 | `src/sound` | volume and music |
 | `src/arrange` | Alt+Tab, layouts, and windows pulled out of the bar |
 | `src/settings` | settings, colours and the onboarding |

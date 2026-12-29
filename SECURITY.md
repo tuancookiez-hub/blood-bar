@@ -6,7 +6,7 @@ Only the newest version gets fixes.
 ## Good to know
 
 - **The program is not signed.** Take it from the [release page](https://github.com/tuancookiez-hub/blood-bar/releases/latest) only, and compare the SHA-256 there with `Get-FileHash`.
-- **It never goes online.** It links no network library, and `b.ps1 dist` refuses a build that does. Web searches open in your browser, when you click one.
+- **It goes online only for the weather, which is off until you switch it on.** With the weather on, Windows' own `curl.exe` asks open-meteo.com, only while the calendar is open, with nothing but the name you search for or the rough place you chose. The answer is read as plain data. The program itself links no network library, and `b.ps1 dist` refuses a build that does. Web searches open in your browser, when you click one.
 - **It can take over keys.** For the Windows key, Alt+Tab and Win+1 to 9 a second process watches the keyboard, each only when you switch it on. It writes nothing down.
 - **Reading private things is off until you switch it on:** notifications, login codes, the clipboard, recent files and screen time. Notifications and what you copied stay in
   memory and are gone when the bar ends. It skips what password managers mark as private.

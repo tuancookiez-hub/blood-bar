@@ -178,6 +178,7 @@ priv fn clips_sheet(b: Bar) -> Sheet {
             left = left - co_units(c)
             i = i + 1
         }
+        if !b.conf.clips_key { rows.push(Row.button(CLIPS_KEY, "Open this with Win+V, in place of Windows' own list")) }
         rows.push(Row.text("Enter pastes, Ctrl+Enter copies, Ctrl+P keeps, Del deletes", ""))
         rows.push(pick(CO_LAST, "Keep the last", "5|10|20|60", clips_choice(b.conf)))
         rows.push(Row.switch(CO_PICTURES_ON, "Pictures too", b.conf.is_on("copied pictures", false)))
@@ -253,7 +254,8 @@ priv fn clips_told(mut b: Bar, what: u32) needs { Os, Com, std.Unsafe } {
     if clips_open(b) { clips_find(mut b) }
 }
 priv fn choose_clip(mut b: Bar, id: u64) needs { Os, Com, Look, std.Unsafe, Peek, CoOs, Clip, Sides } {
-    if id == CLIPS_ON { b.conf.clips = true; save(b); clips_find(mut b) }
+    if id == CLIPS_KEY { b.conf.clips_key = true; save(b); clips_show(mut b); return }
+    if id == CLIPS_ON { b.conf.clips = true; b.conf.clips_key = true; save(b); clips_find(mut b) }
     else if id == CLIPS_CLEAR { b.clips.list.retain(|c| c.kept); clips_tell(b, TELL_CLEAR); clips_find(mut b) }
     else if id >= CLIP && clip_on_button(b) { clip_copy(mut b, id - CLIP) }
     else if id >= CLIP { clip_use(mut b, id - CLIP, true) }

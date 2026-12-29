@@ -6,7 +6,7 @@ x = tried and works, ~ = built, but not all of it tried, ! = built and never tri
 
 ## Rule: local only
 
-The app never connects to the internet. No updater, weather, GitHub, online calendars or web addresses as sources, and no tracking.
+The app connects to the internet for one thing, the weather, which is off until the user switches it on. With the weather on, Windows' own `curl.exe` asks open-meteo.com, only while the calendar is open, with nothing but the name you search for or the rough place you chose. No updater, GitHub, online calendars or web addresses as sources, and no tracking.
 - Data comes from Windows and from files on this PC, and stays on this PC.
 - Web searches and links are only handed to the default browser, when the user clicks one.
 - Each release is checked: the program must not contain Windows' internet libraries (winhttp, wininet, ws2_32, urlmon). The build stops if it does.
@@ -68,7 +68,7 @@ Total: 122 feature lines, 116 planned and 6 left out. Of the 116, 36 are tried, 
 | [~] | Disks, with free space and a clean-up link |
 | [~] | Network speed, up and down |
 | [~] | Clock and date, automatic / 12h / 24h |
-| - | Weather beside the clock, with forecast panel (Open-Meteo) (left out: online) |
+| [~] | Weather with forecast (Open-Meteo): under the month in the calendar, off at first; not beside the clock |
 | [~] | Screen time per app and per day |
 | - | GitHub contributions (left out: online) |
 | [x] | Wallpaper changer |
