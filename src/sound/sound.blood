@@ -16,8 +16,8 @@ priv const ID_VOICES: (u64, u64) = (0x484f1bd677aa99a0u64, 0x6f9b9a4c652cc78bu64
 priv const ID_VOICE: (u64, u64) = (0x4fc97239bfb7ff88u64, 0x6d9cbe50c907a28fu64)
 priv const ID_VOICE_VOLUME: (u64, u64) = (0x44e568d687ce5498u64, 0xd883f87ea46d1592u64)
 /// `device` is the id of the output in use, empty when there is none. `faces` are the programs with a picture of their own in the panel,
-/// `all` shows the outputs there even when they are many.
-pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64, faces: Vec<str> = [], all: bool = false, voices_next: f64 = 0.0, peak_next: f64 = 0.0 }
+/// `all` shows the outputs there even when they are many. `before` is how loud it was before it was drawn down to nothing.
+pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64, faces: Vec<str> = [], all: bool = false, voices_next: f64 = 0.0, peak_next: f64 = 0.0, before: f64 = 0.3 }
 pub fn Sound.new() -> Sound { Sound { maker: 0, volume: 0, device: "", level: 0.0, muted: false, outputs: [], voices: [], next: 0.0, deep: 0.0 } }
 pub fn Sound.any(a: Sound) -> bool { a.volume != 0 }
 /// The speaker of Windows' own sign font.
@@ -74,13 +74,20 @@ pub fn Sound.look(mut a: Sound, s: Screen, now: f64) -> bool needs { Os, Com, st
 pub fn Sound.mute(mut a: Sound, on: bool) needs { Com, std.Unsafe } {
     if a.volume != 0 && Com.c2(at(a.volume, 14), a.volume, if on { 1u64 } else { 0u64 }, 0) >= 0i32 { a.muted = on }
 }
-/// Sets how loud it is, from 0 to 1. Turning it up also ends the silence.
+/// The speaker was pressed: silent, or as loud as it was.
+pub fn Sound.flip(mut a: Sound) needs { Com, std.Unsafe } {
+    if !a.muted { a.mute(true); return }
+    if a.level < 0.005 { a.set(a.before) } else { a.mute(false) }
+}
+/// What to come back to, before it changes in small steps or is taken hold of. The last steps to nothing do not count.
+pub fn Sound.keep(mut a: Sound) { if a.level >= 0.1 { a.before = a.level } }
+/// Sets how loud it is, from 0 to 1. Nothing at all is silent as well, and turning it up ends the silence.
 pub fn Sound.set(mut a: Sound, level: f64) needs { Com, std.Unsafe } {
     if a.volume == 0 { return }
     let v = std.f64.clamp(level, 0.0, 1.0)
     if Com.level(at(a.volume, 7), a.volume, v.to_f32(), 0) < 0i32 { return }
     a.level = v
-    if a.muted && v > 0.0 { a.mute(false) }
+    if v < 0.005 { if !a.muted { a.mute(true) } } else if a.muted { a.mute(false) }
 }
 /// Reads which outputs there are. Only done when somebody wants to see them.
 pub fn Sound.find_outputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } {
@@ -238,7 +245,7 @@ priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
         if slide_left(mut b) { slide_end(mut b); return }
         let v = fat_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px)
         if b.slides == BRIGHT { if std.f64.abs(v - b.quick.bright) >= 0.004 { b.quick.bright = v; quick_again(mut b) } }
-        else if std.f64.abs(v - b.sound.level) >= 0.004 { b.sound.set(v); sound_show(mut b) }
+        else if std.f64.abs(v - b.sound.level) >= 0.004 || (b.sound.muted && v >= 0.005) { b.sound.set(v); sound_show(mut b) }
         return
     }
     if !sound_open(b) || slide_left(mut b) { b.sliding = false; return }
@@ -254,13 +261,14 @@ priv fn sound_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
         return
     }
     // One notch is 120 and changes two hundredths.
+    b.sound.keep()
     b.sound.set(std.f64.floor(b.sound.level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
     sound_show(mut b)
 }
 /// True when the row belonged to the sound panel.
 priv fn choose_sound(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
     if (id == VOLUME || (id >= VOICE && id < VOICE + VOICES)) && mix_on(b) { b.slides = id; mix_along(mut b); return true }
-    if id == VOLUME { b.sound.mute(!b.sound.muted); sound_show(mut b); return true }
+    if id == VOLUME { b.sound.flip(); sound_show(mut b); return true }
     if id >= VOICE && id < VOICE + VOICES { if id - VOICE < b.sound.voices.len() { let on = !b.sound.voices[id - VOICE].muted; voice_mute(mut b, id - VOICE, on) }; return true }
     if id == ALL_OUTS { b.sound.all = true; sound_show(mut b); return true }
     if id == APP_OUTS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:apps-volume", ""); return true }

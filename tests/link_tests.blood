@@ -18,3 +18,14 @@ test "labels are as dark as the bar in its own colour" {
     assert tip_ground(0xffff5a5cu32, false) == 0xff1c0c0cu32 && tip_ground(0xff86dd5cu32, false) == 0xff10190cu32
     assert daylight(tip_ground(0xff86dd5cu32, true)) & 0xffffffu32 == 0xfff6f2u32
 }
+test "the sign of the volume is a button, the rest a slider" {
+    let p = Panel { x: 500.0, y: 300.0, half: 212.0, tall: 200.0, from: 500.0 }
+    assert fat_sign(p, 310.0) && fat_sign(p, 345.0) && !fat_sign(p, 346.0)
+    let s = Sound.new()
+    s.level = 0.6
+    s.keep()
+    // On the way down to nothing the last steps are not remembered.
+    s.level = 0.04
+    s.keep()
+    assert s.before == 0.6
+}

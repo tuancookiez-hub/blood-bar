@@ -29,6 +29,17 @@ i = i[0]; net, loud, quick, y = i[0] + 18, i[0] + 48, i[0] + 78, (i[1] + i[3]) /
 for n, x in (("network", net), ("volume", loud), ("quick", quick)): move(x, y - 1); move(x, y); time.sleep(1.4); picture("tip-" + n)
 clear(); click(quick, y, 2); picture("mix-quick"); q = panel(424); say(f"the sliders open the quick settings: {q}", q is not None)
 # The third of the wide tiles, or wherever it stands, is tried by the picture. Here only the sign itself.
+# The volume in there is that of the PC, and its sign is a button.
+def quick_drag(a, b_):
+    move(int(a), v); time.sleep(.2); send(2); time.sleep(.15)
+    for k in range(9): move(int(a + (b_ - a) * k / 8), v); time.sleep(.05)
+    time.sleep(.2); send(4); time.sleep(1)
+v = q[1] + 197; l, w_ = q[0] + 18, q[2] - q[0] - 36; first = voices(); quick_drag(l + w_ * .9, l + w_ * .6); say(f"its volume is that of the PC: {total()}, the programs stay", abs(total()[0] - .6) < .03 and total()[1] == 0 and voices() == first)
+move(l + 20, v); time.sleep(.3); press(); time.sleep(1); picture("quick-muted"); say(f"a press on its sign mutes, as loud as before: {total()}", total()[1] == 1 and abs(total()[0] - .6) < .03)
+press(); time.sleep(1); say(f"and the next ends that: {total()}", total()[1] == 0 and abs(total()[0] - .6) < .03)
+quick_drag(l + w_ * .6, l - 6); picture("quick-zero"); say(f"dragged to nothing it is muted: {total()}", total()[1] == 1 and total()[0] < .01)
+move(l + 20, v); time.sleep(.3); press(); time.sleep(1); say(f"its sign brings back what it was before: {total()}", total()[1] == 0 and abs(total()[0] - .6) < .03)
+press(); time.sleep(.8); quick_drag(l + w_ * .5, l + w_ * .99); picture("quick-up"); say(f"and moving it while muted ends that too: {total()}", total()[1] == 0 and total()[0] > .95); say("it stays open", panel(424) is not None)
 click(net, y, 2); picture("mix-network"); say("the network opens another panel", panel(424) is None and (panel(320) or panel(340)) is not None)
 click(loud, y, 2.5); picture("mix"); p = panel(360); say(f"the speaker opens the mixer: {p}", p is not None)
 if not p: print(boxes(), bad, "bad"); sys.exit(1)

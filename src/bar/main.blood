@@ -831,7 +831,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if e[3] == 0i32 && qe_grab(mut b) { b.press = -1i64; continue }
             if e[3] == 0i32 { pl_grab(mut b) }
-            if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && (row_of(b, i).kind is .Slider || row_of(b, i).kind is .Fat || (row_of(b, i).kind is .Voice && mix_on(b)) || (row_of(b, i).id == MU_OWN && own_here(b) == 2)) { b.sliding = true; b.slid_up = 0.0; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
+            if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && (row_of(b, i).kind is .Slider || (row_of(b, i).kind is .Fat && !on_mute(b, row_of(b, i).id)) || (row_of(b, i).kind is .Voice && mix_on(b)) || (row_of(b, i).id == MU_OWN && own_here(b) == 2)) { b.sliding = true; b.slid_up = 0.0; b.sound.keep(); b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
             else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; ba_grab(mut b, e[3]); press(mut b, x) }
             else { b.press = -1i64 }
         }

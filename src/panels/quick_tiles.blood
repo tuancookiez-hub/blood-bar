@@ -35,6 +35,10 @@ priv const QK_PLAN_SET: u64 = 19
 pub fn qk_place(at: f64, w: f64, n: u64) -> u64 { std.f64.clamp(at / w * n.to_f64(), 0.0, n.to_f64() - 1.0).to_u64() }
 /// Where on a thick slider the pointer is, from 0 to 1. It can be taken hold of anywhere.
 pub fn fat_at(p: Panel, x: f64) -> f64 { std.f64.clamp((x - (p.x - p.half + 18.0)) / (p.half * 2.0 - 36.0), 0.0, 1.0) }
+/// Room for the sign of a thick slider. That of the volume is a button.
+priv const FAT_SIGN: f64 = 40.0
+pub fn fat_sign(p: Panel, x: f64) -> bool { x < p.x - p.half + 18.0 + FAT_SIGN }
+priv fn on_mute(b: Bar, id: u64) -> bool { id == VOLUME && quick_open(b) && fat_sign(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px) }
 priv fn qk_focused(b: Bar) -> bool { b.timer_ends > 0.0 && b.dy.focus }
 
 priv fn qk_tile(b: Bar, n: u64) -> QkTile {
@@ -86,7 +90,7 @@ priv fn qk_tiles(b: Bar, id: u64) -> Vec<QkTile> {
 priv fn qk_rows(b: Bar) -> Vec<Row> {
     let rows: Vec<Row> = [Row { kind: .Wide, id: QK + i, text: "", note: "", on: false } for i in 0..pl_shown(b, true).len()]
     if b.quick.bright >= 0.0 { rows.push(Row { kind: .Fat, id: BRIGHT, text: "Brightness", note: "", on: false, level: b.quick.bright, sign: 0xE706u32 }) }
-    rows.push(Row { kind: .Fat, id: VOLUME, text: "Volume", note: "", on: false, level: if b.sound.muted { 0.0 } else { b.sound.level }, sign: b.sound.sign() })
+    rows.push(Row { kind: .Fat, id: VOLUME, text: "Volume", note: if b.sound.muted { ui_label(b.conf, "Muted") } else { "" }, on: false, level: if b.sound.muted { 0.0 } else { b.sound.level }, sign: b.sound.sign() })
     for i in 0..pl_shown(b, false).len() { rows.push(Row { kind: .Small, id: QK_SMALL + i, text: "", note: "", on: false }) }
     rows
 }
@@ -146,9 +150,10 @@ priv fn qk_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k:
         b.s.block(x, y, w, tall, round, fade(if over { 0x34ffffffu32 } else { 0x24ffffffu32 }, k))
         if r.level > 0.004 { b.s.block(x, y, std.f64.max(w * r.level, round * 2.0), tall, round, fade(red, k)) }
         let ink = 0xff1a0305u32
+        if over && r.id == VOLUME && b.px < x + FAT_SIGN { b.s.block(x + 4.0, y + 4.0, FAT_SIGN - 6.0, tall - 8.0, std.f64.max(round - 4.0, 3.0), fade(if r.level * w > 34.0 { 0x381a0305u32 } else { 0x30ffffffu32 }, k)) }
         b.s.sign(x + 13.0, y + tall / 2.0 - 10.0, 16.0, fade(if r.level * w > 34.0 { ink } else { BONE }, k), r.sign)
         b.s.write(x + 42.0, y, 100.0, tall, 12.5, 600i32, 0i32, fade(if r.level * w > 110.0 { ink } else { BONE }, k), r.text)
-        b.s.write(x, y, w - 14.0, tall, 12.5, 600i32, 2i32, fade(if r.level * w > w - 14.0 { ink } else { BONE }, k), percent(r.level))
+        b.s.write(x, y, w - 14.0, tall, 12.5, 600i32, 2i32, fade(if r.level * w > w - 14.0 { ink } else { BONE }, k), if r.note != "" { r.note.clone() } else { percent(r.level) })
         return
     }
     if pl_is(r.id) { pl_draw(mut b, red, r, x, y, w, h, k, over); return }

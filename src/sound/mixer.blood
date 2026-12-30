@@ -114,7 +114,7 @@ priv fn voice_mute(mut b: Bar, k: u64, on: bool) needs { Os, Com, std.Unsafe } {
 priv fn mix_along(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let v = mix_held(b)
     if b.slides >= VOICE { let k = b.slides - VOICE; if k < b.sound.voices.len() && std.f64.abs(v - b.sound.voices[k].level) >= 0.004 { voice_set(mut b, k, v) }; return }
-    if std.f64.abs(v - b.sound.level) >= 0.004 { b.sound.set(v); sound_show(mut b) }
+    if std.f64.abs(v - b.sound.level) >= 0.004 || (b.sound.muted && v >= 0.005) { b.sound.set(v); sound_show(mut b) }
 }
 priv fn mix_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, red: u32, k: f64) needs { Com, std.Unsafe } {
     let (from, long, sy, ink) = (x + MIX_FROM, w - MIX_FROM - MIX_AFTER, y + 34.0, if r.on { DIM } else { BONE })

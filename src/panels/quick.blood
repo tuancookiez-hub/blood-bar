@@ -116,7 +116,8 @@ priv fn quick_begin(mut b: Bar) needs { Os, Com, Shell, Dials, std.Unsafe } {
     show_sheet(mut b, move s)
 }
 priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, std.Unsafe, Keys, Inside, Late, CoOs } {
-    if id == MUTE { b.sound.mute(!b.sound.muted); sound_show(mut b); return }
+    // Its sign was pressed. The rest of the row is a slider.
+    if id == VOLUME || id == MUTE { b.sound.flip(); sound_show(mut b); return }
     if id == DARK { let on = !b.quick.dark; if spawn(b.s, "--dark ${word(on)}") { b.quick.dark = on } }
     else if id == HUSH { b.conf.quiet = !b.conf.quiet; save(b) }
     else if id == TOOTH { b.quick.wish = !b.quick.tooth_on; tooth_ask(mut b, 9, 2) }

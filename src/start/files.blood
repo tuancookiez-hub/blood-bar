@@ -169,7 +169,7 @@ priv const VOLUME_KEYS: u64 = 855
 priv fn volume_shows(b: Bar) -> bool { is_open(b) && b.sheet.rows.len() == 1 && b.sheet.rows[0].kind is .Level }
 /// The volume keys: 601 is louder, 602 quieter, 603 mute.
 priv fn volume_key(mut b: Bar, what: u32) needs { Os, Com, Shell, std.Unsafe } {
-    if what == 603u32 { b.sound.mute(!b.sound.muted) } else { b.sound.set(std.f64.floor(b.sound.level * 50.0 + 0.5) / 50.0 + if what == 601u32 { 0.02 } else { -0.02 }) }
+    if what == 603u32 { b.sound.flip() } else { b.sound.keep(); b.sound.set(std.f64.floor(b.sound.level * 50.0 + 0.5) / 50.0 + if what == 601u32 { 0.02 } else { -0.02 }) }
     sound_show(mut b)
     let row = Row { kind: .Level, id: 0, text: "", note: "", on: b.sound.muted, level: b.sound.level }
     let now = b.s.now()
