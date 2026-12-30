@@ -45,6 +45,7 @@ priv fn qk_tile(b: Bar, n: u64) -> QkTile {
 }
 
 priv fn qk_original_tile(b: Bar, n: u64) -> QkTile {
+    if n == QK_NET && b.link.known { return QkTile { sign: link_sign(b.link.how, b.link.bars, b.link.whole), title: "Network", sub: if b.link.whole && b.link.name != "" { b.link.name.clone() } else { link_words(b.link.how, b.link.whole) }, act: QK_NET } }
     if n == QK_NET { return QkTile { sign: 0xE701u32, title: "Network", sub: "Choose a network", act: QK_NET } }
     if n == QK_TOOTH {
         let device = ""

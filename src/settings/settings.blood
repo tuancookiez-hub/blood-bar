@@ -25,6 +25,7 @@ priv const WALLS_OPEN: u64 = 886
 priv const PICK_EDGE: u64 = 887
 priv const PICK_LANGUAGE: u64 = 888
 priv const OWN_SWITCH: u64 = 889
+priv const LINK_SWITCH: u64 = 890
 priv const OWN_APPS: str = "own apps"
 priv const NOTES_ON: u64 = 784
 priv const QUIET: u64 = 785
@@ -75,6 +76,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(HIDE_BAR, "Hide by itself", "Never|If in the way|Always", c.hide))
         rows.push(Row.text("Touch the edge of the screen to bring it back", ""))
         if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(BR_QUICK, "Customize the quick settings") })) }
+        rows.push(card(Row.switch(LINK_SWITCH, "Network beside the volume", c.is_on(LINK_KEY, true))))
         rows.push(Row.title("Islands"))
         for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
     } else if b.page == 3 {
@@ -214,6 +216,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == TIME_ON { b.conf.time = !b.conf.time }
     else if id == CODEX_ON { b.conf.codex = !b.conf.codex; b.limits_next = 0.0 }
     else if id == SEE_TIMER { b.conf.see_timer = !b.conf.see_timer }
+    else if id == LINK_SWITCH { b.conf.flip(LINK_KEY, true); b.link.next = 0.0; b.unwritten = true; arrange(mut b) }
     else if id == OWN_SWITCH { b.conf.flip(OWN_APPS, true); b.listed = "?"; b.rescan = b.s.now() }
     else if id == SEE_TABS { b.conf.see_tabs = !b.conf.see_tabs }
     else if id == SEE_MONTH { b.conf.see_month = !b.conf.see_month }

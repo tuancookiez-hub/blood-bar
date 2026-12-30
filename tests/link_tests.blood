@@ -1,0 +1,10 @@
+namespace bloodbar
+
+test "the sign of the network" {
+    assert link_sign(LINK_CABLE, 0, true) == 0xE839u32 && link_sign(LINK_CABLE, 0, false) == 0xEB56u32
+    assert link_sign(LINK_NONE, 5, true) == 0xF384u32
+    assert [link_sign(LINK_WIFI, i, true) for i in 0..6] == [0xE872u32, 0xE872u32, 0xE873u32, 0xE874u32, 0xE701u32, 0xE701u32]
+    assert link_sign(LINK_WIFI, 5, false) == 0xEB63u32
+    assert link_sign(LINK_MOBILE, 0, true) == 0xEC37u32 && link_sign(LINK_MOBILE, 5, true) == 0xEC3Bu32 && link_sign(LINK_MOBILE, 99, true) == 0xEC3Bu32
+    assert link_words(LINK_NONE, false) == "Not connected" && link_words(LINK_WIFI, false) == "No internet" && link_words(LINK_CABLE, true) == "Ethernet"
+}

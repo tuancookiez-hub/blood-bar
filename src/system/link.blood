@@ -1,0 +1,80 @@
+/// The sign of the network beside the speaker: cable, Wi-Fi with its strength, mobile, or none. Windows is asked what it knows already.
+/// Nothing is sent, and no network library comes along.
+namespace bloodbar
+
+priv const ID_NETWORKS: (u64, u64) = (0x4165950d5074f851u64, 0xea1e48195636159cu64)
+priv const ID_PROFILE: (u64, u64) = (0x400c4c9fe2045145u64, 0x8a88e2d6c77e5091u64)
+/// How a connection is made. LINK_NONE is no way into the internet.
+pub const LINK_NONE: u64 = 0
+pub const LINK_CABLE: u64 = 1
+pub const LINK_WIFI: u64 = 2
+pub const LINK_MOBILE: u64 = 3
+priv const LINK_KEY: str = "network sign"
+
+/// `how` is one of LINK_, `bars` 0 to 5, `whole` whether the internet is reached, `known` whether Windows has answered.
+pub struct Link { from: u64 = 0, next: f64 = 0.0, known: bool = false, how: u64 = 0, bars: u64 = 0, whole: bool = false, name: str = "" }
+/// The signs Windows has for it.
+pub fn link_sign(how: u64, bars: u64, whole: bool) -> u32 {
+    if how == LINK_NONE { return 0xF384u32 }
+    if how == LINK_CABLE { return if whole { 0xE839u32 } else { 0xEB56u32 } }
+    if how == LINK_MOBILE { return 0xEC37u32 + (std.num.clamp(bars, 1, 5) - 1).to_u32() }
+    if !whole { return 0xEB63u32 }
+    if bars >= 4 { 0xE701u32 } else if bars == 3 { 0xE874u32 } else if bars == 2 { 0xE873u32 } else { 0xE872u32 }
+}
+/// What it is in a few words, for the tile and for screen readers.
+pub fn link_words(how: u64, whole: bool) -> str { if how == LINK_NONE { "Not connected" } else if !whole { "No internet" } else if how == LINK_CABLE { "Ethernet" } else if how == LINK_MOBILE { "Mobile data" } else { "Wi-Fi" } }
+
+priv fn link_shown(b: Bar) -> bool { b.link.known && b.conf.is_on(LINK_KEY, true) }
+priv fn link_wide(b: Bar) -> f64 { if link_shown(b) { TRAY_WIDE } else { 0.0 } }
+/// Its middle. The microphone comes between it and the speaker while a program listens.
+priv fn link_x(b: Bar) -> f64 { sound_x(b) - mu_voice_wide(b) - TRAY_WIDE }
+priv fn on_link(b: Bar) -> bool { link_shown(b) && b.parts[SYSTEM].1 > 0.0 && std.f64.abs(b.px - link_x(b)) <= TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
+priv fn link_draw(mut b: Bar, y: f64) needs { Com, std.Unsafe } {
+    if link_shown(b) { b.s.sign(link_x(b) - 9.0, y - 9.0, 14.0, if b.link.how == LINK_NONE { DIM } else { BONE }, link_sign(b.link.how, b.link.bars, b.link.whole)) }
+}
+/// Every few seconds, and not while something moves: the answer takes some thousandths of a second.
+priv fn link_look(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
+    if now < b.link.next || !b.conf.is_on(LINK_KEY, true) || (b.link.known && moving(b)) { return }
+    b.link.next = now + 4.0
+    let m = b.s.m
+    if b.link.from == 0 {
+        let n = put_text(m + 1024, 100, "Windows.Networking.Connectivity.NetworkInformation")
+        put_long(m + 512, 0)
+        if Os.letters_new(m + 1024, n.to_u32(), m + 512) < 0i32 { return }
+        let h = get_long(m + 512)
+        put_long(m + 512, 0)
+        let r = Os.factory(h, put_id(m, ID_NETWORKS), m + 512)
+        let _ = Os.letters_free(h)
+        if r < 0i32 { b.link.next = now + 60.0; return }
+        b.link.from = get_long(m + 512)
+    }
+    let (how, bars, whole, name) = (LINK_NONE, 0u64, false, "")
+    put_long(m + 512, 0)
+    // It could not say. What was known stays.
+    if Com.c1(at(b.link.from, 7), b.link.from, m + 512) < 0i32 { return }
+    let p = get_long(m + 512)
+    if p != 0 {
+        how = LINK_CABLE
+        whole = (ask_for(p, 7, m) & 0xFFFFFFFF) == 3
+        name = take_text(ask_for(p, 6, m))
+        put_long(m + 512, 0)
+        if Com.c2(at(p, 0), p, put_id(m, ID_PROFILE), m + 512) >= 0i32 {
+            let q = get_long(m + 512)
+            if ask_for(q, 7, m) & 0xFF != 0 { how = LINK_WIFI } else if ask_for(q, 6, m) & 0xFF != 0 { how = LINK_MOBILE }
+            if how != LINK_CABLE { let r = ask_for(q, 11, m); if r != 0 { bars = ask_for(r, 6, m) & 0xFF; let_go(r) } }
+            let_go(q)
+        }
+        let_go(p)
+    }
+    if b.link.known && how == b.link.how && bars == b.link.bars && whole == b.link.whole && name == b.link.name { return }
+    let first = !b.link.known
+    b.link.known = true
+    b.link.how = how
+    b.link.bars = bars
+    b.link.whole = whole
+    b.link.name = name
+    b.unwritten = true
+    b.stale = true
+    if first { arrange(mut b) }
+    quick_again(mut b)
+}

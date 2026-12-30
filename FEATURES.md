@@ -13,7 +13,7 @@ The app connects to the internet for one thing, the weather, which is off until 
 
 Reading notifications, clipboard history and login codes start switched off (Smooth has them on). Claude's limits are read from Claude Code's own file on this PC, when there is one.
 
-Total: 128 feature lines, 123 planned and 5 left out. Of the 123, 36 are tried, 84 are built but not fully tried, and 3 are untried.
+Total: 129 feature lines, 124 planned and 5 left out. Of the 124, 36 are tried, 85 are built but not fully tried, and 3 are untried.
 
 ## Look and layout, decided
 
@@ -126,6 +126,7 @@ Total: 128 feature lines, 123 planned and 5 left out. Of the 123, 36 are tried, 
 
 | Done | Feature |
 |---|---|
+| [~] | The network beside the speaker: cable, Wi-Fi with its strength, mobile data, no internet; can be switched off |
 | [!] | Wi-Fi: on/off, list, join with password, disconnect |
 | [!] | Bluetooth: on/off, paired devices |
 | [~] | Sound: volume, output device, mute |
