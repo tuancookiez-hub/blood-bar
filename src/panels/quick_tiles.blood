@@ -56,7 +56,7 @@ priv fn qk_original_tile(b: Bar, n: u64) -> QkTile {
     if n == QK_MUTE {
         let out = ui_label(b.conf, "No output")
         for o in b.sound.outputs { if o.id == b.sound.device { out = o.name.clone() } }
-        return QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { ui_label(b.conf, "Muted") } else { out }, on: !b.sound.muted, act: QK_MUTE, more: QK_SOUND }
+        return QkTile { sign: if b.sound.muted { 0xE74Fu32 } else { 0xE767u32 }, title: "Sound", sub: if b.sound.muted { ui_label(b.conf, "Muted") } else { out }, on: !b.sound.muted, act: QK_SOUND }
     }
     if n == QK_PLAN {
         let plan = if b.quick.plan < 3 { ["Saver", "Balanced", "Fast"][b.quick.plan].clone() } else { "Your own" }
@@ -92,9 +92,8 @@ priv fn qk_rows(b: Bar) -> Vec<Row> {
 }
 
 priv fn qk_do(mut b: Bar, act: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
-    if act == QK_NET { if wifi_begin(mut b) { return } }
+    if act == QK_NET { link_begin(mut b); return }
     else if act == QK_TOOTH { choose_quick(mut b, TOOTH); return }
-    else if act == QK_MUTE { choose_quick(mut b, MUTE); return }
     else if act == QK_SOUND { choose_quick(mut b, MORE_SOUND); return }
     else if act == QK_HUSH { choose_quick(mut b, HUSH); return }
     else if act == QK_DARK { choose_quick(mut b, DARK); return }

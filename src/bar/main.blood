@@ -14,6 +14,9 @@ priv const ON_SONG: i64 = 2000
 priv const ON_ROW: i64 = 3000
 priv const ON_TRAY: i64 = 2500
 priv const ON_SOUND: i64 = 2501
+priv const ON_LINK: i64 = 2504
+priv const ON_MIC: i64 = 2505
+priv const ON_SLIDERS: i64 = 2506
 priv const ON_START: i64 = 2502
 priv const ON_MORE: i64 = 2503
 /// Beside the place of a tray icon.
@@ -43,7 +46,7 @@ priv struct Bar {
     // How far the bar has sunk, 0 to 1, until when it was needed, and whether a window is in its way.
     sink: Spring, sink_done: bool, up_at: f64, way: bool, way_next: f64, keeps_room: bool
     // The notifications, and the page of the settings.
-    inbox: Inbox, page: u64, quick: Quick, clips: Clips, todo: Todo, files: Files, events: Events, picked_day: i64, picked: Picked, net: Net, link: Link
+    inbox: Inbox, page: u64, quick: Quick, clips: Clips, todo: Todo, files: Files, events: Events, picked_day: i64, picked: Picked, net: Net, link: Link, hint: Hint, slid_up: f64
     accounts: Vec<Account>, limits_next: f64, codex_stamp: u64
     // Seconds spent with each program.
     spent: Vec<Spent>, time_loaded: bool, time_next: f64, time_was: f64, time_save: f64
@@ -186,7 +189,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -405,8 +408,10 @@ priv fn thing_at(b: Bar) -> i64 {
     let (tx, _) = b.parts[SYSTEM]
     if b.replaced && b.px >= tx && b.px <= tx + PAD + TRAY_WIDE - 9.0 && std.f64.abs(b.py - b.goo.y) <= HALF { return ON_TRAY }
     if pin_at(b) is .Some(i) { return ON_PIN + i.to_i64() }
-    // As on Windows they open the same panel.
-    if on_sound(b) || on_link(b) { return ON_SOUND }
+    if on_sound(b) { return ON_SOUND }
+    if on_link(b) { return ON_LINK }
+    if on_sign(b, sliders_x(b)) { return ON_SLIDERS }
+    if on_mic(b) { return ON_MIC }
     let (x, w) = b.parts[4]
     if b.media.any() && b.px >= x && b.px <= x + w && std.f64.abs(b.py - b.goo.y) <= HALF { ON_SONG } else { -1i64 }
 }
@@ -464,7 +469,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
     }
     b.goo.aim(x, b.my, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
 }
-priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter, Peek } {
+priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter, Peek, Late } {
     // While the bar is being put together its islands are only looked at.
     if is_open(b) && b.sheet.which is .Build { return }
     let thing = thing_at(b)
@@ -500,14 +505,22 @@ priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsaf
         return
     }
     if thing == ON_SOUND && button == 0i32 {
-        if (b.sheet.which is .Sound || b.sheet.which is .Quick) && b.goo.open.x > 0.5 { return }
+        if b.sheet.which is .Sound && b.goo.open.x > 0.5 { return }
+        sound_begin(mut b)
+        return
+    }
+    if thing == ON_LINK && button == 0i32 {
+        if b.sheet.which is .Wifi && b.goo.open.x > 0.5 { return }
+        link_begin(mut b)
+        return
+    }
+    if (thing == ON_SLIDERS || thing == ON_MIC) && button == 0i32 {
+        if b.sheet.which is .Quick && b.goo.open.x > 0.5 { return }
         quick_begin(mut b)
         return
     }
     if button == 0i32 && part_at(b) is .Some(k) && k == CLOCKWORK { tm_press(mut b); return }
     if button == 0i32 && part_at(b) is .Some(k) && (k < 3 || k == 6) { open_detail(mut b, k); return }
-    // Between the signs of the system island.
-    if button == 0i32 && part_at(b) is .Some(k) && k == SYSTEM { quick_begin(mut b); return }
     let (cx, cw) = b.parts[5]
     if button == 0i32 && b.px >= cx && b.px <= cx + cw {
         if b.sheet.which is .Claude && b.goo.open.x > 0.5 { return }
@@ -734,7 +747,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     let top = std.f64.max(std.f64.min(b.goo.top(), b.fluid.high() - 24.0), 0.0)
     let panel = if b.sheet.rows.len() > 0 { panel_now(b) } else { Panel {} }
     if b.goo.open.x > 0.02 { top = std.f64.max(std.f64.min(top, panel.y - panel.tall * std.f64.max(b.goo.open.x, 1.0) - 40.0), 0.0) }
-    if b.tip { top = std.f64.max(std.f64.min(top, y - HALF - 44.0), 0.0) }
+    if b.tip || b.hint.shown { top = std.f64.max(std.f64.min(top, y - HALF - 44.0), 0.0) }
     if b.tray_moves { top = std.f64.max(std.f64.min(top, b.my - 20.0), 0.0) }
     b.goo.numbers(mut v, panel)
     br_numbers(b, mut v)
@@ -795,6 +808,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     draw_sheet(mut b, red)
     mu_draw(mut b, red)
     draw_tray(mut b, red)
+    hint_draw(mut b)
     b.s.end(top)
     b.stale = false
 }
@@ -817,7 +831,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if e[3] == 0i32 && nav_at(b) is .Some(n) { b.page = n; settings_again(mut b); b.press = -1i64; continue }
             if e[3] == 0i32 && qe_grab(mut b) { b.press = -1i64; continue }
             if e[3] == 0i32 { pl_grab(mut b) }
-            if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && (row_of(b, i).kind is .Slider || row_of(b, i).kind is .Fat || (row_of(b, i).id == MU_OWN && own_here(b) == 2)) { b.sliding = true; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
+            if is_open(b) && b.hover is .Some(i) { b.press = ON_ROW + i.to_i64(); if e[3] == 0i32 && (row_of(b, i).kind is .Slider || row_of(b, i).kind is .Fat || (row_of(b, i).kind is .Voice && mix_on(b)) || (row_of(b, i).id == MU_OWN && own_here(b) == 2)) { b.sliding = true; b.slid_up = 0.0; b.slides = row_of(b, i).id; let _ = Shell.key(1i32); slide_along(mut b) } }
             else if b.py >= b.goo.y - HALF { b.press = thing_at(b); b.lingered = true; if app_at(b) is .Some(i) && e[3] == 0i32 { b.drag = b.apps[i].key.clone(); b.drag_x = x; let _ = Shell.key(1i32) }; ba_grab(mut b, e[3]); press(mut b, x) }
             else { b.press = -1i64 }
         }
@@ -871,6 +885,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
             if b.bg.whose != "" { let file = b.bg.file.clone(); if !b.s.shell_picture(BADGE_SLOT, file, (16.0 * b.s.scale + 0.5).to_u64(), 0x104) { b.bg.whose = "" } }
             for i in b.tray { if i.slot != 0 && i.picture != 0 { let _ = b.s.icon_from(i.slot, i.picture) } }
             b.start.pictures = Vec.filled<(str, f64)>(PICTURES, ("", 0.0))
+            b.sound.faces.clear()
             b.media.cover = false
             b.media.fresh = 2
             arrange(mut b)
@@ -943,6 +958,8 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
         start_watch(mut b, now)
         tray_return(mut b, now)
         tray_along(mut b, now)
+        hint_look(mut b, now)
+        mix_look(mut b, now)
         if b.sound.look(b.s, now) { sound_show(mut b) }
         preview_look(mut b, now)
         ask_on(mut b, now)

@@ -148,15 +148,10 @@ priv fn draw_tray(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
     if !b.tip { return }
     if icon_of(b, b.tray_over) is .Some(i) {
         let text = if b.tray[i].tip == "" { "No name" } else { b.tray[i].tip.clone() }
-        let wide = std.f64.min(b.s.width(12.5, 400i32, text) + 22.0, 420.0)
         let (x, y) = (b.px, b.goo.y - HALF - 34.0)
         let down = lift(b, y + 13.0)
         let hidden = tray_hidden(b)
         for n in 0..hidden.len() { if hidden[n] == i { let (cx, cy) = cell_place(b, n); x = cx + CELL_SIDE / 2.0; y = cy - 28.0; down = lift(b, panel_now(b).y) } }
-        b.s.lean(down)
-        let left = std.f64.clamp(x - wide / 2.0, 6.0, std.f64.max(b.s.wide() - wide - 6.0, 6.0))
-        b.s.block(left - 1.0, y - 1.0, wide + 2.0, 28.0, 7.0, 0x60ff5a5cu32)
-        b.s.block(left, y, wide, 26.0, 6.0, 0xff1a0305u32)
-        b.s.write(left + 11.0, y, wide - 20.0, 26.0, 12.5, 400i32, 0i32, BONE, text)
+        tip_draw(mut b, text, x, y, down)
     }
 }

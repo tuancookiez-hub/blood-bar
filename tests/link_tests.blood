@@ -8,3 +8,13 @@ test "the sign of the network" {
     assert link_sign(LINK_MOBILE, 0, true) == 0xEC37u32 && link_sign(LINK_MOBILE, 5, true) == 0xEC3Bu32 && link_sign(LINK_MOBILE, 99, true) == 0xEC3Bu32
     assert link_words(LINK_NONE, false) == "Not connected" && link_words(LINK_WIFI, false) == "No internet" && link_words(LINK_CABLE, true) == "Ethernet"
 }
+test "a row of the mixer: slider, and beside it" {
+    let p = Panel { x: 500.0, y: 300.0, half: 180.0, tall: 200.0, from: 500.0 }
+    // The slider goes from 376 to 584.
+    assert mix_at(p, 376.0) == .Some(0.0) && mix_at(p, 584.0) == .Some(1.0) && mix_at(p, 480.0) == .Some(0.5)
+    assert mix_at(p, 345.0) is .None && mix_at(p, 650.0) is .None
+}
+test "labels are as dark as the bar in its own colour" {
+    assert tip_ground(0xffff5a5cu32, false) == 0xff1c0c0cu32 && tip_ground(0xff86dd5cu32, false) == 0xff10190cu32
+    assert daylight(tip_ground(0xff86dd5cu32, true)) & 0xffffffu32 == 0xfff6f2u32
+}

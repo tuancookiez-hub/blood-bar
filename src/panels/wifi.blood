@@ -129,6 +129,8 @@ priv fn wifi_join(mut b: Bar, s: Spot, password: str) needs { Os, Com, std.Unsaf
 priv fn wifi_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Wifi }
 priv fn wifi_sheet(b: Bar, from: f64) -> Sheet {
     let rows: Vec<Row> = [Row.title("Wi-Fi"), Row.switch(WIFI_ON, "Wi-Fi", b.wifi.on)]
+    // With a cable that one counts.
+    if b.link.known && b.link.how == LINK_CABLE { rows.push(link_row(b)) }
     if b.wifi.typing != "" {
         let dots = ""
         for _ in signs(b.wifi.draft) { dots.push("\u{2022}") }
@@ -157,7 +159,7 @@ priv fn wifi_begin(mut b: Bar) -> bool needs { Os, Com, Shell, Late, std.Unsafe 
     b.wifi.failed = ""
     b.wifi.scanned = 0.0
     wifi_read(mut b)
-    let s = wifi_sheet(b, sound_x(b))
+    let s = wifi_sheet(b, link_from(b))
     show_sheet(mut b, move s)
     true
 }
@@ -184,7 +186,7 @@ priv fn wifi_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
 }
 priv fn choose_wifi(mut b: Bar, id: u64) needs { Os, Com, Shell, Keys, Inside, std.Unsafe } {
     let m = b.s.m
-    if id == WIFI_MORE { shut(mut b); let _ = open_as(b.s, "", "ms-settings:network-wifi", ""); return }
+    if id == WIFI_MORE { shut(mut b); let _ = open_as(b.s, "", if b.wifi.handle != 0 { "ms-settings:network-wifi" } else { "ms-settings:network" }, ""); return }
     if id == WIFI_ON {
         wipe(m + 512, 16)
         put(m + 516, if b.wifi.on { 2u32 } else { 1u32 })

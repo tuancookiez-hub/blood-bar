@@ -10,13 +10,14 @@ priv const ID_POLICY_CLASS: (u64, u64) = (0x4f9e171d870af99cu64, 0xc92b0cf43de60
 priv const ID_POLICY: (u64, u64) = (0x41cf850af8679f50u64, 0xc89002290f43729cu64)
 
 pub struct Output { id: str, name: str }
-/// A program that plays something, with all it plays through, and how loud it is. `file` is where it is, `id` its name inside Windows if it has one.
-pub struct Voice { name: str, volumes: Vec<u64>, level: f64, file: str = "", id: str = "", muted: bool = false }
+/// A program that plays something, with all it plays through, and how loud it is set. `peak` is what it plays just now, told by its meters. `file` is where it is, `id` its name inside Windows if it has one.
+pub struct Voice { name: str, volumes: Vec<u64>, level: f64, file: str = "", id: str = "", muted: bool = false, meters: Vec<u64> = [], peak: f64 = 0.0 }
 priv const ID_VOICES: (u64, u64) = (0x484f1bd677aa99a0u64, 0x6f9b9a4c652cc78bu64)
 priv const ID_VOICE: (u64, u64) = (0x4fc97239bfb7ff88u64, 0x6d9cbe50c907a28fu64)
 priv const ID_VOICE_VOLUME: (u64, u64) = (0x44e568d687ce5498u64, 0xd883f87ea46d1592u64)
-/// `device` is the id of the output in use, empty when there is none.
-pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64 }
+/// `device` is the id of the output in use, empty when there is none. `faces` are the programs with a picture of their own in the panel,
+/// `all` shows the outputs there even when they are many.
+pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64, faces: Vec<str> = [], all: bool = false, voices_next: f64 = 0.0, peak_next: f64 = 0.0 }
 pub fn Sound.new() -> Sound { Sound { maker: 0, volume: 0, device: "", level: 0.0, muted: false, outputs: [], voices: [], next: 0.0, deep: 0.0 } }
 pub fn Sound.any(a: Sound) -> bool { a.volume != 0 }
 /// The speaker of Windows' own sign font.
@@ -114,7 +115,8 @@ pub fn Sound.find_outputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.U
 }
 /// Reads which programs play something. The sounds of Windows itself are left out.
 pub fn Sound.find_voices(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } {
-    for v in a.voices { for p in v.volumes { let_go(p) } }
+    let peaks = [(v.name.clone(), v.peak) for v in a.voices]
+    for v in a.voices { for p in v.volumes { let_go(p) }; for p in v.meters { let_go(p) } }
     a.voices.clear()
     let m = s.m
     put_long(m + 512, 0)
@@ -164,8 +166,12 @@ pub fn Sound.find_voices(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Un
         let _ = Com.c1(at(volume, 6), volume, m + 516)
         let muted = get(m + 516) != 0u32
         let (level, known) = (get_f(m + 512), a.voices.len())
+        put_long(m + 512, 0)
+        let meter = if Com.c2(at(one, 0), one, put_id(m, ID_LOUD), m + 512) < 0i32 { 0 } else { get_long(m + 512) }
+        let peak = 0.0f64
+        for q in peaks { if q.0 == name { peak = q.1 } }
         for k in 0..a.voices.len() { if a.voices[k].name == name { known = k } }
-        if known < a.voices.len() { a.voices[known].volumes.push(volume) } else { a.voices.push(Voice { name, volumes: [volume], level, file: file.lower(), id: own.lower(), muted }) }
+        if known < a.voices.len() { a.voices[known].volumes.push(volume); if meter != 0 { a.voices[known].meters.push(meter) } } else { a.voices.push(Voice { name, volumes: [volume], level, file: file.lower(), id: own.lower(), muted, meters: if meter != 0 { [meter] } else { [] }, peak }) }
     }
 }
 /// Plays through another output from now on: for sounds, music and calls alike.
@@ -188,23 +194,14 @@ priv const SOUND_SETTINGS: u64 = 9
 priv const VOLUME: u64 = 19
 /// Beside the number of a program that plays.
 priv const VOICE: u64 = 400
-priv const VOICES: u64 = 4
 
 /// The middle of the speaker, beside the clock.
 priv fn sound_x(b: Bar) -> f64 { b.parts[SYSTEM].0 + PAD + 4.0 + link_wide(b) + mu_voice_wide(b) + if b.replaced { TRAY_WIDE * (b.pins.to_f64() + 1.0) } else { 0.0 } }
-/// The sign of the quick settings, beside the speaker. Both open them.
+/// The sign of the quick settings, beside the speaker.
 priv fn sliders_x(b: Bar) -> f64 { sound_x(b) + if b.sound.any() { TRAY_WIDE } else { 0.0 } }
-priv fn on_sound(b: Bar) -> bool { b.parts[SYSTEM].1 > 0.0 && b.px >= sound_x(b) - TRAY_WIDE / 2.0 && b.px <= sliders_x(b) + TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
-priv fn sound_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Sound }
-priv fn sound_sheet(b: Bar, from: f64) -> Sheet {
-    let rows: Vec<Row> = [Row.title("Sound"), Row.slider(VOLUME, b.sound.level), Row.switch(MUTE, "Mute", b.sound.muted)]
-    if b.sound.voices.len() > 0 { rows.push(Row.title("Apps")) }
-    for i in 0..b.sound.voices.len() { if i < VOICES { rows.push(Row { text: b.sound.voices[i].name.clone(), ..Row.slider(VOICE + i, b.sound.voices[i].level) }) } }
-    rows.push(Row.title("Play through"))
-    for i in 0..b.sound.outputs.len() { rows.push(Row { note: if b.sound.outputs[i].id == b.sound.device { "\u{2713}" } else { "" }, ..Row.button(OUTPUT + i, b.sound.outputs[i].name) }) }
-    rows.push(Row.button(SOUND_SETTINGS, "Sound settings"))
-    Sheet { which: .Sound, rows, wide: 330.0, from }
-}
+/// Is the pointer on the sign with its middle at `x`? Each of that island opens a panel of its own.
+priv fn on_sign(b: Bar, x: f64) -> bool { b.parts[SYSTEM].1 > 0.0 && std.f64.abs(b.px - x) <= TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
+priv fn on_sound(b: Bar) -> bool { b.sound.any() && on_sign(b, sound_x(b)) }
 /// Shows what has changed, on the bar and in the panel.
 priv fn sound_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
     b.unwritten = true
@@ -220,6 +217,13 @@ priv fn slide_end(mut b: Bar) needs { Os, std.Unsafe, Care } {
     // The screen is told once, when the slider is let go.
     if b.slides == BRIGHT { let side = if b.s.side == "" { "main" } else { b.s.side.clone() }; let _ = spawn(b.s, "--bright ${std.text.fmt_f64_fixed(b.quick.bright, 3)} $side") }
 }
+/// Was the button let go somewhere where nobody tells? Windows tells it a moment after the key says so, and where that was is what counts.
+priv fn slide_left(mut b: Bar) -> bool needs { Os, Shell, std.Unsafe } {
+    if b.s.pretend is .Some(_) || Shell.key(1i32) < 0i16 { b.slid_up = 0.0; return false }
+    let now = b.s.now()
+    if b.slid_up == 0.0 { b.slid_up = now }
+    now - b.slid_up > 0.3
+}
 /// The knob of the slider follows the pointer until the button is let go.
 priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     if !b.sliding { return }
@@ -227,41 +231,39 @@ priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
     if b.slides == MU_OWN { own_along(mut b); return }
     if b.slides == ROUND || b.slides == OP_TINT {
         // Written down when it is let go, not at every step.
-        if !is_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { slide_end(mut b) } else if b.slides == ROUND { round_along(mut b) } else { op_tint_along(mut b) }
+        if !is_open(b) || slide_left(mut b) { slide_end(mut b) } else if b.slides == ROUND { round_along(mut b) } else { op_tint_along(mut b) }
         return
     }
     if quick_open(b) {
-        if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { slide_end(mut b); return }
+        if slide_left(mut b) { slide_end(mut b); return }
         let v = fat_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px)
         if b.slides == BRIGHT { if std.f64.abs(v - b.quick.bright) >= 0.004 { b.quick.bright = v; quick_again(mut b) } }
         else if std.f64.abs(v - b.sound.level) >= 0.004 { b.sound.set(v); sound_show(mut b) }
         return
     }
-    if !sound_open(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
-    if b.slides >= VOICE {
-        let (k, v) = (b.slides - VOICE, slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL))
-        if k >= b.sound.voices.len() || std.f64.abs(v - b.sound.voices[k].level) < 0.004 { return }
-        for p in b.sound.voices[k].volumes { let _ = Com.level(at(p, 3), p, v.to_f32(), 0) }
-        b.sound.voices[k].level = v
-        sound_show(mut b)
-        return
-    }
-    let v = slider_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px)
-    if std.f64.abs(v - b.sound.level) < 0.004 { return }
-    b.sound.set(v)
-    sound_show(mut b)
+    if !sound_open(b) || slide_left(mut b) { b.sliding = false; return }
+    mix_along(mut b)
 }
 priv fn sound_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
     if mu_open(b) { if b.py < b.goo.y - HALF { own_wheel(mut b, turned) }; return }
-    if !on_sound(b) && !sound_open(b) { return }
+    if !on_sound(b) && !on_sign(b, sliders_x(b)) && !sound_open(b) { return }
+    // Over a program in the panel it is that one.
+    if sound_open(b) && b.hover is .Some(i) && i < b.sheet.rows.len() && row_of(b, i).kind is .Voice && row_of(b, i).id >= VOICE {
+        let k = row_of(b, i).id - VOICE
+        if k < b.sound.voices.len() { let v = std.f64.floor(b.sound.voices[k].level * 100.0 + 0.5) / 100.0 + turned / 6000.0; voice_set(mut b, k, v) }
+        return
+    }
     // One notch is 120 and changes two hundredths.
     b.sound.set(std.f64.floor(b.sound.level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
     sound_show(mut b)
 }
 /// True when the row belonged to the sound panel.
 priv fn choose_sound(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
-    if id == VOLUME { return true }
-    if id == MUTE { b.sound.mute(!b.sound.muted); sound_show(mut b); return true }
+    if (id == VOLUME || (id >= VOICE && id < VOICE + VOICES)) && mix_on(b) { b.slides = id; mix_along(mut b); return true }
+    if id == VOLUME { b.sound.mute(!b.sound.muted); sound_show(mut b); return true }
+    if id >= VOICE && id < VOICE + VOICES { if id - VOICE < b.sound.voices.len() { let on = !b.sound.voices[id - VOICE].muted; voice_mute(mut b, id - VOICE, on) }; return true }
+    if id == ALL_OUTS { b.sound.all = true; sound_show(mut b); return true }
+    if id == APP_OUTS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:apps-volume", ""); return true }
     if id == SOUND_SETTINGS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:sound", ""); return true }
     if id < OUTPUT || id >= OUTPUT + b.sound.outputs.len() { return false }
     let to = b.sound.outputs[id - OUTPUT].id.clone()

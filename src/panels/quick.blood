@@ -1,4 +1,4 @@
-/// Quick settings, behind the speaker: volume, brightness, Bluetooth, dark mode, quiet and the power plan.
+/// Quick settings, beside the speaker: volume, brightness, Bluetooth, dark mode, quiet and the power plan.
 namespace bloodbar
 
 pub shareable extern service Dials {
@@ -112,7 +112,7 @@ priv fn quick_begin(mut b: Bar) needs { Os, Com, Shell, Dials, std.Unsafe } {
     b.quick.plan = plan_now(b.s)
     b.quick.next = 0.0
     b.sound.find_outputs(b.s)
-    let s = quick_sheet(b, sound_x(b))
+    let s = quick_sheet(b, sliders_x(b))
     show_sheet(mut b, move s)
 }
 priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, std.Unsafe, Keys, Inside, Late, CoOs } {
@@ -121,13 +121,7 @@ priv fn choose_quick(mut b: Bar, id: u64) needs { Os, Com, Shell, Care, Dials, s
     else if id == HUSH { b.conf.quiet = !b.conf.quiet; save(b) }
     else if id == TOOTH { b.quick.wish = !b.quick.tooth_on; tooth_ask(mut b, 9, 2) }
     else if id == CLIPS_OPEN { clips_begin(mut b); return }
-    else if id == MORE_SOUND {
-        b.sound.find_outputs(b.s)
-        b.sound.find_voices(b.s)
-        let s = sound_sheet(b, sound_x(b))
-        show_sheet(mut b, move s)
-        return
-    }
+    else if id == MORE_SOUND { sound_begin(mut b); return }
     quick_again(mut b)
 }
 

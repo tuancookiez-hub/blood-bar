@@ -1,0 +1,61 @@
+/// The names of the signs beside the clock, while the pointer rests on one. They look like the bar does.
+namespace bloodbar
+
+/// `over` is what the pointer is on, as `thing_at` tells, and `at` when its name comes.
+pub struct Hint { over: i64 = -1i64, at: f64 = 0.0, shown: bool = false }
+
+/// What the sign says, and its middle.
+priv fn hint_words(b: Bar, thing: i64) -> (str, f64) {
+    let c = b.conf.clone()
+    if thing == ON_TRAY { return (ui_label(c, "Hidden icons"), b.parts[SYSTEM].0 + PAD + 1.0) }
+    if thing == ON_LINK {
+        let words = ui_label(c, if b.link.whole && b.link.how != LINK_NONE { "Internet access" } else { link_words(b.link.how, b.link.whole) })
+        return (if b.link.name == "" { words } else { "${b.link.name}: $words" }, link_x(b))
+    }
+    if thing == ON_MIC { return (both_words(ui_label(c, if b.mu.mic == 2 { "Microphone, muted" } else { "Microphone, in use" }), b.ear), sound_x(b) - mu_voice_wide(b)) }
+    if thing == ON_SOUND {
+        let name = ui_label(c, "Volume")
+        for o in b.sound.outputs { if o.id == b.sound.device { name = o.name.clone() } }
+        return ("$name: ${if b.sound.muted { ui_label(c, "Muted") } else { percent(b.sound.level) }}", sound_x(b))
+    }
+    if thing == ON_SLIDERS { return (ui_label(c, "Quick settings"), sliders_x(b)) }
+    ("", 0.0)
+}
+priv fn hint_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    // An open panel says what it is itself.
+    let over = if is_open(b) || b.tray_moves || b.ba.moves || b.dragging { -1i64 } else { thing_at(b) }
+    if hint_words(b, over).0 == "" { over = -1i64 }
+    if over != b.hint.over {
+        // From one to the next it comes at once.
+        let soon = b.hint.shown && over >= 0i64
+        if b.hint.shown { b.stale = true }
+        b.hint = Hint { over, at: if soon { now } else { now + TIP_AFTER } }
+    }
+    if over < 0i64 || b.hint.shown || now < b.hint.at { return }
+    // The name of the output is only asked for when somebody wants to see it.
+    if over == ON_SOUND && !b.sound.outputs.any({ o => o.id == b.sound.device }) { b.sound.find_outputs(b.s) }
+    b.hint.shown = true
+    b.stale = true
+}
+priv fn hint_draw(mut b: Bar) needs { Com, std.Unsafe } {
+    if !b.hint.shown { return }
+    let (text, x) = hint_words(b, b.hint.over)
+    if text != "" { let y = b.goo.y - HALF - 36.0; tip_draw(mut b, text, x, y, lift(b, y + 13.0)) }
+}
+/// The ground of a small label: the colour of the bar, nearly black. In the light look it becomes light with everything else.
+pub fn tip_ground(accent: u32, light: bool) -> u32 {
+    if light { return 0xff1a0305u32 }
+    let c = 0xffu32
+    for shift in [16u32, 8u32, 0u32] { c = (c << 8u32) | (((accent >> shift) & 255u32) / 10u32 + 3u32) }
+    c
+}
+/// A label with its middle at `x`, as round and in the colour as the rest.
+priv fn tip_draw(mut b: Bar, text: str, x: f64, y: f64, down: f64) needs { Com, std.Unsafe } {
+    let (red, round) = (accent(b, b.goo.glass.x > 0.5), std.f64.clamp(b.goo.round * 0.6, 3.0, 13.0))
+    let wide = std.f64.min(b.s.width(12.5, 400i32, text) + 24.0, 420.0)
+    b.s.lean(down)
+    let left = std.f64.clamp(x - wide / 2.0, 6.0, std.f64.max(b.s.wide() - wide - 6.0, 6.0))
+    b.s.block(left - 1.0, y - 1.0, wide + 2.0, 28.0, round + 1.0, fade(red, 0.4))
+    b.s.block(left, y, wide, 26.0, round, tip_ground(red, b.s.light))
+    b.s.write(left + 12.0, y, wide - 22.0, 26.0, 12.5, 400i32, 0i32, BONE, text)
+}

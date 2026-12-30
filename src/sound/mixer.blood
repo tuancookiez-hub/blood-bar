@@ -1,0 +1,130 @@
+/// The panel of the speaker: how loud the PC is and each program by itself, silent or not, and what it plays through.
+namespace bloodbar
+
+/// Pictures of programs that are not on the bar.
+priv const MIX_SLOT: u64 = 205
+priv const VOICES: u64 = 8
+/// Beside the numbers of the outputs and programs.
+priv const APP_OUTS: u64 = 10
+priv const ALL_OUTS: u64 = 11
+pub const MIX_TALL: f64 = 50.0
+/// Room for the picture before the slider, and for the number and the speaker after it.
+priv const MIX_FROM: f64 = 38.0
+priv const MIX_AFTER: f64 = 78.0
+
+/// Where on the slider of such a row the pointer is, from 0 to 1. None beside it, on the picture or the speaker: those make it silent.
+pub fn mix_at(p: Panel, x: f64) -> Option<f64> {
+    let (from, long) = (p.x - p.half + 18.0 + MIX_FROM, p.half * 2.0 - 36.0 - MIX_FROM - MIX_AFTER)
+    if x < from - 8.0 || x > from + long + 10.0 { .None } else { .Some(std.f64.clamp((x - from) / long, 0.0, 1.0)) }
+}
+/// The same while it is held: it may be anywhere.
+priv fn mix_held(b: Bar) -> f64 { let p = b.sheet.place(b.goo.y - HALF, b.s.wide()); std.f64.clamp((b.px - (p.x - p.half + 18.0 + MIX_FROM)) / (p.half * 2.0 - 36.0 - MIX_FROM - MIX_AFTER), 0.0, 1.0) }
+priv fn mix_on(b: Bar) -> bool { mix_at(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px) is .Some(_) }
+
+priv fn mix_app(b: Bar, v: Voice) -> Option<u64> {
+    for i in 0..b.apps.len() { let a = b.apps[i].clone(); if (v.id != "" && a.id.lower() == v.id) || (v.file != "" && (a.key == v.file || same_program(a.key, v.file))) { return .Some(i) } }
+    .None
+}
+/// As it is called on the bar or in Start, or else after its file.
+priv fn mix_name(b: Bar, v: Voice) -> str {
+    if mix_app(b, v) is .Some(i) { return b.apps[i].name.clone() }
+    for p in b.start.programs { if (v.id != "" && p.id.lower() == v.id) || stem_of(p.id) == v.name.lower() { return p.name.clone() } }
+    v.name.clone()
+}
+priv fn mix_slot(b: Bar, v: Voice) -> u64 {
+    if mix_app(b, v) is .Some(i) { return b.apps[i].slot }
+    for i in 0..b.sound.faces.len() { if b.sound.faces[i] == mix_key(v) { return MIX_SLOT + i } }
+    0
+}
+priv fn mix_key(v: Voice) -> str { if v.id.contains("!") { "shell:AppsFolder\\${v.id}" } else { v.file.clone() } }
+priv fn mix_pictures(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let want: Vec<str> = []
+    for v in b.sound.voices { if mix_app(b, v) is .None && mix_key(v) != "" && want.len() < VOICES { want.push(mix_key(v)) } }
+    if want.any({ w => !b.sound.faces.contains(w) }) {
+        for i in 0..want.len() { if !b.s.icon_load(MIX_SLOT + i, want[i]) { b.s.icon_clear(MIX_SLOT + i) } }
+        b.sound.faces = want
+    }
+}
+
+priv fn sound_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Sound }
+priv fn sound_sheet(b: Bar, from: f64) -> Sheet {
+    let device = "Volume"
+    for o in b.sound.outputs { if o.id == b.sound.device { device = o.name.clone() } }
+    let rows: Vec<Row> = [Row.title("Volume"), Row { kind: .Voice, id: VOLUME, text: device, note: "", on: b.sound.muted, level: b.sound.level, sign: b.sound.sign() }, Row.title("Apps")]
+    let n = std.num.min(b.sound.voices.len(), VOICES)
+    if n == 0 { rows.push(Row.text("An app shows here once it plays something", "")) }
+    for i in 0..n { let v = b.sound.voices[i].clone(); rows.push(Row { kind: .Voice, id: VOICE + i, text: mix_name(b, v), note: "", on: v.muted, level: v.level, slot: mix_slot(b, v), sign: 0xE737u32 }) }
+    // With many of both the outputs wait behind a button, so that the panel fits on a small screen.
+    if n + b.sound.outputs.len() > 8 && !b.sound.all { rows.push(Row { note: "\u{203A}", ..Row.button(ALL_OUTS, "Play through") }) }
+    else {
+        rows.push(Row.title("Play through"))
+        for i in 0..b.sound.outputs.len() { rows.push(Row { note: if b.sound.outputs[i].id == b.sound.device { "\u{2713}" } else { "" }, ..Row.button(OUTPUT + i, b.sound.outputs[i].name) }) }
+    }
+    rows.push(Row { note: "\u{203A}", ..Row.button(APP_OUTS, "Another output for one app") })
+    rows.push(Row { note: "\u{203A}", ..Row.button(SOUND_SETTINGS, "Sound settings") })
+    Sheet { which: .Sound, rows, wide: 360.0, from }
+}
+priv fn sound_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    b.sound.all = false
+    b.sound.voices_next = b.s.now() + 1.5
+    b.sound.find_outputs(b.s)
+    b.sound.find_voices(b.s)
+    mix_pictures(mut b)
+    let s = sound_sheet(b, if b.sound.any() { sound_x(b) } else { sliders_x(b) })
+    show_sheet(mut b, move s)
+}
+/// While it is open: who plays now, and how loud each one is at the moment.
+priv fn mix_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
+    if !sound_open(b) { return }
+    if now >= b.sound.voices_next && !b.sliding {
+        b.sound.voices_next = now + 1.5
+        let was = [v.name.clone() for v in b.sound.voices]
+        b.sound.find_outputs(b.s)
+        b.sound.find_voices(b.s)
+        // The one that would be pressed must not become another one under the pointer without the mark going too.
+        if was != [v.name.clone() for v in b.sound.voices] { b.hover = .None; b.press = -1i64; mix_pictures(mut b) }
+        sound_show(mut b)
+    }
+    if now < b.sound.peak_next { return }
+    b.sound.peak_next = now + 0.05
+    for i in 0..b.sound.voices.len() {
+        let (peak, m) = (0.0f64, b.s.m)
+        for h in b.sound.voices[i].meters { peak = std.f64.max(peak, mu_meter(h, m)) }
+        // It falls slower than it rises, so that it can be read.
+        let to = std.f64.clamp(std.f64.max(peak, b.sound.voices[i].peak * 0.82), 0.0, 1.0)
+        if to < 0.01 { to = 0.0 }
+        if std.f64.abs(to - b.sound.voices[i].peak) > 0.004 { b.sound.voices[i].peak = to; b.stale = true }
+    }
+}
+priv fn voice_set(mut b: Bar, k: u64, level: f64) needs { Os, Com, std.Unsafe } {
+    if k >= b.sound.voices.len() { return }
+    let v = std.f64.clamp(level, 0.0, 1.0)
+    for p in b.sound.voices[k].volumes { let _ = Com.level(at(p, 3), p, v.to_f32(), 0) }
+    b.sound.voices[k].level = v
+    // Turning it up also ends the silence.
+    if v > 0.0 && b.sound.voices[k].muted { voice_mute(mut b, k, false) }
+    sound_show(mut b)
+}
+priv fn voice_mute(mut b: Bar, k: u64, on: bool) needs { Os, Com, std.Unsafe } {
+    if k >= b.sound.voices.len() { return }
+    for p in b.sound.voices[k].volumes { let _ = Com.c2(at(p, 5), p, if on { 1u64 } else { 0u64 }, 0) }
+    b.sound.voices[k].muted = on
+    sound_show(mut b)
+}
+priv fn mix_along(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let v = mix_held(b)
+    if b.slides >= VOICE { let k = b.slides - VOICE; if k < b.sound.voices.len() && std.f64.abs(v - b.sound.voices[k].level) >= 0.004 { voice_set(mut b, k, v) }; return }
+    if std.f64.abs(v - b.sound.level) >= 0.004 { b.sound.set(v); sound_show(mut b) }
+}
+priv fn mix_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, red: u32, k: f64) needs { Com, std.Unsafe } {
+    let (from, long, sy, ink) = (x + MIX_FROM, w - MIX_FROM - MIX_AFTER, y + 34.0, if r.on { DIM } else { BONE })
+    if r.id == VOLUME { b.s.sign(x + 1.0, y + 14.0, 20.0, fade(red, k), 0xE7F5u32) } else if r.slot != 0 { b.s.icon(r.slot, x, y + 13.0, 24.0, if r.on { k * 0.45 } else { k }) } else { b.s.sign(x + 2.0, y + 15.0, 18.0, fade(ink, k), r.sign) }
+    b.s.write(from, y + 5.0, w - MIX_FROM - 30.0, 20.0, 12.5, 400i32, 0i32, fade(ink, k), r.text)
+    b.s.block(from, sy - 2.5, long, 5.0, 2.5, fade(0x50efe6dcu32, k))
+    if r.level > 0.01 { b.s.block(from, sy - 2.5, std.f64.max(long * r.level, 5.0), 5.0, 2.5, fade(if r.on { DIM } else { red }, k)) }
+    // What it plays just now, inside of how loud it may be.
+    if r.id >= VOICE && r.id - VOICE < b.sound.voices.len() && !r.on { let now = long * r.level * b.sound.voices[r.id - VOICE].peak; if now > 5.0 { b.s.block(from, sy - 2.5, now, 5.0, 2.5, fade(0x90efe6dcu32, k)) } }
+    b.s.block(from + long * r.level - 7.0, sy - 7.0, 14.0, 14.0, 7.0, fade(ink, k))
+    b.s.write(x + w - MIX_AFTER, sy - 11.0, MIX_AFTER - 28.0, 22.0, 12.5, 600i32, 2i32, fade(ink, k), percent(r.level))
+    b.s.sign(x + w - 18.0, sy - 9.0, 14.0, fade(ink, k), sound_sign(r.level, r.on))
+}

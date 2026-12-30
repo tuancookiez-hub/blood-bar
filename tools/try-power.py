@@ -8,6 +8,9 @@ u, g = C.WinDLL("user32"), C.WinDLL("gdi32"); P = C.c_void_p
 C.WinDLL("shcore").SetProcessDpiAwareness(2)
 u.FindWindowW.restype = P; u.GetWindowRgn.argtypes = [P, P]; g.CreateRectRgn.restype = P; g.GetRegionData.argtypes = [P, W.DWORD, P]; g.DeleteObject.argtypes = [P]; u.GetWindowRect.argtypes = [P, P]
 bad = 0; u.GetDC.restype = P
+# A new Windows 11 asks about its Linux part at some moment. That window takes the front, and closes what is open. It gets a program without a window.
+with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe", 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k: winreg.SetValueEx(k, "Debugger", 0, winreg.REG_SZ, "rundll32.exe")
+subprocess.run(["taskkill", "/F", "/IM", "wsl.exe"], capture_output=True)
 NOTE = os.path.join(out, "called.txt"); CATCH = os.path.join(out, "catch.cmd")
 open(CATCH, "w").write(f'@echo %* >> "{NOTE}"\n')
 with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\shutdown.exe", 0, winreg.KEY_WRITE | winreg.KEY_WOW64_64KEY) as k:
@@ -63,7 +66,7 @@ def open_start():
     for _ in range(5):
         clear()
         if start_panel(): return True
-        all_ = [b for b in boxes() if b[3] - b[1] < 60]; at = [i for i, b in enumerate(all_) if b[2] - b[0] == 36]
+        all_ = [b for b in boxes() if b[3] - b[1] < 60]; at = [i for i, b in enumerate(all_) if b[2] - b[0] in (36, 66, 96)]
         if at and at[0] + 1 < len(all_): b = all_[at[0] + 1]; click(b[0] + 23, (b[1] + b[3]) // 2, 2)
     return start_panel() is not None
 def there():

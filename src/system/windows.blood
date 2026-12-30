@@ -211,7 +211,7 @@ priv const TALL: f64 = 9000.0
 /// The part of it for the bar and the panels above it. The rest is cut off until the list needs it, so that Windows need not mix it in.
 priv const STRIP: f64 = 692.0
 /// 12 from 192 on are for what was copied, see copies.blood. The last is for a badge, see badges.blood.
-priv const ICONS: u64 = 205
+priv const ICONS: u64 = 213
 /// From here on the pictures in Start.
 priv const ICONS_START: u64 = 128
 priv const BIG: u64 = 262144

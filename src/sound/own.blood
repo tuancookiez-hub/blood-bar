@@ -92,7 +92,7 @@ priv fn own_press(mut b: Bar) needs { Os, Com, std.Unsafe } {
     mu_again(mut b, now)
 }
 priv fn own_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
-    if !mu_open(b) || !own_there(b) || (b.s.pretend is .None && Shell.key(1i32) >= 0i16) { b.sliding = false; return }
+    if !mu_open(b) || !own_there(b) || slide_left(mut b) { b.sliding = false; return }
     let (from, _) = own_place(b.sheet.place(b.goo.y - HALF, b.s.wide()))
     let v = std.f64.clamp((b.px - from) / OWN_LONG, 0.0, 1.0)
     if std.f64.abs(v - b.sound.voices[b.mu.own[0]].level) >= 0.004 { own_set(mut b, v) }

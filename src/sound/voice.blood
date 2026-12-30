@@ -59,6 +59,7 @@ priv fn mu_talk_numbers(b: Bar, mut v: Vec<f32>) {
     let ((x, w), edge) = (b.parts[SYSTEM], std.f64.max(b.goo.round * 0.5, 6.0))
     if mu_talks(b) && w > 40.0 { b.mu.talk.voice(mut v, x + w / 2.0, w / 2.0 - edge) }
 }
+priv fn on_mic(b: Bar) -> bool { b.mu.wide >= 1.0 && on_sign(b, sound_x(b) - mu_voice_wide(b)) }
 priv fn mu_voice_draw(mut b: Bar, red: u32) needs { Com, std.Unsafe } {
     let k = std.f64.clamp((b.mu.wide - 0.6) / 0.4, 0.0, 1.0)
     if k <= 0.0 || b.parts[SYSTEM].1 <= 0.0 { return }

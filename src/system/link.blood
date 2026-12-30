@@ -28,7 +28,18 @@ priv fn link_shown(b: Bar) -> bool { b.link.known && b.conf.is_on(LINK_KEY, true
 priv fn link_wide(b: Bar) -> f64 { if link_shown(b) { TRAY_WIDE } else { 0.0 } }
 /// Its middle. The microphone comes between it and the speaker while a program listens.
 priv fn link_x(b: Bar) -> f64 { sound_x(b) - mu_voice_wide(b) - TRAY_WIDE }
-priv fn on_link(b: Bar) -> bool { link_shown(b) && b.parts[SYSTEM].1 > 0.0 && std.f64.abs(b.px - link_x(b)) <= TRAY_WIDE / 2.0 && std.f64.abs(b.py - b.goo.y) <= HALF }
+priv fn on_link(b: Bar) -> bool { link_shown(b) && on_sign(b, link_x(b)) }
+/// Over what its panel stands.
+priv fn link_from(b: Bar) -> f64 { if link_shown(b) { link_x(b) } else { sliders_x(b) } }
+priv fn link_row(b: Bar) -> Row { let (l, words) = (b.link.clone(), link_words(b.link.how, b.link.whole)); if l.name == "" { Row.text(words, "") } else { Row.text(l.name, words) } }
+priv fn link_sheet(b: Bar) -> Sheet { Sheet { which: .Wifi, rows: [Row.title("Network"), link_row(b), Row { note: "\u{203A}", ..Row.button(WIFI_MORE, "Network settings") }], wide: 320.0, from: link_from(b) } }
+/// The networks around, or on a PC without Wi-Fi what it is connected to.
+priv fn link_begin(mut b: Bar) needs { Os, Com, Shell, Late, std.Unsafe } {
+    if wifi_begin(mut b) { return }
+    b.link.next = 0.0
+    let s = link_sheet(b)
+    show_sheet(mut b, move s)
+}
 priv fn link_draw(mut b: Bar, y: f64) needs { Com, std.Unsafe } {
     if link_shown(b) { b.s.sign(link_x(b) - 9.0, y - 9.0, 14.0, if b.link.how == LINK_NONE { DIM } else { BONE }, link_sign(b.link.how, b.link.bars, b.link.whole)) }
 }
@@ -77,4 +88,5 @@ priv fn link_look(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
     b.stale = true
     if first { arrange(mut b) }
     quick_again(mut b)
+    if wifi_open(b) && b.wifi.handle == 0 { let s = link_sheet(b); b.sheet = move s; arrange(mut b) }
 }

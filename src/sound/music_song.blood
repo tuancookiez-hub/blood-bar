@@ -188,7 +188,7 @@ priv fn mu_slide(mut b: Bar) needs { Os, Com, Shell, Care, std.Unsafe } {
     if !mu_open(b) || b.mu.long <= 0.0 || b.mu.held != b.media.title { b.mu.hold = -1.0; b.sliding = false; return }
     let v = slider_after(b.sheet.place(b.goo.y - HALF, b.s.wide()), b.px, LABEL)
     if std.f64.abs(v - b.mu.hold) >= 0.002 { b.mu.hold = v; let now = b.s.now(); mu_again(mut b, now) }
-    if b.s.pretend is .None && Shell.key(1i32) >= 0i16 { slide_end(mut b) }
+    if slide_left(mut b) { slide_end(mut b) }
 }
 
 /// Where the line under the music begins and how long it can get. It ends before the round corners.

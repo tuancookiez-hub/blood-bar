@@ -161,7 +161,7 @@ priv fn ba_step(mut b: Bar, dt: f64) {
 priv fn ba_grab(mut b: Bar, button: i32) {
     b.ba.held = -1i64
     b.ba.moves = false
-    if button != 0i32 || !(b.press == -1i64 || b.press == ON_SONG || b.press == ON_START || b.press == ON_SOUND || b.press == ON_TRAY) || b.parting.to > 0.0 || !b.parting.rests() { return }
+    if button != 0i32 || !(b.press == -1i64 || b.press == ON_SONG || b.press == ON_START || b.press == ON_SOUND || b.press == ON_LINK || b.press == ON_MIC || b.press == ON_SLIDERS || b.press == ON_TRAY) || b.parting.to > 0.0 || !b.parting.rests() { return }
     if part_at(b) is .Some(i) { b.ba.held = i.to_i64(); b.ba.from = b.px; b.ba.off = b.px - b.parts[i].0 }
 }
 /// Follows an island that is dragged. The others make room.

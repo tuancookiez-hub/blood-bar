@@ -41,6 +41,7 @@ priv fn row_stops(b: Bar, s: Sheet, p: Panel, mut out: Vec<Stop>) {
         let mid = y + r.tall() / 2.0 + down
         y = y + r.tall()
         if r.kind is .Switch { out.push(Stop { name: "${both_words(r.text, r.note)}, ${on_off(r.on)}", x: x + w - 17.0, y: mid }) }
+        else if r.kind is .Voice { out.push(Stop { name: "${r.text}, ${if r.on { "muted" } else { percent(r.level) }}", x: x + 10.0, y: mid }) }
         else if r.id == MU_OWN && own_there(b) {
             let ((from, at), v) = (own_place(p), b.sound.voices[b.mu.own[0]].clone())
             out.push(Stop { name: "Mute ${b.mu.own_name}, ${on_off(v.muted)}", x: from - 20.0, y: at + down })
@@ -100,7 +101,8 @@ priv fn bar_stops(b: Bar, mut out: Vec<Stop>) {
         }
         if link_shown(b) { out.push(Stop { name: both_words("Network, ${link_words(b.link.how, b.link.whole)}", b.link.name), x: link_x(b), y }) }
         if b.mu.wide >= 1.0 { out.push(Stop { name: both_words(if b.mu.mic == 2 { "Microphone, muted" } else { "Microphone, in use" }, b.ear), x: sound_x(b) - mu_voice_wide(b), y }) }
-        if b.sound.any() { out.push(Stop { name: if b.sound.muted { "Quick settings, muted" } else { "Quick settings, volume ${percent(b.sound.level)}" }, x: sound_x(b), y }) }
+        if b.sound.any() { out.push(Stop { name: if b.sound.muted { "Volume, muted" } else { "Volume, ${percent(b.sound.level)}" }, x: sound_x(b), y }) }
+        out.push(Stop { name: "Quick settings", x: sliders_x(b), y })
     }
     if b.parts[6].1 > 0.0 {
         out.push(Stop { name: "Clock, ${b.day}, ${b.time}", x: b.parts[6].0 + b.parts[6].1 - 40.0, y })
