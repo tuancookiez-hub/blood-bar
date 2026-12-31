@@ -1,6 +1,7 @@
 """The stopwatch, the graphics card, the words of a song, and a file dragged from Explorer onto an app, with a real mouse. For throwaway
 computers with a sound card only: python tools/try-more.py bloodbar.exe pictures      Needs pillow."""
 import os, subprocess, sys, time
+from PIL import ImageGrab
 if not os.environ.get("GITHUB_ACTIONS"): sys.exit("Only for throwaway computers: it takes the mouse.")
 exe, out = (os.path.abspath(a) for a in sys.argv[1:3]); os.makedirs(out, exist_ok=True)
 # The mouse, the pictures and the places of the bar are those of try-power.py, up to its own trials.
@@ -33,10 +34,9 @@ def graphics():
     q = now[3]; click((q[0] + q[2]) // 2, (q[1] + q[3]) // 2, 6); picture("gpu-panel"); say(f"a click opens its panel: {tall(290)}", tall(290) is not None); esc()
 def stopwatch():
     begin(""); n = len(small()); c = small()[-1]; click((c[0] + c[2]) // 2, c[1] + 24, 2.5); picture("clock"); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1]))
-    # The row is found by what it does.
-    for y in range(p[1] + 120, p[3] - 20, 12):
-        click(p[0] + 60, y, .8)
-        if len(small()) > n: break
+    # Greeting, timer, its lengths and its switch are above it.
+    y = p[1] + 7 + 58 + 28 + 40 + 30 + 17; click(p[0] + 90, y, 4); one = ImageGrab.grab(); y2 = y + 34; w_ = (464 - 36) / 3
+    click(int(p[0] + 18 + w_ * 1.5), y2, 1.5); picture("stopwatch-lap"); lap = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); say(f"a lap is written under it: {p} -> {lap}", lap[3] - lap[1] > p[3] - p[1] + 60)
     say(f"it starts, and has an island: {n} -> {len(small())}", len(small()) == n + 1); picture("stopwatch-panel"); esc(); time.sleep(3); picture("stopwatch-bar")
     begin(""); click(960, 300, .5)
 def files():
@@ -48,8 +48,8 @@ def files():
     at = ps(r'''Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $r=[Windows.Automation.AutomationElement]::RootElement; $c=New-Object Windows.Automation.AndCondition((New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::ListItem)),(New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ClassNameProperty,'UIItem'))); foreach($e in $r.FindAll('Descendants',$c)){ if($e.Current.Name -like 'marker*'){ $b=$e.Current.BoundingRectangle; "$([int]$b.X) $([int]$b.Y) $([int]$b.Width) $([int]$b.Height)"; break } }''')
     print("file at", at); x, y, w_, h = map(int, at.split()); apps = max(small(), key=lambda q: q[2] - q[0]); picture("drop-before")
     # The app that was opened last stands last; Explorer came after it.
-    for k in (2, 1, 3):
-        to = (apps[2] - 5 - int(46 * (k - .5)), apps[1] + 24); fx, fy = x + 40, y + h // 2
+    for k in (1, 2, 3):
+        time.sleep(8); apps = max(small(), key=lambda q: q[2] - q[0]); to = (apps[2] - 5 - int(46 * (k - .5)), apps[1] + 24); fx, fy = x + 40, y + h // 2
         move(fx, fy); time.sleep(.4); send(2); time.sleep(.4)
         for i in range(31): move(fx + (to[0] - fx) * i // 30, fy + (to[1] - fy) * i // 30); time.sleep(.03)
         time.sleep(.8); picture(f"drop-{k}"); send(4); time.sleep(6)

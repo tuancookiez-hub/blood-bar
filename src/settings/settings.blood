@@ -66,9 +66,10 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
         rows.push(card(op_tint_row(b)))
+        // One row in any case, or the themes would move away under the pointer that chooses one.
         for r in lo_glass_rows(b) { rows.push(r.clone()) }
-        // The other liquids have a colour of their own.
-        if c.glass || liquid_of(c) == 0 { rows.push(pick(PICK_COLOUR, "Colour", "Blood|Blue|Venom|Violet", if c.get("own colour", "") != "" { 9 } else { c.colour })) }
+        if !c.glass && liquid_of(c) > 0 { rows.push(card(Row.text("Colour", "Comes with the theme"))) }
+        if !c.glass && liquid_of(c) == 0 { rows.push(pick(PICK_COLOUR, "Colour", "Blood|Blue|Venom|Violet", if c.get("own colour", "") != "" { 9 } else { c.colour })) }
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
         rows.push(card(round_row(c.round)))
         rows.push(card(Row.switch(ALBUM, "Music in the colour of its album", c.album)))

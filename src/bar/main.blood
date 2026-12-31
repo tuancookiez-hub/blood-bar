@@ -531,7 +531,7 @@ priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsaf
         return
     }
     if button == 0i32 && part_at(b) is .Some(k) && k == CLOCKWORK { tm_press(mut b); return }
-    if button == 0i32 && part_at(b) is .Some(k) && (k < 3 || k == 6) { open_detail(mut b, k); return }
+    if button == 0i32 && part_at(b) is .Some(k) && (k < 3 || k == 6 || k == GRAPHICS) { open_detail(mut b, k); return }
     let (cx, cw) = b.parts[5]
     if button == 0i32 && b.px >= cx && b.px <= cx + cw {
         if b.sheet.which is .Claude && b.goo.open.x > 0.5 { return }

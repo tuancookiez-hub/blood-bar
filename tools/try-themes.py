@@ -23,9 +23,9 @@ subprocess.run(["powershell", "-NoProfile", "-Command", "Get-Process WWAHost,Use
 KEYS = ["blood", "ink", "mercury", "honey", "lava", "water"]
 begin("x motion = quick\n", "--settings"); clear(); subprocess.run([exe, "--quit"]); time.sleep(5); subprocess.Popen([exe, "--try", "--settings"]); time.sleep(16); picture("settings")
 p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); print("settings", p)
-right = p[2]; left = right - 720; click(left + 60, p[1] + 7 + 40 + 34 + 17, 1.5); picture("appearance")
+right = p[2]; left = right - 720; click(left + 60, p[1] + 7 + 40 + 30 + 15, 1.5); picture("appearance")
 p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); nav = None; seen = set()
-for y in range(p[1] + 60, p[1] + 260, 14):
+for y in range(p[1] + 7 + 30 + 46 + 30, p[1] + 260, 20):
     # The row of the themes is where a press changes the setting.
     click(right - 18 - 250, y, .5)
     if setting("x liquid") or setting("glass") == "on": nav = y; break

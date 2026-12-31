@@ -144,6 +144,7 @@ priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
         let own = b.conf.get("own colour", "") != ""
         let plain = b.conf.glass || liquid_of(b.conf) == 0
         if plain { rows.push(pick(BR_COLOUR, "Colour", "Blood|Blue|Venom|Violet|Own", if own { 4 } else { b.conf.colour })) }
+        if !plain { rows.push(card(Row.text("Colour", "Comes with the theme"))) }
         if own && plain { rows.push(Row { kind: .Hue, id: BR_HUE, text: "", note: "", on: false }) }
         rows.push(pick(BR_ROUND, "Corners", "Sharp|Soft|Round", if b.conf.round < 9.0 { 0 } else if b.conf.round < 19.0 { 1 } else { 2 }))
     } else if b.br.step == 2 {

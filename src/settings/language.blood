@@ -33,6 +33,7 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("The rest is in the settings on your main screen", "请在主显示器上调整其他设置"),
     ("Go through the onboarding again", "重新打开配置向导"),
     ("Theme", "主题"),
+    ("Comes with the theme", "随主题而定"),
     ("Blood|Ink|Mercury|Honey|Lava|Water|Glass", "血液|墨水|水银|蜂蜜|熔岩|清水|玻璃"),
     ("Edge", "位置"),
     ("Bottom|Top", "底部|顶部"),
