@@ -132,6 +132,7 @@ priv fn mu_sheet(b: Bar, now: f64, from: f64) -> Sheet {
         if b.mu.seeks { rows.push(Row { text, note: left, ..Row.slider(MU_SEEK, level) }) } else { rows.push(Row.meter(0, text, left, level)) }
     }
     rows.push(chips(MU_KNOBS, "Back|${if b.media.playing { "Pause" } else { "Play" }}|Next"))
+    for r in wo_panel(b) { rows.push(r.clone()) }
     if b.mu.players.len() > 1 {
         let want = b.media.want.clone()
         rows.push(Row.title("Player"))

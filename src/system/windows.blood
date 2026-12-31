@@ -101,12 +101,15 @@ pub shareable extern service Inside {
     priv fn tell(thread: u32, m: u32, w: u64, l: i64) -> i32 = "PostThreadMessageW";
 }
 priv const TOLD: u32 = 0x8001u32
+priv const FILES_CAME: u32 = 0x8033u32
 /// Some messages come straight to the window and not through the queue. They are passed on to it, so that `Screen.next` sees all.
 @c_fn("bb_window")
 pub fn window_procedure(h: u64, m: u32, w: u64, l: i64) -> i64 {
     provide { Inside } {
         // WM_MOUSEACTIVATE: a click must not take the keyboard from the program in front.
         if m == 0x21u32 { return 3i64 }
+        // Files were dropped: their list is a whole number of its own.
+        if m == 0x233u32 { let _ = Inside.tell(Inside.thread(), FILES_CAME, w, 0i64); return 0i64 }
         let pass = m == 0x7Eu32 || m == 0x2E0u32 || (m == 0x1Au32 && w == 0x2F) || (m == 0x16u32 && w != 0) || m == 0x10u32 || m >= 0xC000u32
         if pass { let _ = Inside.tell(Inside.thread(), TOLD, m.to_u64(), l * 0x10000i64 + (w & 0xFFFF).to_i64()); return 0i64 }
         Inside.plain(h, m, w, l)
@@ -200,7 +203,7 @@ pub struct Screen {
     face: str = "", wall: u64 = 0, wall_view: u64 = 0, wall_x: f64 = 0.0, wall_y: f64 = 0.0, wall_across: f64 = 0.0, wall_down: f64 = 0.0
     // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
     // For tests: where the pointer is said to be.
-    pretend: Option<(f64, f64)> = .None
+    pretend: Option<(f64, f64)> = .None, dropped: Vec<u64> = []
     whole: bool = false, reborn: u32 = 0u32
     // Copies of what programs sent to the notification area.
     mail: Vec<u64> = []
@@ -488,6 +491,7 @@ pub fn Screen.next(mut s: Screen, mut e: Vec<i32>) -> bool needs { Os, std.Unsaf
         if kind == MAIL { s.mail.push(w); e[0] = TRAY; return true }
         if kind == TAPPED { e[0] = TAP; return true }
         if kind == SWITCHED { e[0] = SWITCH; e[3] = (w & 0xFFFF).to_i32(); return true }
+        if kind == FILES_CAME { s.dropped.push(w); continue }
         let told = kind == TOLD
         let code = if told { (w & 0xFFFF).to_u32() } else { kind }
         // The window procedure packs both numbers of a message into one.

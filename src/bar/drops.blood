@@ -1,0 +1,46 @@
+/// Files that are dropped on an app of the bar are opened with it.
+namespace bloodbar
+
+pub shareable extern service Drops {
+    priv fn accept(h: u64, on: i32) = "DragAcceptFiles";
+    priv fn count(drop: u64, i: u32, to: u64, room: u32) -> u32 = "DragQueryFileW";
+    priv fn point(drop: u64, out: u64) -> i32 = "DragQueryPoint";
+    priv fn finish(drop: u64) = "DragFinish";
+}
+priv const DROP_MOST: u64 = 40
+
+/// The files as one text for a program, each in quotes. No name of a file has a quote in it.
+pub fn drop_words(files: Vec<str>) -> str { let out = ""; for f in files { if out != "" { out.push(" ") }; out.push("\"$f\"") }; out }
+/// An app from the Store has no program that files could be given to.
+pub fn drop_takes(launch: str) -> bool { let l = launch.lower(); l.ends_with(".lnk") || l.ends_with(".exe") }
+
+priv fn drops_look(mut b: Bar) needs { Os, Com, Shell, Drops, std.Unsafe } {
+    while b.s.dropped.len() > 0 {
+        let drop = b.s.dropped.remove(0) catch { _ => 0u64 }
+        if drop == 0 { continue }
+        let (m, files): (u64, Vec<str>) = (b.s.m, [])
+        let _ = Drops.point(drop, m)
+        point(mut b, get_i(m).to_f64() / b.s.scale, get_i(m + 4).to_f64() / b.s.scale)
+        for i in 0..std.num.min(Drops.count(drop, 0xFFFFFFFFu32, 0, 0u32).to_u64(), DROP_MOST) {
+            if Drops.count(drop, i.to_u32(), m + 4096, 1000u32) > 0u32 { files.push(get_text(m + 4096, 1000)) }
+        }
+        Drops.finish(drop)
+        if files.len() == 0 { continue }
+        if app_at(b) is .Some(i) { drop_on(mut b, i, files) }
+    }
+}
+priv fn drop_on(mut b: Bar, i: u64, files: Vec<str>) needs { Os, Shell, std.Unsafe } {
+    let app = b.apps[i].clone()
+    if !drop_takes(app.launch) { b.notices.push(Notice { title: app.name.clone(), text: "Files cannot be dropped on this app" }); return }
+    let words = drop_words(files)
+    if words.len() > 1800 { b.notices.push(Notice { title: app.name.clone(), text: "Too many files at once" }); return }
+    let m = b.s.m
+    let _ = put_text(m + 1024, 1000, app.launch)
+    let _ = put_text(m + 4096, 2000, words)
+    if Shell.run(0, 0, m + 1024, m + 4096, 0, 1i32) > 32i64 { b.apps[i].hop = 1.2; b.rescan = b.s.now() + 0.15 }
+}
+
+test "dropped files become words for a program" {
+    assert drop_words(["C:\\a b.txt", "D:\\c.png"]) == "\"C:\\a b.txt\" \"D:\\c.png\""
+    assert drop_takes("C:\\x\\Notes.LNK") && drop_takes("c:\\a.exe") && !drop_takes("shell:AppsFolder\\Some.App!App")
+}

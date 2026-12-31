@@ -1,0 +1,156 @@
+/// The graphics card: how busy it is, from the counters of Windows that the Task Manager reads too. Off until its island is switched on,
+/// for reading them takes longer than the processor's.
+namespace bloodbar
+
+pub const GRAPHICS: u64 = 9
+priv const GP_TASKS: u64 = 743
+priv const GP_ROOM: u64 = 524288
+/// What one program does on one engine of the card, in percent.
+pub struct GpWork { pid: u64, engine: str, much: f64 }
+pub struct GpState { query: u64, work: u64, memory: u64, next: f64, load: f64, used: f64, trail: Vec<f64>, list: Vec<(str, f64)>, known: bool }
+pub fn GpState.new() -> GpState { GpState { query: 0, work: 0, memory: 0, next: 0.0, load: 0.0, used: 0.0, trail: Vec.filled<f64>(30, 0.0), list: [], known: false } }
+
+/// `pid_12_luid_0x0_0xA_phys_0_eng_3_engtype_3D` is program 12 on engine `0x0_0xA_phys_0_eng_3_engtype_3D`.
+pub fn gp_read(name: str) -> (u64, str) {
+    let f = name.split("_luid_")
+    if f.len() != 2 || !f[0].starts_with("pid_") { return (0, "") }
+    (std.text.parse_u64(f[0].replace("pid_", "")) ?? 0, f[1].clone())
+}
+/// The busiest engine counts, as in the Task Manager. From 0 to 1.
+pub fn gp_busy(all: Vec<GpWork>) -> f64 {
+    let sums: Vec<(str, f64)> = []
+    for w in all {
+        let found = false
+        for i in 0..sums.len() { if sums[i].0 == w.engine { sums[i] = (w.engine.clone(), sums[i].1 + w.much); found = true } }
+        if !found { sums.push((w.engine.clone(), w.much)) }
+    }
+    let most = 0.0f64
+    for (_, n) in sums { most = std.f64.max(most, n) }
+    std.f64.clamp(most / 100.0, 0.0, 1.0)
+}
+/// The most each program does on any engine.
+pub fn gp_each(all: Vec<GpWork>) -> Vec<(u64, f64)> {
+    let out: Vec<(u64, f64)> = []
+    for w in all {
+        if w.much <= 0.0 { continue }
+        let found = false
+        for i in 0..out.len() { if out[i].0 == w.pid { out[i] = (w.pid, std.f64.max(out[i].1, w.much)); found = true } }
+        if !found { out.push((w.pid, w.much)) }
+    }
+    out
+}
+
+priv fn gp_counter(b: Bar, path: str) -> u64 needs { Meter, std.Unsafe } {
+    let m = b.s.m
+    let _ = put_text(m + 1024, 200, path)
+    put_long(m + 512, 0)
+    if Meter.add(b.gp.query, m + 1024, 0, m + 512) == 0u32 { get_long(m + 512) } else { 0 }
+}
+/// Name and number of each line of a counter.
+priv fn gp_lines(b: Bar, counter: u64) -> Vec<(str, f64)> needs { Meter, Os, std.Unsafe } {
+    let (m, out): (u64, Vec<(str, f64)>) = (b.s.m, [])
+    if counter == 0 { return out }
+    let room = Os.memory(GP_ROOM)
+    if room == 0 { return out }
+    put(m, GP_ROOM.to_u32())
+    put(m + 4, 0u32)
+    if Meter.list(counter, 0x200u32, m, m + 4, room) == 0u32 {
+        for i in 0..get(m + 4).to_u64() {
+            let at = room + i * 24
+            if get(at + 8) <= 1u32 { out.push((get_text(get_long(at), 200), std.ffi.Ptr.from_raw<f64>(at + 16).read())) }
+        }
+    }
+    Os.memory_free(room)
+    out
+}
+priv fn gp_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Graphics }
+/// Every two seconds, and only while its island is there.
+priv fn gp_look(mut b: Bar, now: f64) needs { Meter, Os, Com, Shell, Look, std.Unsafe } {
+    if !b.conf.shown[GRAPHICS] {
+        if b.gp.query != 0 { let _ = Meter.end(b.gp.query); b.gp = GpState.new() }
+        return
+    }
+    if now < b.gp.next || moving(b) && now < b.gp.next + 2.0 { return }
+    b.gp.next = now + 2.0
+    if b.gp.query == 0 {
+        put_long(b.s.m + 512, 0)
+        if Meter.open(0, 0, b.s.m + 512) != 0u32 { return }
+        b.gp.query = get_long(b.s.m + 512)
+        b.gp.work = gp_counter(b, "\\GPU Engine(*)\\Utilization Percentage")
+        b.gp.memory = gp_counter(b, "\\GPU Adapter Memory(*)\\Dedicated Usage")
+        // How busy it is can only be told the second time.
+        let _ = Meter.collect(b.gp.query)
+        return
+    }
+    if Meter.collect(b.gp.query) != 0u32 { return }
+    let all: Vec<GpWork> = []
+    for (name, n) in gp_lines(b, b.gp.work) { if n > 0.0 { let (pid, engine) = gp_read(name); if engine != "" { all.push(GpWork { pid, engine, much: n }) } } }
+    b.gp.load = gp_busy(all)
+    b.gp.known = true
+    let _ = b.gp.trail.remove(0) catch { _ => 0.0 }
+    let load = b.gp.load
+    b.gp.trail.push(load)
+    if gp_open(b) {
+        b.gp.used = 0.0
+        for (_, n) in gp_lines(b, b.gp.memory) { b.gp.used = std.f64.max(b.gp.used, n) }
+        let list: Vec<(str, f64)> = []
+        for (pid, much) in gp_each(all) {
+            let name = gp_name(b, pid)
+            if name == "" { continue }
+            let found = false
+            for i in 0..list.len() { if list[i].0 == name { list[i] = (name.clone(), std.f64.max(list[i].1, much)); found = true } }
+            if !found { list.push((name, much)) }
+        }
+        list.sort_by { (a: (str, f64), c: (str, f64)) -> Ordering => if a.1 > c.1 { .Less } else if a.1 < c.1 { .Greater } else { .Equal } }
+        b.gp.list = list
+        let s = gp_sheet(b, b.sheet.from)
+        b.sheet = move s
+    }
+    b.unwritten = true
+    b.stale = true
+}
+priv fn gp_name(b: Bar, pid: u64) -> str needs { Shell, Os, std.Unsafe } {
+    let (m, p) = (b.s.m, Shell.process(0x1000u32, 0i32, pid.to_u32()))
+    if p == 0 { return "" }
+    put(m, 1000u32)
+    let name = if Shell.path(p, 0u32, m + 4096, m) != 0i32 { name_of(get_text(m + 4096, 1000)) } else { "" }
+    let _ = Os.close_handle(p)
+    name
+}
+priv fn gp_sheet(b: Bar, from: f64) -> Sheet {
+    let c = b.conf.clone()
+    let rows: Vec<Row> = [Row.title(ui_label(c, "Graphics card")), Row.meter(0, ui_label(c, "In use"), if b.gp.known { percent(b.gp.load) } else { "" }, b.gp.load)]
+    rows.push(Row.text(ui_label(c, "Its own memory in use"), if b.gp.used > 0.0 { "${gigabytes(b.gp.used)} GB" } else { "" }))
+    rows.push(Row.title(ui_label(c, "Working the hardest")))
+    for i in 0..5u64 {
+        if i < b.gp.list.len() { rows.push(Row.text(b.gp.list[i].0, "${std.text.fmt_f64_fixed(std.f64.min(b.gp.list[i].1, 100.0), 1)}%")) }
+        else { rows.push(Row.text(if i == 0 { ui_label(c, "Measuring\u{2026}") } else { "" }, "")) }
+    }
+    rows.push(Row.button(GP_TASKS, ui_label(c, "Task Manager")))
+    Sheet { which: .Graphics, rows, wide: 290.0, from }
+}
+priv fn gp_begin(mut b: Bar, from: f64) needs { Os, Com, Shell, std.Unsafe } {
+    b.gp.next = 0.0
+    let s = gp_sheet(b, from)
+    show_sheet(mut b, move s)
+}
+priv fn gp_wide(mut b: Bar) -> f64 needs { Com, std.Unsafe } { PAD * 2.0 + b.s.width(12.5, 600i32, "GPU") + 8.0 + b.s.width(13.0, 600i32, "100%") + 8.0 + 58.0 }
+priv fn gp_write(mut b: Bar, row: f64, high: f64, y: f64, red: u32) needs { Com, std.Unsafe } {
+    let (x, w) = b.parts[GRAPHICS]
+    if w <= 0.0 { return }
+    x = x + PAD
+    b.s.write(x, row, 40.0, high, 12.5, 600i32, 0i32, DIM, "GPU")
+    x = x + b.s.width(12.5, 600i32, "GPU") + 8.0
+    b.s.write(x, row, 50.0, high, 13.0, 600i32, 0i32, BONE, if b.gp.known { percent(b.gp.load) } else { "\u{2013}" })
+    x = x + b.s.width(13.0, 600i32, "100%") + 8.0
+    for i in 1..b.gp.trail.len() { b.s.line(x + (i - 1).to_f64() * 2.0, y + 8.0 - 16.0 * b.gp.trail[i - 1], x + i.to_f64() * 2.0, y + 8.0 - 16.0 * b.gp.trail[i], 1.6, red) }
+}
+
+test "the busiest engine of the card counts" {
+    assert gp_read("pid_12_luid_0x0_0xA_phys_0_eng_3_engtype_3D") == (12, "0x0_0xA_phys_0_eng_3_engtype_3D")
+    assert gp_read("_Total").1 == ""
+    let all: Vec<GpWork> = [GpWork { pid: 1, engine: "a", much: 30.0 }, GpWork { pid: 2, engine: "a", much: 25.0 }, GpWork { pid: 2, engine: "b", much: 40.0 }]
+    assert std.f64.abs(gp_busy(all) - 0.55) < 0.001
+    assert gp_each(all) == [(1, 30.0), (2, 40.0)]
+    assert gp_busy([]) == 0.0
+}

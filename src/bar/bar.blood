@@ -93,7 +93,7 @@ priv fn ba_press(mut b: Bar, id: u64, _k: u64) needs { Os, Com, Shell, Care, Tra
 
 // ---- the order of the islands ----
 /// The tray and the speaker stand at the left, so that their panels and those of the clock do not open in one place.
-priv fn ba_usual() -> Vec<u64> { [0, 1, 2, SYSTEM, 3, CLOCKWORK, 4, 5, 6] }
+priv fn ba_usual() -> Vec<u64> { [0, 1, 2, GRAPHICS, SYSTEM, 3, CLOCKWORK, 4, 5, 6] }
 pub fn ba_order_text(order: Vec<u64>) -> str { let t = ""; for i in 0..order.len() { if i > 0 { t.push("-") }; t.push("${order[i]}") }; t }
 /// The order in a text such as `0-1-2-7-3-4-5-6`. The usual one when an island is missing or there twice.
 pub fn ba_order(t: str) -> Vec<u64> {
@@ -107,6 +107,7 @@ pub fn ba_order(t: str) -> Vec<u64> {
     for i in 0..SYSTEM { if !out.contains(i) { return ba_usual() } }
     if !out.contains(SYSTEM) { out = ba_beside(out, SYSTEM, 2, true) }
     if !out.contains(CLOCKWORK) { out = ba_beside(out, CLOCKWORK, 3, true) }
+    if !out.contains(GRAPHICS) { out = ba_beside(out, GRAPHICS, 2, true) }
     if out.len() == ISLANDS { out } else { ba_usual() }
 }
 /// Takes `held` out and puts it beside `other`.

@@ -22,6 +22,8 @@ Package {
             "RegisterShellHookWindow", "RegisterWindowMessageW", "ReleaseDC", "RoGetActivationFactory", "SHCreateItemFromParsingName", "SHGetPropertyStoreForWindow",
             "SetForegroundWindow", "SetLayeredWindowAttributes", "SetProcessDpiAwarenessContext", "SetWindowPos", "SetWindowRgn", "ShellExecuteW",
             "ShowWindow", "ShowWindowAsync", "TrackMouseEvent", "TranslateMessage", "WaitForSingleObjectEx", "WindowsCreateString", "WindowsDeleteString", "WindowsGetStringRawBuffer",
+            // drops.blood
+            "DragAcceptFiles", "DragQueryPoint", "DragFinish",
             // bar.blood
             "TerminateProcess", "GetShellWindow", "GetSystemWindowsDirectoryW",
             // copies.blood

@@ -31,7 +31,7 @@ priv const BR_PLAIN: f64 = 0.4
 /// One island begins so much after the one before, or it is one big rush.
 priv const BR_AFTER: f64 = 0.45
 /// The islands that can be chosen, with their signs. Start and the apps are always there.
-priv const BR_SIGNS: Vec<(u64, u32, str)> = [(0, 0xEDA2u32, "Disk"), (1, 0xE950u32, "Memory"), (2, 0xEEA1u32, "Processor"), (7, 0xE767u32, "Tray, sound"), (4, 0xE8D6u32, "Music"), (5, 0xEC4Au32, "Claude limit"), (6, 0xE823u32, "Clock")]
+priv const BR_SIGNS: Vec<(u64, u32, str)> = [(0, 0xEDA2u32, "Disk"), (1, 0xE950u32, "Memory"), (2, 0xEEA1u32, "Processor"), (9, 0xE7F4u32, "Graphics card"), (7, 0xE767u32, "Tray, sound"), (4, 0xE8D6u32, "Music"), (5, 0xEC4Au32, "Claude limit"), (6, 0xE823u32, "Clock")]
 
 /// One island on its way. `p` goes from 0, nothing, to 1, all there; outside of that it still waits. At rest it is 1 and wants to be 1.
 @derive(Copy)

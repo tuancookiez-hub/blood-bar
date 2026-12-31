@@ -1,0 +1,127 @@
+/// The words of the song, line by line. Off until the user wants it, for it goes online: title and artist of what plays go to lrclib.net, a free
+/// collection without an account. As with the weather, Windows' own curl.exe asks and leaves the answer in a file.
+namespace bloodbar
+
+pub const WO: u64 = 5045000
+priv const WO_SWITCH: u64 = WO + 1
+priv const WO_ON: str = "lyrics"
+/// Lines before and after the one that is sung.
+priv const WO_AROUND: u64 = 2
+pub const WO_TALL: f64 = 128.0
+
+/// `song` is what was asked for last, `at` the line that is sung, below 0 before the first.
+pub struct WoState { song: str, lines: Vec<(f64, str)>, at: i64, job: u64, wait: f64, seen: str, next: f64, word: str }
+pub fn WoState.new() -> WoState { WoState { song: "", lines: [], at: -1i64, job: 0, wait: 0.0, seen: "", next: 0.0, word: "" } }
+
+/// `[01:02.50] words` for each line. What has no time is left out.
+pub fn wo_read(text: str) -> Vec<(f64, str)> {
+    let out: Vec<(f64, str)> = []
+    for l in text.lines() {
+        let line = l.trim()
+        if !line.starts_with("[") { continue }
+        let f = line.split("]")
+        if f.len() < 2 { continue }
+        let t = f[0].replace("[", "").split(":")
+        if t.len() != 2 { continue }
+        let (minutes, seconds) = (std.num.parse_f64(t[0]) ?? -1.0, std.num.parse_f64(t[1]) ?? -1.0)
+        if minutes < 0.0 || seconds < 0.0 { continue }
+        let words = f[1].clone()
+        for i in 2..f.len() { words.push("]"); words.push(f[i]) }
+        out.push((minutes * 60.0 + seconds, words.trim().clone()))
+    }
+    out
+}
+/// The line that is sung at `now`, or -1 before the first.
+pub fn wo_at(lines: Vec<(f64, str)>, now: f64) -> i64 { let at = -1i64; for i in 0..lines.len() { if lines[i].0 <= now { at = i.to_i64() } }; at }
+
+priv fn wo_on(b: Bar) -> bool { b.conf.is_on(WO_ON, false) }
+/// The line for the bar, or nothing.
+priv fn wo_line(b: Bar) -> str { if wo_on(b) && b.ly.at >= 0i64 && b.ly.at.to_u64() < b.ly.lines.len() { b.ly.lines[b.ly.at.to_u64()].1.clone() } else { "" } }
+priv fn wo_look(mut b: Bar, now: f64) needs { Os, Com, Care, BaOs, std.Unsafe } {
+    if now < b.ly.next { return }
+    b.ly.next = now + 0.2
+    if b.ly.job != 0 { if Os.wait_for(b.ly.job, 0u32, 0i32) == 0u32 { wo_answer(mut b) }; return }
+    if !wo_on(b) || !b.media.any() {
+        if b.ly.song != "" { b.ly = WoState.new(); if b.media.any() { new_song(mut b) } }
+        return
+    }
+    let song = "${b.media.artist}\n${b.media.title}"
+    // A song that is only skipped over is not asked for.
+    if song != b.ly.seen { b.ly.seen = song.clone(); b.ly.wait = now + 1.5; b.ly.lines.clear(); b.ly.at = -1i64; b.ly.word = "" }
+    if song != b.ly.song {
+        if now >= b.ly.wait { b.ly.song = song; wo_ask(mut b) }
+        return
+    }
+    if b.ly.lines.len() == 0 || b.mu.long <= 0.0 { return }
+    let at = wo_at(b.ly.lines, mu_now(b, now) + 0.25)
+    if at != b.ly.at { b.ly.at = at; wo_show(mut b) }
+}
+/// The second line under the song becomes what is sung.
+priv fn wo_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let line = wo_line(b)
+    let under = if line == "" { b.media.artist.clone() } else { line }
+    b.artist = mu_fit(mut b.s, 11.5, 400i32, under, SONG)
+    b.unwritten = true
+    b.stale = true
+}
+priv fn wo_ask(mut b: Bar) needs { Os, Care, BaOs, std.Unsafe } {
+    let (title, artist) = (b.media.title.trim().clone(), b.media.artist.trim().clone())
+    // Without an artist it is hardly a song, and nothing is sent.
+    if title == "" || artist == "" { b.ly.word = "No words for this song"; return }
+    let m = b.s.m
+    let _ = BaOs.windows_dir(m + 4096, 300u32)
+    let dir = get_text(m + 4096, 300)
+    // The bar of each screen asks for itself.
+    let out = "${b.home}\\${wo_file(b)}"
+    let _ = put_text(m + 1024, 1000, out)
+    let _ = Care.forget(m + 1024)
+    let line = "\"$dir\\System32\\curl.exe\" -q -s -f --proto =https --max-time 15 --max-filesize 60000 -A BloodBar -o \"$out\" \"https://lrclib.net/api/get?artist_name=${in_address(artist)}&track_name=${in_address(title)}\""
+    if line.len() > 1900 { b.ly.word = "No words for this song"; return }
+    let _ = put_text(m + 1024, 2000, line)
+    wipe(m, 256)
+    put(m, 104u32)
+    if Care.start(0, m + 1024, 0, 0, 0i32, 0x08000200u32, 0, 0, m, m + 128) == 0i32 { b.ly.word = "Windows' curl.exe is missing"; return }
+    let _ = Os.close_handle(get_long(m + 136))
+    b.ly.job = get_long(m + 128)
+    b.ly.word = "Looking for the words"
+}
+priv fn wo_file(b: Bar) -> str { "lyrics${b.s.side.replace(",", "_")}.new" }
+priv fn wo_answer(mut b: Bar) needs { Os, Care, std.Unsafe } {
+    let _ = Os.close_handle(b.ly.job)
+    b.ly.job = 0
+    let text = ""
+    for l in lines_read(b.s, b.home, wo_file(b)) { text.push(l) }
+    let _ = put_text(b.s.m + 1024, 1000, "${b.home}\\${wo_file(b)}")
+    let _ = Care.forget(b.s.m + 1024)
+    // Another song may have begun meanwhile.
+    if b.ly.song != b.ly.seen { return }
+    b.ly.lines = if text == "" { [] } else { wo_read(json_at(flat_json(text), "syncedLyrics")) }
+    b.ly.at = -1i64
+    b.ly.word = if b.ly.lines.len() == 0 { "No words for this song" } else { "" }
+}
+
+priv fn wo_rows(_b: Bar, page: u64) -> Vec<Row> { if page != PAGE_MOTION { return [] }; [with_note(Row.switch(WO_SWITCH, "Lyrics of the song", wo_on(_b)), "Sends title and artist of what plays to lrclib.net")] }
+/// In the panel of the song.
+priv fn wo_panel(b: Bar) -> Vec<Row> { if wo_on(b) { [Row { kind: .Lyrics, id: 0, text: "", note: "", on: false }] } else { [Row.button(WO_SWITCH, ui_label(b.conf, "Show the lyrics"))] } }
+priv fn wo_press(mut b: Bar) needs { Os, Com, std.Unsafe } { b.conf.flip(WO_ON, false); b.ly = WoState.new(); new_song(mut b); let now = b.s.now(); mu_again(mut b, now) }
+priv fn wo_draw(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
+    let each = WO_TALL / (WO_AROUND * 2 + 1).to_f64()
+    if b.ly.lines.len() == 0 {
+        b.s.write(x, y, w, WO_TALL, 13.0, 400i32, 1i32, fade(DIM, k), ui_label(b.conf, if b.ly.word == "" { "Looking for the words" } else { b.ly.word }))
+        return
+    }
+    for n in 0..WO_AROUND * 2 + 1 {
+        let i = b.ly.at + n.to_i64() - WO_AROUND.to_i64()
+        if i < 0i64 || i >= b.ly.lines.len().to_i64() { continue }
+        let mid = n == WO_AROUND
+        let words = b.ly.lines[i.to_u64()].1.clone()
+        let fit = mu_fit(mut b.s, if mid { 14.0 } else { 12.5 }, if mid { 600i32 } else { 400i32 }, if words == "" { "\u{266A}" } else { words }, w)
+        b.s.write(x, y + each * n.to_f64(), w, each, if mid { 14.0 } else { 12.5 }, if mid { 600i32 } else { 400i32 }, 1i32, fade(if mid { red } else { DIM }, k), fit)
+    }
+}
+
+test "lyrics are read with their times" {
+    let l = wo_read("[00:18.67] We're no strangers\n[ar: Somebody]\n\n[01:02.5] a [b] c\nplain\n[01:10.00]")
+    assert l == [(18.67, "We're no strangers"), (62.5, "a [b] c"), (70.0, "")]
+    assert wo_at(l, 3.0) == -1i64 && wo_at(l, 18.67) == 0i64 && wo_at(l, 65.0) == 1i64 && wo_at(l, 900.0) == 2i64
+}

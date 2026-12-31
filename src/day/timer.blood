@@ -181,24 +181,25 @@ priv fn tm_change(mut b: Bar, ends: f64) needs { Os, Com, std.Unsafe } {
     b.stale = true
     arrange(mut b)
 }
-priv fn tm_wide(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
-    if b.timer_ends <= 0.0 { return 0.0 }
+priv fn tm_wide(mut b: Bar) -> f64 needs { Os, Com, std.Unsafe } {
+    if b.timer_ends <= 0.0 && !b.sw.on { return 0.0 }
     // Room for the widest numbers, so that it does not twitch each second.
-    let most = if b.timer_for >= 3600.0 { "0:00:00" } else { "00:00" }
+    let most = if if sw_seen(b) { b.sw.time(b.s.now()) >= 3600.0 } else { b.timer_for >= 3600.0 } { "0:00:00" } else { "00:00" }
     PAD * 2.0 + ST_RING + 8.0 + b.s.width(14.0, 600i32, most) + 8.0 + TM_KNOB
 }
 priv fn tm_write(mut b: Bar, red: u32) needs { Os, Com, std.Unsafe } {
     let (x, w) = b.parts[CLOCKWORK]
     if w <= 0.0 { return }
-    let (y, rest) = (b.goo.y, timer_rest(b))
-    let paused = b.timer_held > 0.0
-    st_ring(b, x + PAD + ST_RING / 2.0, y, std.f64.clamp(rest / std.f64.max(b.timer_for, 1.0), 0.0, 1.0), if paused { DIM } else { red })
-    b.s.write(x + PAD + ST_RING + 8.0, y - HALF, w, HALF * 2.0, 14.0, 600i32, 0i32, if paused { DIM } else { BONE }, time_left(std.f64.ceil(rest)))
+    let own = sw_seen(b)
+    let (y, rest) = (b.goo.y, if own { b.sw.time(b.s.now()) } else { timer_rest(b) })
+    let paused = if own { b.sw.held >= 0.0 } else { b.timer_held > 0.0 }
+    st_ring(b, x + PAD + ST_RING / 2.0, y, if own { rest % 60.0 / 60.0 } else { std.f64.clamp(rest / std.f64.max(b.timer_for, 1.0), 0.0, 1.0) }, if paused { DIM } else { red })
+    b.s.write(x + PAD + ST_RING + 8.0, y - HALF, w, HALF * 2.0, 14.0, 600i32, 0i32, if paused { DIM } else { BONE }, time_left(if own { std.f64.floor(rest) } else { std.f64.ceil(rest) }))
     b.s.sign(x + w - PAD - TM_KNOB / 2.0 - 9.0, y - 9.0, 14.0, BONE, if paused { 0xE768u32 } else { 0xE769u32 })
 }
 /// The sign at its right pauses it. The rest opens the panel with everything else it can do.
 priv fn tm_press(mut b: Bar) needs { Os, Com, Shell, Look, std.Unsafe, Meter } {
     let (x, w) = b.parts[CLOCKWORK]
-    if b.px >= x + w - PAD - TM_KNOB - 4.0 { timer_pause(mut b); return }
+    if b.px >= x + w - PAD - TM_KNOB - 4.0 { if sw_seen(b) { let now = b.s.now(); b.sw.pause(now); day_show(mut b) } else { timer_pause(mut b) }; return }
     open_detail(mut b, 6)
 }

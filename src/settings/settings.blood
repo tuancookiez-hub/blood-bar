@@ -79,7 +79,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(BR_QUICK, "Customize the quick settings") })) }
         rows.push(card(Row.switch(LINK_SWITCH, "Network beside the volume", c.is_on(LINK_KEY, true))))
         rows.push(Row.title("Islands"))
-        for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) } }
+        for i in 0..PARTS.len() { if i != 3 { rows.push(card(Row.switch(SHOW + i, PARTS[i].1, c.shown[i]))) }; if i == 2 { rows.push(card(Row.switch(SHOW + GRAPHICS, "Graphics card", c.shown[GRAPHICS]))) } }
     } else if b.page == 3 {
         rows.push(Row.text("Type in Start to find programs and Windows settings", ""))
         for (a, what) in [("15% of 80", "works out a sum"), ("timer, timer 10, 5 min, timer 1h 30", "starts a timer"), ("focus 25", "a timer that keeps messages quiet"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")] { rows.push(card(Row.text(a, what))) }

@@ -110,6 +110,7 @@ priv fn answers_in(query: str, zh: bool) -> (Vec<Answer>, Vec<Answer>) {
     let q = query.trim().clone()
     if q == "" { return (first, last) }
     for n in timer_asked(q) { first.push(Answer { text: if zh { "启动计时器：${zh_span(n)}" } else { "Start a timer: ${span_words(n)}" }, sign: 0xE916u32, act: "timer:${n.to_u64()}", under: "Counts down on the bar" }) }
+    if sw_asked(q) { first.push(Answer { text: if zh { "启动秒表" } else { "Start a stopwatch" }, sign: 0xE916u32, act: "stopwatch:", under: "Counts up on the bar" }) }
     // The same, and messages wait until it is over.
     if q.lower().starts_with("focus ") {
         let n = span_of(q.lower().replace("focus ", ""))
@@ -139,6 +140,7 @@ priv fn use_answer(mut b: Bar, a: Answer) needs { Os, Com, Shell, Look, std.Unsa
         let t = a.act.replace("copy:", "")
         if copy_text(b.s, t) { b.notices.push(Notice { title: t.clone(), text: "Copied" }) }
     } else if a.act.starts_with("timer:") { timer_run(mut b, std.num.parse_f64(a.act.replace("timer:", "")) ?? 300.0) }
+    else if a.act == "stopwatch:" { sw_set(mut b, true) }
     else if a.act.starts_with("focus:") { timer_run(mut b, std.num.parse_f64(a.act.replace("focus:", "")) ?? 1500.0); b.dy.focus = true }
     shut(mut b)
 }

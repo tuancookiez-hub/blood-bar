@@ -1,0 +1,72 @@
+/// The stopwatch. It stands where the timer does while no timer runs, and goes on counting behind one.
+namespace bloodbar
+
+priv const SW_START: u64 = 5040001
+priv const SW_KNOBS: u64 = 5040002
+/// So many laps are shown.
+priv const SW_LAPS: u64 = 3
+/// `from` is when it began, `held` what it shows while it is paused and below 0 while it runs. `laps` are the times at which a lap ended.
+pub struct Stopwatch { on: bool, from: f64, held: f64, laps: Vec<f64>, shown: u64 }
+pub fn Stopwatch.new() -> Stopwatch { Stopwatch { on: false, from: 0.0, held: -1.0, laps: [], shown: 0 } }
+pub fn Stopwatch.time(w: Stopwatch, now: f64) -> f64 { if !w.on { 0.0 } else if w.held >= 0.0 { w.held } else { std.f64.max(now - w.from, 0.0) } }
+pub fn Stopwatch.pause(mut w: Stopwatch, now: f64) { if w.held >= 0.0 { w.from = now - w.held; w.held = -1.0 } else { w.held = w.time(now) } }
+pub fn Stopwatch.lap(mut w: Stopwatch, now: f64) { if w.on && w.held < 0.0 && w.laps.len() < 99 { let t = w.time(now); w.laps.push(t) } }
+/// How long lap `i` took.
+pub fn Stopwatch.took(w: Stopwatch, i: u64) -> f64 { w.laps[i] - if i > 0 { w.laps[i - 1] } else { 0.0 } }
+/// `1:23.4`
+pub fn sw_words(seconds: f64) -> str { let t = (std.f64.max(seconds, 0.0) * 10.0 + 0.0001).to_u64(); "${time_left((t / 10).to_f64())}.${t % 10}" }
+
+/// Does the island beside the clock show it? A timer goes first.
+priv fn sw_seen(b: Bar) -> bool { b.sw.on && b.timer_ends <= 0.0 }
+priv fn sw_set(mut b: Bar, on: bool) needs { Os, Com, std.Unsafe } {
+    let was = b.ba.home.clone()
+    b.sw = Stopwatch.new()
+    if on { b.sw.on = true; b.sw.from = b.s.now() }
+    day_show(mut b)
+    for i in 0..ISLANDS { if was[i].1 > 0.0 && b.ba.home[i].1 > 0.0 { b.ba.slide[i].x = b.ba.slide[i].x + was[i].0 - b.ba.home[i].0 } }
+    arrange(mut b)
+}
+priv fn sw_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
+    if !b.sw.on || b.sw.held >= 0.0 { return }
+    // In its panel the tenths run too.
+    let open = is_open(b) && b.sheet.which is .Calendar && !b.sliding
+    let n = (b.sw.time(now) * if open { 10.0 } else { 1.0 }).to_u64()
+    if n == b.sw.shown { return }
+    b.sw.shown = n
+    if sw_seen(b) { day_show(mut b) }
+    if open { calendar_again(mut b) }
+}
+priv fn sw_rows(b: Bar) -> Vec<Row> needs { Os, std.Unsafe } {
+    if !b.sw.on { return [Row { note: "\u{203A}", ..Row.button(SW_START, ui_label(b.conf, "Start a stopwatch")) }] }
+    let c = b.conf.clone()
+    let rows: Vec<Row> = [Row.text(ui_label(c, "Stopwatch"), sw_words(b.sw.time(b.s.now()))), chips(SW_KNOBS, "${ui_label(c, if b.sw.held >= 0.0 { "Go on" } else { "Pause" })}|${ui_label(c, "Lap")}|${ui_label(c, "Stop")}")]
+    let n = b.sw.laps.len()
+    for k in 0..std.num.min(n, SW_LAPS) { let i = n - 1 - k; rows.push(Row.text("${ui_label(c, "Lap")} ${i + 1}", sw_words(b.sw.took(i)))) }
+    rows
+}
+priv fn sw_press(mut b: Bar, id: u64, x: f64, w: f64) needs { Os, Com, std.Unsafe } {
+    let now = b.s.now()
+    if id == SW_START { sw_set(mut b, true); return }
+    let k = std.f64.clamp((b.px - x) / (w / 3.0), 0.0, 2.0).to_u64()
+    if k == 0 { b.sw.pause(now); day_show(mut b) } else if k == 1 { b.sw.lap(now) } else { sw_set(mut b, false) }
+}
+/// `stopwatch` typed into Start.
+pub fn sw_asked(query: str) -> bool { let words: Vec<str> = ["stopwatch", "stop watch", "start stopwatch", "start a stopwatch", "秒表"]; words.contains(query.trim().lower()) }
+
+test "a stopwatch pauses, goes on and counts laps" {
+    let w = Stopwatch.new()
+    w.on = true
+    w.from = 100.0
+    assert w.time(112.5) == 12.5
+    w.lap(110.0)
+    w.pause(120.0)
+    assert w.time(500.0) == 20.0
+    w.lap(500.0)
+    assert w.laps.len() == 1
+    w.pause(600.0)
+    assert w.time(605.0) == 25.0
+    w.lap(605.0)
+    assert w.took(0) == 10.0 && w.took(1) == 15.0
+    assert sw_words(83.45) == "1:23.4" && sw_words(0.0) == "0:00.0"
+    assert sw_asked(" Stopwatch ") && !sw_asked("stop")
+}

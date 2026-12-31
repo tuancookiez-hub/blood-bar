@@ -126,6 +126,9 @@ priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe
         if k == 2 { net_begin(mut b) }
         let s = programs_sheet(b, k == 1, from)
         show_sheet(mut b, move s)
+    } else if k == GRAPHICS {
+        if gp_open(b) && still { return }
+        gp_begin(mut b, from)
     } else if k == 6 {
         if mail_hit(mut b) {
             if b.sheet.which is .Mail && still { return }
@@ -155,12 +158,12 @@ priv fn detail_look(mut b: Bar, now: f64) needs { Os, Shell, Look, std.Unsafe, M
 /// True when the row belonged to one of these panels.
 priv fn choose_detail(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, Look, std.Unsafe, Keys, Inside } {
     if b.sheet.which is .Calendar { choose_calendar(mut b, id); return true }
-    if !(b.sheet.which is .Disk || b.sheet.which is .Memory || b.sheet.which is .Processor) { return false }
+    if !(b.sheet.which is .Disk || b.sheet.which is .Memory || b.sheet.which is .Processor || b.sheet.which is .Graphics) { return false }
     if id == 0 { return true }
     if id == TIME_HERE { let s = time_sheet(b, b.sheet.from); show_sheet(mut b, move s); return true }
     shut(mut b)
     if id == CLEAN { let _ = open_as(b.s, "", "ms-settings:storagesense", "") }
-    else if id == TASKS_HERE { let _ = open_as(b.s, "", "taskmgr.exe", "") }
+    else if id == TASKS_HERE || id == GP_TASKS { let _ = open_as(b.s, "", "taskmgr.exe", "") }
     else if id >= DRIVE && id < DRIVE + 26 { let _ = open_as(b.s, "", "${std.text.from_scalar(65u32 + (id - DRIVE).to_u32())}:\\", "") }
     true
 }

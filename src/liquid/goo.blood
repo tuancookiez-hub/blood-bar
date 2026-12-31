@@ -210,9 +210,9 @@ pub fn Goo.top(g: Goo) -> f64 {
 }
 
 /// How many numbers the shader reads.
-pub const NUMBERS: u64 = 248
+pub const NUMBERS: u64 = 252
 /// Where island `i` stands among them. The eighth and the ninth came later.
-priv fn blob_at(i: u64) -> u64 { if i < 7 { 8 + i * 4 } else if i == 7 { 92 } else { 100 } }
+priv fn blob_at(i: u64) -> u64 { if i < 7 { 8 + i * 4 } else if i == 7 { 92 } else if i == 8 { 100 } else { 248 } }
 /// The numbers the shader reads, laid out as `Bar` in src/liquid/blood.hlsl. `panel` is x, y, half width, half height.
 pub fn Goo.numbers(g: Goo, mut v: Vec<f32>, panel: Panel) {
     for i in 0..NUMBERS { v[i] = 0.0f32 }

@@ -4,7 +4,7 @@ namespace bloodbar
 /// The islands from left to right, by the names they have in the file and in the settings.
 pub const PARTS: Vec<(str, str)> = [("disk", "Disk"), ("memory", "Memory"), ("processor", "Processor"), ("apps", "Apps"), ("music", "Music"), ("claude", "Claude limit"), ("clock", "Date and time"), ("system", "Tray and speaker")]
 /// How many islands there are, and the number of the one with the tray and the speaker.
-pub const ISLANDS: u64 = 9
+pub const ISLANDS: u64 = 10
 pub const SYSTEM: u64 = 7
 /// The timer, there only while one runs.
 pub const CLOCKWORK: u64 = 8
@@ -19,7 +19,12 @@ pub const SIZES: Vec<(str, f64)> = [("small", 0.85), ("normal", 1.0), ("large", 
 /// `tabs` whether Alt+Tab opens the list of the bar, and `hide` is the place in `HIDES`.
 /// `extra` has the settings of the parts (parts.blood): keys that begin with `x `, read with `get` and changed with `put`.
 pub struct Config { extra: Vec<(str, str)>, glass: bool, calm: bool, replace: bool, screens: bool, keys: bool, warn: bool, tabs: bool, notes: bool, quiet: bool, clips: bool, clips_key: bool, inside: bool, files: bool, volume: bool, next_up: bool, top: bool, size: u64, colour: u64, shade: u64, tint: u64, album: bool, codes: bool, time: bool, codex: bool, left: bool, limits: u64, see_timer: bool, see_tabs: bool, see_month: bool, key_n: bool, key_a: bool, key_b: bool, key_s: bool, hide: u64, round: f64, shown: Vec<bool> }
-pub fn Config.new() -> Config { Config { extra: [], glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, top: false, size: 1, colour: 0, shade: 0, tint: 1, album: true, codes: false, time: false, codex: false, left: false, limits: 0, see_timer: true, see_tabs: true, see_month: true, key_n: true, key_a: true, key_b: true, key_s: true, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(ISLANDS, true) } }
+pub fn Config.new() -> Config {
+    let c = Config { extra: [], glass: false, calm: false, replace: false, screens: true, keys: false, warn: true, tabs: false, notes: false, quiet: false, clips: false, clips_key: false, inside: true, files: true, volume: false, next_up: true, top: false, size: 1, colour: 0, shade: 0, tint: 1, album: true, codes: false, time: false, codex: false, left: false, limits: 0, see_timer: true, see_tabs: true, see_month: true, key_n: true, key_a: true, key_b: true, key_s: true, hide: 0, round: ROUND_AT_FIRST, shown: Vec.filled<bool>(ISLANDS, true) }
+    // Reading it costs more than the rest.
+    c.shown[GRAPHICS] = false
+    c
+}
 
 /// Lines that make no sense are passed over, so a damaged file never keeps the bar from starting.
 pub fn Config.read(lines: Vec<str>) -> Config {
@@ -66,6 +71,7 @@ pub fn Config.read(lines: Vec<str>) -> Config {
         else if key == "do not disturb" { c.quiet = on }
         else if key == "alt tab" { c.tabs = on }
         else if key == "warn of limits" { c.warn = on }
+        else if key == "show graphics" { c.shown[GRAPHICS] = on }
         else { for i in 0..PARTS.len() { if key == "show ${PARTS[i].0}" && i != 3 { c.shown[i] = on } } }
     }
     c
@@ -84,5 +90,6 @@ pub fn Config.lines(c: Config) -> Vec<str> {
     let out: Vec<str> = ["glass = ${word(c.glass)}", "calm = ${word(c.calm)}", "replace taskbar = ${word(c.replace)}", "every screen = ${word(c.screens)}", "windows key = ${word(c.keys)}", "warn of limits = ${word(c.warn)}", "alt tab = ${word(c.tabs)}", "notifications = ${word(c.notes)}", "remember copies = ${word(c.clips)}", "windows v = ${word(c.clips_key)}", "find files = ${word(c.files)}", "volume keys = ${word(c.volume)}", "next appointment = ${word(c.next_up)}", "shade = ${SHADES[c.shade].0}", "glass tint = ${TINTS[c.tint].0}", "limits shown = ${LIMITS[c.limits].0}", "at the top = ${word(c.top)}", "album colour = ${word(c.album)}", "login codes = ${word(c.codes)}", "screen time = ${word(c.time)}", "codex = ${word(c.codex)}", "what is left = ${word(c.left)}", "panel timer = ${word(c.see_timer)}", "panel lists = ${word(c.see_tabs)}", "panel month = ${word(c.see_month)}", "windows 1 to 9 = ${word(c.key_n)}", "windows a = ${word(c.key_a)}", "windows b = ${word(c.key_b)}", "windows s = ${word(c.key_s)}", "size = ${SIZES[c.size].0}", "colour = ${COLOURS[c.colour].0}", "messages in the bar = ${word(c.inside)}", "do not disturb = ${word(c.quiet)}", "hide bar = ${HIDES[c.hide].0}", "roundness = ${c.round.to_u64()}"]
     for (k, v) in c.extra { out.push("x $k = $v") }
     for i in 0..PARTS.len() { if i != 3 { out.push("show ${PARTS[i].0} = ${word(c.shown[i])}") } }
+    out.push("show graphics = ${word(c.shown[GRAPHICS])}")
     out
 }

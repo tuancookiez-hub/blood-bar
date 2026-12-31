@@ -81,7 +81,7 @@ priv struct Bar {
     // How many months away from now the calendar is, the first day of a week, and the timer.
     month: i64, week_from: u64, plain_day: str, timer_ends: f64, timer_for: f64, timer_shown: u64
     // What is left while it is paused, the length that is being set, and whether that shows.
-    timer_held: f64, dial: f64, dial_open: bool
+    timer_held: f64, dial: f64, dial_open: bool, sw: Stopwatch, gp: GpState, ly: WoState
     sound: Sound, sliding: bool, slides: u64, start: Start
     // The programs whose tray icons stay on the bar, and how many of these are there now.
     // When to look at the other screens, when to try one again, and whether their bars replace the taskbar too.
@@ -114,7 +114,7 @@ priv const HELP: str = "bloodbar [option]
   --list            what is pinned and open, as Windows tells it"
 
 pub fn main() -> u8 {
-    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Badge, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, CoOs, LoOs, StOs, Parts, Cargo } {
+    provide { std.Unsafe } { provide { std.sys.SystemEnv, std.sys.SystemStdio, Badge, Os, Com, Shell, Care, TrayOs, Sides, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Setup, Aloud, Carry, Late, BaOs, CoOs, LoOs, StOs, Parts, Cargo, Drops } {
         let args = std.os.args()
         if args.contains("--quit") { quit_other(); return 0u8 }
         let home = "${std.sys.Env.var("LOCALAPPDATA") ?? ""}\\BloodBar"
@@ -147,6 +147,7 @@ pub fn main() -> u8 {
             .Err(n) => { std.sys.Stdio.eprintln("The bar could not start: $n"); if side == "" { let _ = restore_taskbar(Screen.paper(), home); if args.len() == 0 || args.contains("--sign-in") { complain("Blood Bar could not start (error $n). The Windows taskbar is back.") } }; return 1u8 }
         }
         let b = new_bar(s.clone())
+        Drops.accept(b.s.input, 1i32)
         account_read(mut b, std.sys.Env.var("USERDOMAIN") ?? "", std.sys.Env.var("USERNAME") ?? "")
         for a in args { if a.starts_with("--pointer=") { let f = a.replace("--pointer=", "").split(","); if f.len() == 2 { b.s.pretend = .Some((std.num.parse_f64(f[0]) ?? 0.0, std.num.parse_f64(f[1]) ?? 0.0)) } } }
         // For tests: a screen of this width.
@@ -189,7 +190,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), mail: MailState.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), mail: MailState.new(), sw: Stopwatch.new(), gp: GpState.new(), ly: WoState.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -340,7 +341,7 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let signs = (if b.replaced { b.pins + 1 } else { 0 }) + (if b.sound.any() { 1u64 } else { 0u64 }) + 1
     let system = if signs > 0 { PAD * 2.0 + 8.0 + mu_voice_wide(b) + link_wide(b) + TRAY_WIDE * (signs - 1).to_f64() } else { 0.0 }
     let clock = PAD * 2.0 + op_power_wide(mut b) + mail_wide(mut b) + b.s.width(13.0, 400i32, b.day) + 7.0 + b.s.width(13.5, 600i32, b.time)
-    let sizes: Vec<f64> = [disk, memory, cpu, apps, music, claude, clock, system, tm_wide(mut b)]
+    let sizes: Vec<f64> = [disk, memory, cpu, apps, music, claude, clock, system, tm_wide(mut b), gp_wide(mut b)]
     for i in 0..ISLANDS { if !b.conf.shown[i] { sizes[i] = 0.0 } }
     let gaps = br_sizes(mut b, mut sizes)
     if sizes[3] > 0.0 {
@@ -701,6 +702,8 @@ priv fn write_sheet(mut b: Bar) needs { Com, std.Unsafe, Os } {
     x = x + b.s.width(13.0, 600i32, "100%") + 8.0
     for i in 1..b.load.len() { b.s.line(x + (i - 1).to_f64() * 2.0, y + 8.0 - 16.0 * b.load[i - 1], x + i.to_f64() * 2.0, y + 8.0 - 16.0 * b.load[i], 1.6, red) }
 
+    gp_write(mut b, row, high, y, red)
+
     // The Windows sign in blood: four panes, and it runs down from the lower two.
     let (sx, sy) = (start_x(b) - 10.0, y - 11.0)
     for (px, py) in [(0.0f64, 0.0f64), (10.5, 0.0), (0.0, 10.5), (10.5, 10.5)] { b.s.block(sx + px, sy + py, 9.5, 9.5, 1.6, red) }
@@ -914,7 +917,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
     true
 }
 
-priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Carry, Late, Aloud, CoOs, StOs, LoOs, BaOs } {
+priv fn run(mut b: Bar) needs { Drops, Cargo, Os, Com, Shell, Care, Sides, std.sys.Env, std.Unsafe, TrayOs, Power, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Still, Carry, Late, Aloud, CoOs, StOs, LoOs, BaOs } {
     let v = Vec.filled<f32>(NUMBERS, 0.0f32)
     let last = b.s.now()
     // The list of programs is read when the bar has settled.
@@ -941,6 +944,10 @@ priv fn run(mut b: Bar) needs { Cargo, Os, Com, Shell, Care, Sides, std.sys.Env,
             if hidden != b.covered { b.covered = hidden; b.s.show(!hidden); b.stale = true }
         }
         timer_look(mut b, now)
+        sw_look(mut b, now)
+        gp_look(mut b, now)
+        wo_look(mut b, now)
+        drops_look(mut b)
         tray_front(mut b, now)
         if !b.covered && b.media.tick(mut b.s, now) { new_song(mut b) }
         if b.rescan > 0.0 && now >= b.rescan { b.rescan = 0.0; look_at_windows(mut b); arrange(mut b) }

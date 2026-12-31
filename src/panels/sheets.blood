@@ -490,6 +490,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             }
             .Voice => mix_draw(mut b, r, x, y, w, red, k)
             .Limit => limit_row_draw(mut b, r, x, y, w, h, red, k, b.hover is .Some(n) && n == i + base)
+            .Lyrics => wo_draw(mut b, red, x, y, w, k)
             .Liquids => liquids_draw(mut b, red, r, x, y, w, k, b.hover is .Some(n) && n == i + base)
             .Mail => mail_draw(mut b, r, x, y, w, h, red, k, b.hover is .Some(n) && n == i + base)
             .Slider => {

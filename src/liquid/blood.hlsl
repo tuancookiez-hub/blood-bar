@@ -26,6 +26,7 @@ cbuffer Bar : register(b0) {
     float4 ZB[3];                    // drops thrown off by loud beats: place and radius. The last number of the first is 1 when the swells come from the right
     float4 ZT;                       // the same for the voice, on the island with the microphone
     float4 ZU[8];
+    float4 B10;                      // the tenth island
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -187,7 +188,7 @@ float field(float2 p, out float thin) {
     float d = 1e5;
     thin = 0;
     [unroll] for (int i = 0; i < 7; i++) d = min(d, box(p, B[i], J.y));
-    d = min(d, min(box(p, B8, J.y), box(p, B9, J.y)));
+    d = min(d, min(box(p, B8, J.y), min(box(p, B9, J.y), box(p, B10, J.y))));
     if (ZT.w > 0.01 && abs(p.x - ZT.x) < ZT.y) {
         float slope, over = d - surge(p.x, ZT, true, slope);
         over *= lerp(1 / sqrt(1 + slope * slope), 1, smoothstep(2, 12, over));
@@ -294,7 +295,7 @@ float4 liquid(float2 p, float2 screen, float3 n, float t, float u, float s, floa
         float heat = saturate(0.30 + 0.85 * touched + 1.3 * hit + 0.9 * thin + 0.55 * u * (1 - dry) - 0.12 * dry);
         float rock = noise(p / 7) * 0.5 + noise(p / 2.6) * 0.5, open_ = cracks(p);
         // The cracks stay at the rim and where the pointer is, or nobody could read what stands on it.
-        open_ *= max(smoothstep(15, 3, t), max(0.75 * touched * smoothstep(110, 20, abs(p.x - A.x)), day ? 0.05 : 0.10));
+        open_ *= max(smoothstep(15, 3, t), max(0.75 * touched * smoothstep(110, 20, abs(p.x - A.x)) * smoothstep(T.y - 8, T.y + 2, p.y), day ? 0.05 : 0.10));
         float3 crust = float3(0.062, 0.050, 0.047) + 0.040 * rock * float3(1, 0.88, 0.82);
         if (day) crust = float3(0.83, 0.80, 0.78) + 0.09 * rock;
         crust += (day ? 0.06 : 0.09) * pow(s, 9) * (0.4 + rock);
