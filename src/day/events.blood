@@ -186,14 +186,14 @@ priv const DAY_SHOWN: u64 = 3
 priv fn day_rows(b: Bar) -> Vec<Row> {
     let (y, m, d) = date_of(b.picked_day)
     let list = day_list(b, b.picked_day)
-    let rows: Vec<Row> = [Row.title("${WEEKDAYS[weekday(b.picked_day)]} $d ${MONTHS[(m - 1i64).to_u64()]} $y"), Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: if !b.todo.typing { "Click here to add to this day" } else if b.dy.twelve { "dentist 3pm every month, then Enter" } else { "dentist 15:00 every month, then Enter" }, on: false }]
+    let rows: Vec<Row> = [Row.title("${ui_label(b.conf, WEEKDAYS[weekday(b.picked_day)])} $d ${ui_label(b.conf, MONTHS[(m - 1i64).to_u64()])} $y"), Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: ui_label(b.conf, if !b.todo.typing { "Click here to add to this day" } else if b.dy.twelve { "dentist 3pm every month, then Enter" } else { "dentist 15:00 every month, then Enter" }), on: false }]
     // The timer needs some of the room.
     let most: u64 = if b.dial_open { 1 } else if b.timer_ends > 0.0 { 2 } else { DAY_SHOWN }
-    if list.len() == 0 { rows.push(Row.text("Nothing planned", "")) }
+    if list.len() == 0 { rows.push(Row.text(ui_label(b.conf, "Nothing planned"), "")) }
     let (first, last) = page_of(list.len(), most, b.todo.page)
     for i in first..last { let p = list[i].clone(); rows.push(if p.id != 0 { Row { kind: .Task, id: p.id, text: p.text.clone(), note: p.when.clone(), on: false } } else { Row.text(p.text, p.when) }) }
-    if list.len() > most { rows.push(Row.button(TASK_MORE, "${first + 1} to $last of ${list.len()}, show more")) }
-    if b.events.list.len() == 0 { rows.push(Row.button(DAY_FILES, "Add a calendar file (.ics)")) }
+    if list.len() > most { rows.push(Row.button(TASK_MORE, ui_fill(b.conf, "{}, show more", "${first + 1}\u{2013}$last / ${list.len()}"))) }
+    if b.events.list.len() == 0 { rows.push(Row.button(DAY_FILES, ui_label(b.conf, "Add a calendar file (.ics)"))) }
     rows
 }
 /// The folder where the user puts the files.

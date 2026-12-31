@@ -2,11 +2,11 @@ namespace bloodbar
 
 test "language survives settings round trips and defaults to English" {
     let c = Config.read(["glass = on", "x font = Georgia"])
-    assert !chinese(c) && language_row(c, PICK_LANGUAGE).slot == 0
+    assert !chinese(c) && language_of(c) == 0
     set_language(mut c, 1)
     let d = Config.read(c.lines())
     assert chinese(d) && d.glass && d.get("font", "") == "Georgia"
-    assert language_row(d, BR_LANGUAGE).slot == 1
+    assert language_of(d) == 1 && language_rows(d, 1, 2)[0].slot == 2 && language_rows(d, 1, 2)[1].slot == 0
     set_language(mut d, 0)
     assert !chinese(Config.read(d.lines()))
     assert !chinese(Config.read(["x language = unknown"]))
@@ -90,4 +90,19 @@ test "Chinese weather and tabs distinguish clear skies from clearing data" {
     assert ui_sky(Config.new(), 0, false) == "Clear"
     assert ui_label(c, CLIPS_TABS) == "全部|已固定|链接|代码|图片"
     assert ui_label(c, RESULT_TABS) == "全部|应用|文件|设置|网页"
+}
+
+test "every language has all words, with their gaps and choices" {
+    let c = Config.new()
+    for at in 2..LANGUAGES.len() {
+        set_language(mut c, at)
+        assert language_of(Config.read(c.lines())) == at
+        let words = words_of(at)
+        assert words.len() >= UI_ZH.len()
+        for (en, own) in words { assert own != "" && en.split("|").len() == own.split("|").len() && en.contains("{}") == own.contains("{}") }
+        for (en, _) in UI_ZH { let there = false; for (k, _) in words { if k == en { there = true } }; assert there }
+        for page in PAGES_OF { assert ui_label(c, page.1) != "" }
+    }
+    set_language(mut c, 4)
+    assert ui_fill(c, "Password for {}", "Home") != "Password for {}" && ui_when(c, "In 3 days 15:00").contains("3") && ui_when(c, "In 3 days 15:00").contains("15:00")
 }

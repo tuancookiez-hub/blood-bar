@@ -190,7 +190,7 @@ priv fn st_day_name(day: i64, today: i64) -> str { if day == today { "Today" } e
 /// The bars, and the days under them. `slot` is the day whose programs show.
 priv fn st_week_rows(b: Bar, today: i64) -> Vec<Row> {
     let names = ""
-    for i in 0..7u64 { if i > 0 { names.push("|") }; names.push(WEEKDAYS[weekday(today - 6i64 + i.to_i64())]) }
+    for i in 0..7u64 { if i > 0 { names.push("|") }; names.push(ui_label(b.conf, WEEKDAYS[weekday(today - 6i64 + i.to_i64())])) }
     [Row { kind: .StWeek, id: ST_BARS, text: "", note: "", on: false, slot: std.num.clamp(st_day(b, today) - today + 6i64, 0i64, 6i64).to_u64(), level: today.to_f64() }, chips(ST_DAYS, names)]
 }
 /// The day under the pointer, wherever in the panel it is.

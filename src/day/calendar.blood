@@ -54,7 +54,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     let hour = get(b.s.m + 8) & 0xFFFFu32
     let hello = if hour < 5u32 { "Good night" } else if hour < 12u32 { "Good morning" } else if hour < 18u32 { "Good afternoon" } else { "Good evening" }
     let (_, _, day) = today(b.s)
-    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: "$hello${op_name(b)}", note: "$day ${MONTHS[(month - 1i64).to_u64()]} $year", on: false }]
+    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: "${ui_label(b.conf, hello)}${op_name(b)}", note: "$day ${ui_label(b.conf, MONTHS[(month - 1i64).to_u64()])} $year", on: false }]
     for r in hm_rows(b) { rows.push(r.clone()) }
     let runs = b.timer_ends > 0.0
     if b.conf.see_timer || runs { for r in timer_rows(b) { rows.push(r.clone()) } }
@@ -63,29 +63,29 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     if b.s.side == "" && b.conf.see_tabs {
         let open: u64 = 0
         for t in b.todo.list { if !t.done { open = open + 1 } }
-        rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n + b.dy.held.len() > 0 { "${n + b.dy.held.len()} waiting" } else { "" } } else if open > 0 { "$open open" } else { "" }, note: "Messages|To do|Day", on: false, slot: b.todo.tab })
+        rows.push(Row { kind: .Pick, id: TASK_TABS, text: if b.todo.tab == 0 { if n + b.dy.held.len() > 0 { ui_fill(b.conf, "{} waiting", "${n + b.dy.held.len()}") } else { "" } } else if open > 0 { ui_fill(b.conf, "{} open", "$open") } else { "" }, note: ui_label(b.conf, "Messages|To do|Day"), on: false, slot: b.todo.tab })
         let room: u64 = if runs || b.dial_open { 2 } else { 3 }
         // What waited while a timer kept it quiet and is in no list of Windows.
         let held = if b.todo.tab == 0 { dy_held_rows(b, room) } else { [] }
         for r in held { rows.push(r.clone()) }
         if b.todo.tab == 2 { for r in day_rows(b) { rows.push(r.clone()) } }
         else if b.todo.tab == 1 { for r in task_rows(b) { rows.push(r.clone()) } }
-        else if !b.conf.notes { rows.push(Row.button(TURN_ON, "Show notifications here")) }
-        else if b.inbox.denied { rows.push(Row.button(HOW, "Windows does not share them. Open its settings")) }
-        else if n + held.len() == 0 { rows.push(Row.text("Nothing new", "")) }
+        else if !b.conf.notes { rows.push(Row.button(TURN_ON, ui_label(b.conf, "Show notifications here"))) }
+        else if b.inbox.denied { rows.push(Row.button(HOW, ui_label(b.conf, "Windows does not share them. Open its settings"))) }
+        else if n + held.len() == 0 { rows.push(Row.text(ui_label(b.conf, "Nothing new"), "")) }
         else {
             let now = date_now(b.s)
             for i in 0..std.num.min(n, room - held.len()) {
                 let l = b.inbox.list[i].clone()
                 rows.push(Row { kind: .Letter, id: LETTER + l.id, text: if l.title == "" { l.app.clone() } else { l.title.clone() }, note: if l.text == "" { l.app.clone() } else { l.text.clone() }, on: false, level: now - l.at })
             }
-            rows.push(Row.button(CLEAR_ALL, "Clear all"))
+            rows.push(Row.button(CLEAR_ALL, ui_label(b.conf, "Clear all")))
         }
     }
     if !b.conf.see_month { return Sheet { which: .Calendar, rows, wide: 400.0, from } }
     // The month stands beside the rest, unless the screen is too narrow for it.
     let two = if b.s.wide() > 800.0 { rows.len() } else { 0 }
-    rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${MONTHS[(at % 12i64).to_u64()]} ${at / 12i64}", note: "", on: false })
+    rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${ui_label(b.conf, MONTHS[(at % 12i64).to_u64()])} ${at / 12i64}", note: "", on: false })
     rows.push(Row { slot: at.to_u64(), kind: .Month, id: if b.s.side == "" { MONTH_DAYS } else { 0 }, text: month_marks(b, day_number(at / 12i64, at % 12i64 + 1i64, 1i64), month_length(at / 12i64, at % 12i64 + 1i64).to_u64()), note: "", on: false })
     for r in we_under(b) { rows.push(r.clone()) }
     if two > 0 { Sheet { which: .Calendar, rows, wide: 430.0 + MONTH_WIDE, from, two, beside: MONTH_WIDE } } else { Sheet { which: .Calendar, rows, wide: 400.0, from } }
@@ -146,7 +146,7 @@ priv fn timer_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
     if b.timer_ends <= 0.0 || b.timer_held > 0.0 { return }
     if now >= b.timer_ends {
         tm_change(mut b, 0.0)
-        b.notices.push(Notice { title: if b.dy.focus { "Focus is over" } else { "Time is up" }, text: "${span_words(b.timer_for)} are over", from: "clock:" })
+        b.notices.push(Notice { title: if b.dy.focus { "Focus is over" } else { "Time is up" }, text: ui_fill(b.conf, "{} are over", span_words(b.timer_for)), from: "clock:" })
         let _ = Look.beep(0x40u32)
     } else {
         let left = std.f64.ceil(b.timer_ends - now).to_u64()
@@ -160,7 +160,7 @@ priv fn timer_look(mut b: Bar, now: f64) needs { Os, Com, Look, std.Unsafe } {
 priv fn draw_month(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64, at: i64, marks: str) needs { Com, Look, std.Unsafe } {
     let (year, month, cell) = (at / 12i64, at % 12i64 + 1i64, w / 7.0)
     let (ty, tm, td) = today(b.s)
-    for c in 0..7u64 { b.s.write(x + cell * c.to_f64(), y, cell, DAY_TALL - 4.0, 11.5, 600i32, 1i32, fade(DIM, k), WEEKDAYS[(c + b.week_from) % 7]) }
+    for c in 0..7u64 { b.s.write(x + cell * c.to_f64(), y, cell, DAY_TALL - 4.0, 11.5, 600i32, 1i32, fade(DIM, k), ui_label(b.conf, WEEKDAYS[(c + b.week_from) % 7])) }
     let skip = (weekday(day_number(year, month, 1i64)) + 7 - b.week_from) % 7
     let (first, marked) = (day_number(year, month, 1i64), signs(marks))
     for d in 0..month_length(year, month).to_u64() {

@@ -91,6 +91,7 @@ priv fn notice_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     if is_open(b) { if b.sheet.which is .Notice && now > b.notice_until { shut(mut b) }; return }
     if b.ba.moves || b.notices.len() == 0 || b.goo.open.x > 0.05 { return }
     let n = b.notices.remove(0) catch { _ => { return } }
+    if !dy_foreign(n.from) && !n.from.starts_with("say:") && !n.from.starts_with("todo:") { n = Notice { title: ui_label(b.conf, n.title), text: ui_label(b.conf, n.text), from: n.from.clone() } }
     b.showing = n.from.clone()
     let wide = std.f64.clamp(std.f64.max(b.s.width(14.0, 600i32, n.title), b.s.width(13.0, 400i32, n.text)) + 44.0, 200.0, 520.0)
     let rows: Vec<Row> = [Row { id: NOTE_HERE, ..Row.title(n.title) }]

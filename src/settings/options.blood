@@ -97,8 +97,8 @@ priv fn op_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     rows.push(pick(OP_FOCUS, "Focus lasts", "25 min|45 min|60 min", op_at(b, "focus lasts", 0)))
     rows.push(pick(OP_OWN, "Colour of your own", "Off|As Windows|Pick one", if own == "" { 0 } else if own == "windows" { 1 } else { 2 }))
     for (id, text, key, or) in [(OP_ALL, "All apps in Start", "all apps", true), (OP_GROW, "Icons grow under the pointer", "icons grow", true), (OP_PREVIEWS, "Previews when pointing at an app", "previews", true), (OP_ROOM, "Keep windows clear of the bar", "keep room", true), (OP_ASIDE, "Step aside for full screen", "step aside", true), (OP_GREET, "Greet me by name", "greet", false)] { rows.push(card(Row.switch(id, text, b.conf.is_on(key, or)))) }
-    if b.op.gone.len() > 0 { rows.push(card(Row { note: "Show", ..Row.button(OP_SHOW, "Hidden apps: ${b.op.gone.len()}") })) }
-    if b.op.quiet.len() > 0 { rows.push(card(Row { note: "Clear", ..Row.button(OP_HEAR, "Quiet apps: ${b.op.quiet.len()}") })) }
+    if b.op.gone.len() > 0 { rows.push(card(Row { note: "Show", ..Row.button(OP_SHOW, ui_fill(b.conf, "Hidden apps: {}", "${b.op.gone.len()}")) })) }
+    if b.op.quiet.len() > 0 { rows.push(card(Row { note: "Clear", ..Row.button(OP_HEAR, ui_fill(b.conf, "Quiet apps: {}", "${b.op.quiet.len()}")) })) }
     rows
 }
 priv fn op_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, TrayOs, Keys, Inside, Look, Dials, Clip, Peek, Zone, Meter, Carry, Late, BaOs, CoOs, LoOs, StOs, std.Unsafe } {
@@ -270,7 +270,7 @@ priv fn op_quiet_flip(mut b: Bar, id: u64) needs { Os, std.Unsafe } {
     let was = b.op.quiet.contains(app)
     if was { b.op.quiet.retain(|q| q != app) } else { b.op.quiet.push(app.clone()) }
     let _ = lines_write(b.s, b.home, OP_QUIET, b.op.quiet)
-    b.notices.push(Notice { title: if was { "$app speaks up again" } else { "$app is quiet now" }, text: if was { "" } else { "Its messages only wait in the list" } })
+    b.notices.push(Notice { title: ui_fill(b.conf, if was { "{} speaks up again" } else { "{} is quiet now" }, app), text: if was { "" } else { "Its messages only wait in the list" } })
 }
 
 // ---- the battery ----
@@ -281,7 +281,7 @@ priv fn op_power(mut b: Bar, n: Numbers) {
     b.op.plugged = n.plugged
     if n.battery is .Some(level) {
         let told = op_low(level, n.plugged, b.op.told)
-        if told < b.op.told && b.s.side == "" { b.notices.push(Notice { title: "Battery at $level%", text: "Time to plug it in" }) }
+        if told < b.op.told && b.s.side == "" { b.notices.push(Notice { title: ui_fill(b.conf, "Battery at {}%", "$level"), text: "Time to plug it in" }) }
         b.op.told = told
     }
 }

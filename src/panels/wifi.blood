@@ -134,20 +134,20 @@ priv fn wifi_sheet(b: Bar, from: f64) -> Sheet {
     if b.wifi.typing != "" {
         let dots = ""
         for _ in signs(b.wifi.draft) { dots.push("\u{2022}") }
-        rows.push(Row.text("Password for ${b.wifi.typing}", ""))
-        rows.push(Row { kind: .Field, id: 0, text: dots, note: "At least 8 signs", on: false })
-        rows.push(Row.button(WIFI_JOIN, "Join"))
+        rows.push(Row.text(ui_fill(b.conf, "Password for {}", b.wifi.typing), ""))
+        rows.push(Row { kind: .Field, id: 0, text: dots, note: ui_label(b.conf, "At least 8 signs"), on: false })
+        rows.push(Row.button(WIFI_JOIN, ui_label(b.conf, "Join")))
     } else if b.wifi.on {
-        if b.wifi.failed != "" { rows.push(Row.text("${b.wifi.failed} could not be joined", "")) }
-        if b.wifi.blocked { rows.push(Row.text("Windows shows networks once location is allowed", "")) }
+        if b.wifi.failed != "" { rows.push(Row.text(ui_fill(b.conf, "{} could not be joined", b.wifi.failed), "")) }
+        if b.wifi.blocked { rows.push(Row.text(ui_label(b.conf, "Windows shows networks once location is allowed"), "")) }
         for i in 0..b.wifi.list.len() {
             if i == WIFI_MOST { break }
             let s = b.wifi.list[i].clone()
-            rows.push(Row { note: if s.joined { "Joined" } else if s.name == b.wifi.joins { "Joining" } else { "${s.signal}%" }, sign: if s.signal > 70u32 { 0xE701u32 } else if s.signal > 45u32 { 0xE874u32 } else if s.signal > 20u32 { 0xE873u32 } else { 0xE872u32 }, ..Row.button(WIFI + i, if s.secure { s.name.clone() } else { "${s.name}, open" }) })
+            rows.push(Row { note: if s.joined { ui_label(b.conf, "Joined") } else if s.name == b.wifi.joins { ui_label(b.conf, "Joining") } else { "${s.signal}%" }, sign: if s.signal > 70u32 { 0xE701u32 } else if s.signal > 45u32 { 0xE874u32 } else if s.signal > 20u32 { 0xE873u32 } else { 0xE872u32 }, ..Row.button(WIFI + i, if s.secure { s.name.clone() } else { "${s.name}, open" }) })
         }
-        if b.wifi.list.len() == 0 && !b.wifi.blocked { rows.push(Row.text("Looking around", "")) }
+        if b.wifi.list.len() == 0 && !b.wifi.blocked { rows.push(Row.text(ui_label(b.conf, "Looking around"), "")) }
     }
-    rows.push(Row { note: "\u{203A}", ..Row.button(WIFI_MORE, "Network settings") })
+    rows.push(Row { note: "\u{203A}", ..Row.button(WIFI_MORE, ui_label(b.conf, "Network settings")) })
     Sheet { which: .Wifi, rows, wide: 340.0, from }
 }
 priv fn wifi_again(mut b: Bar) needs { Os, Com, std.Unsafe } { if wifi_open(b) { let s = wifi_sheet(b, b.sheet.from); b.sheet = move s; b.stale = true; arrange(mut b) } }
@@ -179,7 +179,7 @@ priv fn wifi_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
             let _ = Com.c3(b.wifi.calls[W_FORGET], b.wifi.handle, put_id(b.s.m, b.wifi.card), b.s.m + 1024, 0)
             b.wifi.joins = ""
             b.wifi.failed = name.clone()
-            if !wifi_open(b) { b.notices.push(Notice { title: "$name could not be joined", text: "Is the password right?" }) }
+            if !wifi_open(b) { b.notices.push(Notice { title: ui_fill(b.conf, "{} could not be joined", name), text: "Is the password right?" }) }
         }
     }
     wifi_again(mut b)

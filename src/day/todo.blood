@@ -120,7 +120,7 @@ priv fn tasks_look(mut b: Bar, now: f64) needs { Os, Com, Shell, Keys, Inside, L
         if t.done || t.told || t.at < 0i64 || t.day < 0i64 || t.day > day || (t.day == day && t.at > minute) { continue }
         b.todo.list[i].told = true
         new = true
-        b.notices.push(Notice { title: t.text.clone(), text: task_when(t, day, b.dy.twelve), from: "todo:" })
+        b.notices.push(Notice { title: t.text.clone(), text: ui_when(b.conf, task_when(t, day, b.dy.twelve)), from: "todo:" })
     }
     if new { tasks_save(mut b) }
 }
@@ -173,14 +173,14 @@ pub fn page_of(n: u64, most: u64, page: u64) -> (u64, u64) {
 }
 priv fn task_rows(b: Bar) -> Vec<Row> needs { Look, std.Unsafe } {
     let day = day_today(b.s)
-    let rows: Vec<Row> = [Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: if b.todo.typing { "dentist tomorrow 15:00, then Enter" } else { "Click here to add something" }, on: false }]
+    let rows: Vec<Row> = [Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: ui_label(b.conf, if b.todo.typing { "dentist tomorrow 15:00, then Enter" } else { "Click here to add something" }), on: false }]
     let n = b.todo.list.len()
     // The timer needs some of the room.
     let most: u64 = if b.timer_ends > 0.0 { 3 } else if b.dial_open { 2 } else { TASKS_SHOWN }
-    if n == 0 { rows.push(Row.text("Nothing to do", "")) }
+    if n == 0 { rows.push(Row.text(ui_label(b.conf, "Nothing to do"), "")) }
     let (first, last) = page_of(n, most, b.todo.page)
-    for i in first..last { let t = b.todo.list[i].clone(); rows.push(Row { kind: .Task, id: TASK + i, text: t.text.clone(), note: task_when(t, day, b.dy.twelve), on: t.done }) }
-    if n > most { rows.push(Row.button(TASK_MORE, "${first + 1} to $last of $n, show more")) }
+    for i in first..last { let t = b.todo.list[i].clone(); rows.push(Row { kind: .Task, id: TASK + i, text: t.text.clone(), note: ui_when(b.conf, task_when(t, day, b.dy.twelve)), on: t.done }) }
+    if n > most { rows.push(Row.button(TASK_MORE, ui_fill(b.conf, "{}, show more", "${first + 1}\u{2013}$last / $n"))) }
     rows
 }
 priv fn draw_task(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, h: f64, k: f64) needs { Com, std.Unsafe } {
