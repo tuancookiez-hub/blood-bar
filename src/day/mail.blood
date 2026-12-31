@@ -139,7 +139,7 @@ priv fn mail_unread(b: Bar) -> u64 { mail_entries(b).len() }
 // ---- Settings hook (PAGE_CLOCK) ----
 priv fn mail_rows(b: Bar, page: u64) -> Vec<Row> {
     if page != PAGE_CLOCK { return [] }
-    let out: Vec<Row> = [with_note(Row.switch(ML_SWITCH, "Mail on the clock", mail_on(b)), "Shows the notifications of Gmail, QQ Mail, Outlook and mail apps. No login, nothing goes online")]
+    let out: Vec<Row> = [with_note(Row.switch(ML_SWITCH, "Mail on the clock", mail_on(b)), "Gmail and QQ Mail count only while open in your browser. No login, nothing goes online")]
     if mail_on(b) && b.s.side == "" { out.push(Row.button(ML_OPEN, "Open Inbox")) }
     out
 }

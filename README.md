@@ -83,6 +83,8 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 own browser, and only when you click one.
 
 Off until you switch them on: the weather, reading notifications, mail on the clock, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
+
+**Mail on the clock is optional and has a limit.** It has no login, so it only shows the notifications that reach Windows. Gmail and QQ Mail send them only while their page is open in your browser, in the background is fine, and with desktop notifications switched on in the mail's own settings. With the page closed, new mail is not counted. Gmail with inbox tabs tells only of mail in Primary. Mail programs that send Windows notifications do not need a browser.
 The microphone is never opened and nothing is recorded: the bar reads only how loud it is, as one number from Windows, and that moves only while another program uses it.
 If you use Claude Code, the bar reads your limits from its file on this PC.
 Start shows your name and picture, which Windows keeps on this PC.

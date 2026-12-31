@@ -98,7 +98,7 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 | [~] | Timer, and focus mode that quiets alerts |
 | [x] | To-do list |
 | [~] | Notification list: open, dismiss, clear all |
-| [~] | Mail on the clock: the notifications of Gmail, QQ Mail, Outlook and mail apps in an inbox of their own, off until switched on |
+| [~] | Mail on the clock: the notifications of Gmail, QQ Mail, Outlook and mail apps in an inbox of their own, off until switched on. Gmail and QQ Mail only while their page is open in the browser |
 | [~] | Month calendar |
 | [~] | Day agenda: add and delete own events |
 | [~] | Calendars from .ics files on this PC (no web addresses) |

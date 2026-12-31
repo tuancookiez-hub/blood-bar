@@ -50,7 +50,7 @@ priv fn mail_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
     } else if n == 0 {
         // Once a mail has come, nobody needs to be told how.
         let came = c.is_on(MAIL_CAME, false)
-        rows.push(mail_row(MAIL_EMPTY, ui_label(c, "No new mail"), if came { "" } else { ui_label(c, "Switch on desktop notifications in Gmail to see it here") }))
+        rows.push(mail_row(MAIL_EMPTY, ui_label(c, "No new mail"), if came { "" } else { ui_label(c, "Keep Gmail open, with its desktop notifications on") }))
         if !came { rows.push(mail_row(MAIL_OPEN, ui_label(c, "Open ${mail_first(c)}"), "")) }
     } else {
         if accs.len() > 1 { rows.push(Row { slot: mail_place(accs, chosen), ..mail_row(MAIL_FILTER, "", mail_filter_names(c, entries, accs)) }) }

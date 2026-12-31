@@ -413,7 +413,7 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("Sound devices", "声音设备"),
     ("It cannot be restarted from here", "无法在此重启资源管理器"),
     ("Mail on the clock", "时钟旁显示邮件"),
-    ("Shows the notifications of Gmail, QQ Mail, Outlook and mail apps. No login, nothing goes online", "显示 Gmail、QQ 邮箱、Outlook 和邮件应用的通知。无需登录，不联网"),
+    ("Gmail and QQ Mail count only while open in your browser. No login, nothing goes online", "Gmail 和 QQ 邮箱需在浏览器中保持打开才会计数。无需登录，不联网"),
     ("Open Inbox", "打开收件箱"),
     ("Inbox", "收件箱"),
     ("QQ Mail", "QQ 邮箱"),
@@ -438,7 +438,7 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("new", "封新邮件"),
     ("Hide senders and subjects", "隐藏发件人和主题"),
     ("No new mail", "没有新邮件"),
-    ("Switch on desktop notifications in Gmail to see it here", "在邮箱中开启桌面通知后，新邮件会显示在这里"),
+    ("Keep Gmail open, with its desktop notifications on", "请保持邮箱网页打开，并开启其桌面通知"),
 ]
 
 priv fn chinese(c: Config) -> bool { c.get("language", "en") == "zh-cn" }
