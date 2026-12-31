@@ -24,7 +24,9 @@ priv const SEE_MONTH: u64 = 885
 priv const WALLS_OPEN: u64 = 886
 priv const PICK_EDGE: u64 = 887
 priv const PICK_LANGUAGE: u64 = 888
-priv const PICK_LANGUAGE_MORE: u64 = 891
+/// The nine languages, when their list is open.
+priv const LANGUAGE_AT: u64 = 911
+priv const PICK_GLASS: u64 = 920
 priv const OWN_SWITCH: u64 = 889
 priv const LINK_SWITCH: u64 = 890
 priv const OWN_APPS: str = "own apps"
@@ -62,14 +64,13 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if main { rows.push(card(Row { note: "\u{203A}", ..Row.button(DAY_FILES, "Calendar files (.ics)") })) }
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
-        rows.push(Row.title("Language / 语言"))
-        for r in language_rows(c, PICK_LANGUAGE, PICK_LANGUAGE_MORE) { rows.push(r.clone()) }
+        for r in language_rows(c, PICK_LANGUAGE, LANGUAGE_AT, b.lang_open) { rows.push(r.clone()) }
         rows.push(liquid_row(c, PICK_LOOK))
         rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
         rows.push(card(op_tint_row(b)))
-        // One row in any case, or the themes would move away under the pointer that chooses one.
         for r in lo_glass_rows(b) { rows.push(r.clone()) }
+        if c.glass { rows.push(glass_row(c, PICK_GLASS)) }
         if !c.glass && liquid_of(c) > 0 { rows.push(card(Row.text("Colour", "Comes with the theme"))) }
         if !c.glass && liquid_of(c) == 0 { rows.push(pick(PICK_COLOUR, "Colour", "Blood|Blue|Venom|Violet", if c.get("own colour", "") != "" { 9 } else { c.colour })) }
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
@@ -208,13 +209,13 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == QUIET { b.conf.quiet = !b.conf.quiet }
     else if id == FILES_ON { b.conf.files = !b.conf.files }
     else if id == VOLUME_KEYS { b.conf.volume = !b.conf.volume }
-    else if id == PICK_LANGUAGE || id == PICK_LANGUAGE_MORE {
+    else if id == PICK_LANGUAGE { b.lang_open = !b.lang_open }
+    else if id >= LANGUAGE_AT && id < LANGUAGE_AT + LANGUAGES.len() { set_language(mut b.conf, id - LANGUAGE_AT); b.lang_open = false; day_show(mut b) }
+    else if id == PICK_GLASS {
         let p = page_part(side_place(b).panel, b.child.nav)
-        let n = if id == PICK_LANGUAGE { LANGUAGE_ROW } else { LANGUAGES.len() - LANGUAGE_ROW }
-        let at = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / (p.half * 2.0 - 36.0), 0.0, 0.999)
-        set_language(mut b.conf, (at * n.to_f64()).to_u64() + if id == PICK_LANGUAGE { 0 } else { LANGUAGE_ROW })
-        day_show(mut b)
-        b.stale = true
+        glass_take(mut b, (std.f64.clamp((b.px - (p.x - p.half + 18.0)) / (p.half * 2.0 - 36.0), 0.0, 0.999) * GLASSES.len().to_f64()).to_u64())
+        b.conf.put("own colour", "")
+        op_take(mut b)
     }
     else if id == PICK_LOOK {
         let p = page_part(side_place(b).panel, b.child.nav)

@@ -6,7 +6,7 @@ test "language survives settings round trips and defaults to English" {
     set_language(mut c, 1)
     let d = Config.read(c.lines())
     assert chinese(d) && d.glass && d.get("font", "") == "Georgia"
-    assert language_of(d) == 1 && language_rows(d, 1, 2)[0].slot == 2 && language_rows(d, 1, 2)[1].slot == 0
+    assert language_of(d) == 1 && language_rows(d, 1, 10, false).len() == 1 && language_rows(d, 1, 10, true).len() == LANGUAGES.len() && language_rows(d, 1, 10, true)[1].id == 10
     set_language(mut d, 0)
     assert !chinese(Config.read(d.lines()))
     assert !chinese(Config.read(["x language = unknown"]))

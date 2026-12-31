@@ -27,6 +27,9 @@ cbuffer Bar : register(b0) {
     float4 ZT;                       // the same for the voice, on the island with the microphone
     float4 ZU[8];
     float4 B10;                      // the tenth island
+    float4 GT;                       // glass in a colour: what it is multiplied with, and 1 when there is one
+    float4 WV[16];                   // how high the surface stands at 64 points along the bar
+    float4 WS;                       // where the first of them is, how far apart they are, and 1 while it swings
 };
 Texture2D<float> free_blood : register(t0);
 Texture2D<float4> wall : register(t1);
@@ -183,6 +186,11 @@ float surge(float x, float4 Z, bool voice, out float steep) {
     steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * run * ends;
     return ((a + 4 * b + c) + h * (3 * (c - a) + h * (3 * (a - 2 * b + c) + h * (e - 3 * c + 3 * b - a)))) / 6 * ends;
 }
+// The surface that swings, at `x`.
+float ripple(float x) {
+    float s = clamp((x - WS.x) / WS.y, 0, 62.99); uint i = (uint)s; float h = s - i; h *= h * (3 - 2 * h);
+    return lerp(WV[i >> 2][i & 3], WV[(i + 1) >> 2][(i + 1) & 3], h);
+}
 // Distance to the blood, and how much of it is a thin thread or drop.
 float field(float2 p, out float thin) {
     float d = 1e5;
@@ -203,6 +211,9 @@ float field(float2 p, out float thin) {
     }
     if (G < 0.99) {
         if (Q.z > 0) d -= 3.6 * beat(p);
+        if (WS.z > 0.5) d -= ripple(p.x) * smoothstep(T.y + 26, T.y + 6, p.y) * smoothstep(T.y - 26, T.y - 14, p.y) * smoothstep(16, 6, d);
+        // Lava is never smooth: lumps stand on it, more of them the longer it has cooled.
+        if (Q.w > 3.5 && Q.w < 4.5) d += (noise(p / 8.5) - 0.42) * (2.2 + 2.6 * C) * smoothstep(-12, -1, d) * smoothstep(14, 4, d) * smoothstep(T.y - 60, T.y - 40, p.y);
         // Blood that was taken is missing: the upper edge sinks there, and a little of the lower one.
         if (abs(U.z) > 0.05) d += U.z * exp(-pow((p.x - U.y) / 52, 2)) * lerp(0.25, 1, smoothstep(T.y + 40, T.y + 14, p.y)) * step(p.x, U.y + 160) * step(U.y - 160, p.x);
         // The film lies on the bar between the bead and where it has been.
@@ -300,11 +311,15 @@ float4 liquid(float2 p, float2 screen, float3 n, float t, float u, float s, floa
         if (day) crust = float3(0.83, 0.80, 0.78) + 0.09 * rock;
         crust += (day ? 0.06 : 0.09) * pow(s, 9) * (0.4 + rock);
         float glow = saturate(open_ * (0.35 + 1.1 * heat) + pow(saturate(1 - t / 5), 2) * (0.35 + 0.65 * heat) + 0.9 * thin + 0.14 * touched + 0.5 * hit);
+        // What is drawn out of it is still hot, and so is the hole it leaves.
+        if (T.w < T.y + 6) glow = saturate(glow + 0.85 * smoothstep(3, -4, drawn(p)) * smoothstep(T.y + 14, T.y - 6, p.y));
+        if (abs(U.z) > 0.4) glow = saturate(glow + 0.09 * abs(U.z) * exp(-pow((p.x - U.y) / 30, 2)) * smoothstep(12, 0, t));
         float3 fire = lerp(float3(0.52, 0.045, 0.004), float3(1.0, 0.40, 0.045), smoothstep(0.15, 0.75, glow));
         fire = lerp(fire, float3(1.0, 0.83, 0.38), smoothstep(0.78, 1.15, glow + 0.2 * heat));
         return float4(lerp(crust, fire, smoothstep(0.05, 0.62, glow)) + float3(0.16, 0.030, 0.002) * heat * (day ? 0 : 0.55), 0.985);
     }
-    // Water: what is behind it, bent at the rim, with light that dances on the ground.
+    // Water: what is behind it, bent at the rim, with light that dances on the ground. Where a wave stands it is lighter.
+    if (WS.z > 0.5) { float lift = ripple(p.x); p.x += 5 * lift; hit += 0.05 * max(lift, 0) * smoothstep(30, 0, t); }
     float2 bend = n.xy * (6 + 26 * u) * S;
     float3 back = X.z > 0 ? wall.SampleLevel(smooth_, (screen + bend) * X.zw + X.xy, 0).rgb : float3(0.10, 0.22, 0.30);
     float net = pow(saturate(1 - abs(2 * noise(p / 17 + 1.7 * noise(p / 29)) - 1)), 7) + 0.6 * pow(saturate(1 - abs(2 * noise(p / 9.5 + 30) - 1)), 9);
@@ -382,6 +397,7 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     float clear = lerp(0.30, 0.985, V.x);
     // With blur the wallpaper shines through and nothing sharp does. `at` is a place on the screen, also when the bar is at the top.
     if (X.z > 0) { glass = lerp(wall.SampleLevel(smooth_, at.xy * X.zw + X.xy, 0).rgb, glass, clear); clear = 0.985; }
+    if (GT.w > 0.5) glass = saturate(lerp(glass, (dot(glass, float3(0.3, 0.5, 0.2)) + (J.w > 0.5 ? 0 : 0.045)) * GT.rgb, J.w > 0.5 ? 0.32 : 0.75));
     c = lerp(c, glass, G);
     float solid = lerp(body, clear, G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
     return float4(saturate(c) * solid * m, lerp(shade, solid, m));

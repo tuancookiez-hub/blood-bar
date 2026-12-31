@@ -81,7 +81,7 @@ priv struct Bar {
     // How many months away from now the calendar is, the first day of a week, and the timer.
     month: i64, week_from: u64, plain_day: str, timer_ends: f64, timer_for: f64, timer_shown: u64
     // What is left while it is paused, the length that is being set, and whether that shows.
-    timer_held: f64, dial: f64, dial_open: bool, sw: Stopwatch, gp: GpState, ly: WoState
+    timer_held: f64, dial: f64, dial_open: bool, sw: Stopwatch, gp: GpState, ly: WoState, waves: Waves, lang_open: bool
     sound: Sound, sliding: bool, slides: u64, start: Start
     // The programs whose tray icons stay on the bar, and how many of these are there now.
     // When to look at the other screens, when to try one again, and whether their bars replace the taskbar too.
@@ -190,7 +190,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), mail: MailState.new(), sw: Stopwatch.new(), gp: GpState.new(), ly: WoState.new(), files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), mail: MailState.new(), sw: Stopwatch.new(), gp: GpState.new(), ly: WoState.new(), waves: Waves.new(), lang_open: false, files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -212,6 +212,7 @@ priv fn resize(mut b: Bar) {
     b.goo = Goo { glass, feel, thick, open, side, flesh, pool, flat, round, ..Goo.new(y) }
     b.fluid = Fluid.new(b.s.wide() / 2.0, y - HALF)
     b.fluid.down = b.s.flip
+    liquid_feel(mut b)
     sink_to(mut b, y + b.sink.x * SUNK)
 }
 
@@ -468,10 +469,17 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
         if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue || row_of(b, i).kind is .Limit || row_of(b, i).kind is .Mail || row_of(b, i).kind is .Liquids) { b.stale = true }
-        // On the way to the panel nothing is drawn out of the bar.
-        if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
+        // On the way to the panel nothing is drawn out of the bar. Beside it, and under one that floats, it is.
+        if y < b.goo.y - HALF && !pull_free(b, x, y) { b.goo.aim(x, -9999.0, .None); return }
     }
     b.goo.aim(x, b.my, match on { .Some(i) => .Some(app_x(b, i)), .None => if on_start(b) { .Some(start_x(b)) } else { match knob_at(b) { .Some(k) => .Some(knob_x(b, k)), .None => .None } } })
+}
+/// Can the bar be drawn out at `x` though a panel is open?
+priv fn pull_free(b: Bar, x: f64, y: f64) -> bool {
+    let p = panel_now(b)
+    if has_side(b) { let q = side_place(b).panel; if std.f64.abs(x - q.x) < q.half + 10.0 { return false } }
+    if b.sheet.which is .Build { return y > p.y + p.tall || std.f64.abs(x - p.x) > p.half + 10.0 }
+    std.f64.abs(x - p.x) > p.half + 30.0
 }
 priv fn click(mut b: Bar, button: i32) needs { Os, Com, Shell, TrayOs, std.Unsafe, Keys, Inside, Look, Dials, Meter, Peek, Late } {
     // While the bar is being put together its islands are only looked at.
@@ -634,10 +642,10 @@ priv fn press(mut b: Bar, x: f64) {
     if opens_here(b) { b.goo.pulse(x, 0.35); return }
     b.goo.pulse(x, 1.0)
     b.goo.hit(x, 170.0)
-    if b.goo.glass.to < 0.5 && lo_lively(b) { b.fluid.splash(x, b.goo.y - HALF, 26) }
+    if b.goo.glass.to < 0.5 && lo_lively(b) { b.fluid.splash(x, b.goo.y - HALF, 26); b.waves.push(x, -260.0 * LIQUIDS[liquid_of(b.conf)].swing.lifts) }
 }
 
-priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || b.apps.any({ a => !a.grow.rests() || !a.plate.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || br_moving(b) || pl_moving(b) || switch_moves(b) }
+priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || !b.waves.rests() || b.apps.any({ a => !a.grow.rests() || !a.plate.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || br_moving(b) || pl_moving(b) || switch_moves(b) }
 priv fn step(mut b: Bar, dt: f64, vx: f64) {
     if b.lo.still { lo_settle(mut b) }
     sink_step(mut b, dt)
@@ -659,9 +667,10 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
         let hand = Hand { x: b.px, y: b.my, vx: b.pace }
         if b.goo.torn { b.fluid.tear(b.goo.cut_x, b.goo.cut_y, b.goo.end_x, b.goo.end_y) }
         b.fluid.stir(hand, top, b.goo.stuck && above <= 4.0, dt)
-        let (x, speed) = b.fluid.step(b.goo.blobs, top, dt * LIQUIDS[liquid_of(b.conf)].falls)
+        let (x, speed) = b.fluid.step(b.goo.blobs, top, dt)
+        waves_step(mut b, dt, (x, speed))
         if speed > 260.0 && b.goo.beat_t > 0.3 { b.goo.pulse(x, 0.3); b.goo.hit(x, 70.0) }
-    } else { b.fluid.drops.clear() }
+    } else { b.fluid.drops.clear(); b.waves.still() }
     b.goo.torn = false
     let (pace, hold) = (lo_pace(b), lo_hold(b))
     for a in mut b.apps { a.grow.z = hold; a.grow.step(dt, pace); a.plate.step(dt, pace); a.slide.step(dt, pace); if a.hop > 0.0 { a.hop = std.f64.max(0.0, a.hop - dt) } }
@@ -758,6 +767,11 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     if b.tray_moves { top = std.f64.max(std.f64.min(top, b.my - 20.0), 0.0) }
     b.goo.numbers(mut v, panel)
     v[55] = liquid_of(b.conf).to_f32()
+    if b.goo.glass.x > 0.01 {
+        let (gr, gg, gb, _) = GLASSES[glass_of(b.conf)]
+        if b.op.own != 0u32 { let (r, g, c) = op_dye(b.op.own); set_four(mut v, 252, 0.35 + r * 1.1, 0.35 + g * 1.1, 0.35 + c * 1.1, 1.0) } else if glass_of(b.conf) > 0 { set_four(mut v, 252, gr, gg, gb, 1.0) }
+    }
+    b.waves.numbers(mut v, 256)
     br_numbers(b, mut v)
     v[78] = b.conf.colour.to_f32()
     v[79] = if b.s.light { 1.0f32 } else { 0.0f32 }

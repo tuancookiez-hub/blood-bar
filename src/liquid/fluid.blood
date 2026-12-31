@@ -15,9 +15,13 @@ priv const MOST: u64 = 320
 /// How far drops feel each other, and how far each one reaches in the picture.
 priv const REACH: f64 = 11.0
 priv const SIZE: f64 = 11.0
-priv const WEIGHT: f64 = 1150.0
 
-pub struct Fluid { drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64, down: bool }
+/// How drops fly: what pulls them down, what the air holds back, how they hold together and keep apart, how much of a fall they bounce back,
+/// and how many jump out at a click, and how fast.
+@derive(Copy)
+pub struct Spill { weight: f64 = 1150.0, air: f64 = 0.8, hold: f64 = 1700.0, apart: f64 = 5200.0, bounce: f64 = 0.0, burst: f64 = 1.0, spray: f64 = 1.0 }
+
+pub struct Fluid { flow: Spill = Spill {}, drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64, down: bool }
 
 /// Where the pointer is, and how fast it moves.
 @derive(Copy)
@@ -36,9 +40,10 @@ pub fn Fluid.pour(mut f: Fluid, x: f64, y: f64, vx: f64, vy: f64) { if f.drops.l
 
 /// A click: drops jump out of the bar around `x`.
 pub fn Fluid.splash(mut f: Fluid, x: f64, y: f64, count: u64) {
-    for _ in 0..count {
+    let k = f.flow.spray
+    for _ in 0..std.f64.max(count.to_f64() * f.flow.burst, 1.0).to_u64() {
         let (side, up) = (f.chance() * 2.0 - 1.0, f.chance())
-        f.pour(x + side * 13.0, y + 2.0 - f.chance() * 4.0, side * 190.0, -120.0 - 330.0 * up * (1.0 - 0.5 * side * side))
+        f.pour(x + side * 13.0, y + 2.0 - f.chance() * 4.0, side * 190.0 * k, (-120.0 - 330.0 * up * (1.0 - 0.5 * side * side)) * k)
     }
 }
 /// A piece came off the bar, from (x0, y0) up to (x1, y1), with most of it at the tip.
@@ -73,8 +78,8 @@ pub fn Fluid.step(mut f: Fluid, blobs: Vec<Blob>, y: f64, dt: f64) -> (f64, f64)
         while i < f.drops.len() {
             let p = f.drops[i]
             // Under a bar at the top it falls away from it.
-            p.vy = p.vy + (if f.down { -0.6 * WEIGHT } else { WEIGHT }) * d
-            let k = 1.0 - 0.8 * d
+            p.vy = p.vy + (if f.down { -0.6 * f.flow.weight } else { f.flow.weight }) * d
+            let k = 1.0 - f.flow.air * d
             p.vx = p.vx * k
             p.vy = p.vy * k
             p.x = p.x + p.vx * d
@@ -82,6 +87,8 @@ pub fn Fluid.step(mut f: Fluid, blobs: Vec<Blob>, y: f64, dt: f64) -> (f64, f64)
             let home = false
             for b in blobs { if std.f64.abs(p.x - b.x) < b.half - 6.0 && p.y > y + 3.0 { home = true } }
             if home && p.vy > hit.1 { hit = (p.x, p.vy) }
+            // A bead jumps again, lower each time.
+            if home && f.flow.bounce > 0.0 && p.vy > 170.0 { p.vy = -p.vy * f.flow.bounce; p.y = y + 2.0; home = false }
             f.drops[i] = p
             if (home && p.vy >= 0.0) || p.y > y + 90.0 || (f.down && p.y < f.top + 12.0) || p.y != p.y { let last = f.drops.len() - 1; f.drops[i] = f.drops[last]; f.drops.truncate(last) } else { i = i + 1 }
         }
@@ -127,7 +134,7 @@ fn Fluid.share(mut f: Fluid, dt: f64) {
                 let q = 1.0 - r / REACH
                 let (ux, uy) = if r > 0.01 { (dx / r, dy / r) } else { (0.0f64, 1.0f64) }
                 // Too few neighbours pull, too many push.
-                let push = std.f64.clamp((1700.0 * (a.crowd + b.crowd - 5.0) * q + 5200.0 * (a.near + b.near) * q * q) * dt * 0.5, -60.0, 60.0)
+                let push = std.f64.clamp((f.flow.hold * (a.crowd + b.crowd - 5.0) * q + f.flow.apart * (a.near + b.near) * q * q) * dt * 0.5, -60.0, 60.0)
                 let mix = std.f64.min(0.45, 20.0 * dt * q)
                 let (mx, my) = ((b.vx - a.vx) * mix, (b.vy - a.vy) * mix)
                 f.drops[i].vx = a.vx + mx - ux * push

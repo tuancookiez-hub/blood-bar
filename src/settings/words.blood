@@ -541,6 +541,7 @@ priv const WORDS_ES: Vec<(str, str)> = [
     ("In the panel of the clock", "En el panel del reloj"),
     ("Appointment", "Cita"),
     ("Needs Show notifications", "Necesita Mostrar notificaciones"),
+    ("Clear|Red|Blue|Green|Violet", "Claro|Rojo|Azul|Verde|Violeta"),
 ]
 priv const WORDS_PT: Vec<(str, str)> = [
     ("General", "Geral"),
@@ -1082,6 +1083,7 @@ priv const WORDS_PT: Vec<(str, str)> = [
     ("In the panel of the clock", "No painel do relógio"),
     ("Appointment", "Compromisso"),
     ("Needs Show notifications", "Requer Mostrar notificações"),
+    ("Clear|Red|Blue|Green|Violet", "Claro|Vermelho|Azul|Verde|Violeta"),
 ]
 priv const WORDS_DE: Vec<(str, str)> = [
     ("General", "Allgemein"),
@@ -1623,6 +1625,7 @@ priv const WORDS_DE: Vec<(str, str)> = [
     ("In the panel of the clock", "Im Bereich der Uhr"),
     ("Appointment", "Termin"),
     ("Needs Show notifications", "Braucht Benachrichtigungen anzeigen"),
+    ("Clear|Red|Blue|Green|Violet", "Klar|Rot|Blau|Grün|Violett"),
 ]
 priv const WORDS_FR: Vec<(str, str)> = [
     ("General", "Général"),
@@ -2164,6 +2167,7 @@ priv const WORDS_FR: Vec<(str, str)> = [
     ("In the panel of the clock", "Dans le volet de l'horloge"),
     ("Appointment", "Rendez-vous"),
     ("Needs Show notifications", "Nécessite Afficher les notifications"),
+    ("Clear|Red|Blue|Green|Violet", "Clair|Rouge|Bleu|Vert|Violet"),
 ]
 priv const WORDS_JA: Vec<(str, str)> = [
     ("General", "全般"),
@@ -2705,6 +2709,7 @@ priv const WORDS_JA: Vec<(str, str)> = [
     ("In the panel of the clock", "時計のパネル内"),
     ("Appointment", "予定"),
     ("Needs Show notifications", "[通知を表示] をオンにする必要があります"),
+    ("Clear|Red|Blue|Green|Violet", "透明|赤|青|緑|紫"),
 ]
 priv const WORDS_KO: Vec<(str, str)> = [
     ("General", "일반"),
@@ -3246,6 +3251,7 @@ priv const WORDS_KO: Vec<(str, str)> = [
     ("In the panel of the clock", "시계 패널에 표시"),
     ("Appointment", "일정"),
     ("Needs Show notifications", "\u{201C}알림 표시\u{201D}가 필요합니다"),
+    ("Clear|Red|Blue|Green|Violet", "투명|빨강|파랑|초록|보라"),
 ]
 priv const WORDS_RU: Vec<(str, str)> = [
     ("General", "Общие"),
@@ -3787,6 +3793,7 @@ priv const WORDS_RU: Vec<(str, str)> = [
     ("In the panel of the clock", "В окне часов"),
     ("Appointment", "Встреча"),
     ("Needs Show notifications", "Нужно включить Показывать уведомления"),
+    ("Clear|Red|Blue|Green|Violet", "Прозрачное|Красное|Синее|Зелёное|Фиолетовое"),
 ]
 /// `text` in one of them, or as it is.
 priv fn word_in(at: u64, text: str) -> str {

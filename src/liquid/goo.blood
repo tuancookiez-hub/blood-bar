@@ -70,6 +70,8 @@ pub struct Goo {
     pace: f64 = 1.0
     // How fast the liquid itself follows. The panels do not wait for it.
     thick: f64 = 1.0
+    // How fast it dries when it is left alone. 0 is never.
+    sets: f64 = 1.0
 }
 
 /// Seconds until blood that is left alone begins to clot, and how long that takes.
@@ -194,11 +196,11 @@ pub fn Goo.step(mut g: Goo, dt: f64) {
 /// Lets time pass for blood that lies still. It dries slowly and is wet again at once.
 pub fn Goo.age(mut g: Goo, dt: f64) {
     if g.alone == 0.0 { g.clot = std.f64.max(0.0, g.clot - dt * 3.0) }
-    else if g.alone > FRESH { g.clot = std.f64.min(1.0, g.clot + dt / CLOTS) }
+    else if g.sets > 0.0 && g.alone > FRESH / g.sets { g.clot = std.f64.min(1.0, g.clot + dt * g.sets / CLOTS) }
     if !g.stuck { g.alone = g.alone + dt }
 }
 /// Is it still changing colour, though nothing moves?
-pub fn Goo.dries(g: Goo) -> bool { !g.stuck && g.clot < 1.0 }
+pub fn Goo.dries(g: Goo) -> bool { g.sets > 0.0 && !g.stuck && g.clot < 1.0 }
 
 pub fn Goo.rests(g: Goo) -> bool {
     g.beat == 0.0 && (!g.stuck || g.clot == 0.0) && g.ax.rests() && g.ay.rests() && g.ar.rests() && g.fx.rests() && g.film.rests() && g.foot.rests() && g.tx.rests() && g.ty.rests() && g.dent.rests() && g.glass.rests() && g.open.rests() && g.side.rests()
@@ -210,7 +212,7 @@ pub fn Goo.top(g: Goo) -> f64 {
 }
 
 /// How many numbers the shader reads.
-pub const NUMBERS: u64 = 252
+pub const NUMBERS: u64 = 324
 /// Where island `i` stands among them. The eighth and the ninth came later.
 priv fn blob_at(i: u64) -> u64 { if i < 7 { 8 + i * 4 } else if i == 7 { 92 } else if i == 8 { 100 } else { 248 } }
 /// The numbers the shader reads, laid out as `Bar` in src/liquid/blood.hlsl. `panel` is x, y, half width, half height.

@@ -141,7 +141,7 @@ priv fn unpin_app(mut b: Bar, key: str) needs { Os, std.Unsafe } {
 // ---- the colour ----
 /// The name in the file, in the settings, and the bright form of it for words and marks. The liquid itself is coloured in src/liquid/blood.hlsl.
 pub const COLOURS: Vec<(str, str, u32)> = [("blood", "Blood", 0xffff5a5cu32), ("ink", "Blue", 0xff6fa8ffu32), ("venom", "Venom", 0xff86dd5cu32), ("violet", "Violet", 0xffc48affu32)]
-priv fn accent(b: Bar, glass: bool) -> u32 { if b.op.bright != 0u32 && (glass || liquid_of(b.conf) == 0) { b.op.bright } else if glass { 0xff8fc7ffu32 } else if liquid_of(b.conf) > 0 { LIQUIDS[liquid_of(b.conf)].accent } else { COLOURS[b.conf.colour].2 } }
+priv fn accent(b: Bar, glass: bool) -> u32 { if b.op.bright != 0u32 && (glass || liquid_of(b.conf) == 0) { b.op.bright } else if glass { GLASSES[glass_of(b.conf)].3 } else if liquid_of(b.conf) > 0 { LIQUIDS[liquid_of(b.conf)].accent } else { COLOURS[b.conf.colour].2 } }
 
 // ---- the network ----
 /// Windows' own counters. The bar itself has no part in what goes over the line.
