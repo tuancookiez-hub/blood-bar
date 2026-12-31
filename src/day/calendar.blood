@@ -54,7 +54,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     let hour = get(b.s.m + 8) & 0xFFFFu32
     let hello = if hour < 5u32 { "Good night" } else if hour < 12u32 { "Good morning" } else if hour < 18u32 { "Good afternoon" } else { "Good evening" }
     let (_, _, day) = today(b.s)
-    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: "${ui_label(b.conf, hello)}${op_name(b)}", note: "$day ${ui_label(b.conf, MONTHS[(month - 1i64).to_u64()])} $year", on: false }]
+    let rows: Vec<Row> = [Row { kind: .Hello, id: 0, text: "${ui_label(b.conf, hello)}${op_name(b)}", note: ui_date(b.conf, day, month, year), on: false }]
     for r in hm_rows(b) { rows.push(r.clone()) }
     let runs = b.timer_ends > 0.0
     if b.conf.see_timer || runs { for r in timer_rows(b) { rows.push(r.clone()) } }
@@ -85,7 +85,7 @@ priv fn calendar_sheet(b: Bar, from: f64) -> Sheet needs { Os, Look, std.Unsafe 
     if !b.conf.see_month { return Sheet { which: .Calendar, rows, wide: 400.0, from } }
     // The month stands beside the rest, unless the screen is too narrow for it.
     let two = if b.s.wide() > 800.0 { rows.len() } else { 0 }
-    rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: "${ui_label(b.conf, MONTHS[(at % 12i64).to_u64()])} ${at / 12i64}", note: "", on: false })
+    rows.push(Row { slot: at.to_u64(), kind: .Head, id: MONTH, text: ui_month(b.conf, at % 12i64 + 1i64, at / 12i64), note: "", on: false })
     rows.push(Row { slot: at.to_u64(), kind: .Month, id: if b.s.side == "" { MONTH_DAYS } else { 0 }, text: month_marks(b, day_number(at / 12i64, at % 12i64 + 1i64, 1i64), month_length(at / 12i64, at % 12i64 + 1i64).to_u64()), note: "", on: false })
     for r in we_under(b) { rows.push(r.clone()) }
     if two > 0 { Sheet { which: .Calendar, rows, wide: 430.0 + MONTH_WIDE, from, two, beside: MONTH_WIDE } } else { Sheet { which: .Calendar, rows, wide: 400.0, from } }

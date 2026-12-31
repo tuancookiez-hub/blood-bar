@@ -6,7 +6,7 @@ x = tried and works, ~ = built, but not all of it tried, ! = built and never tri
 
 ## Rule: local only
 
-The app connects to the internet for one thing, the weather, which is off until the user switches it on. With the weather on, Windows' own `curl.exe` asks open-meteo.com, only while the calendar is open, with nothing but the name you search for or the rough place you chose. No updater, GitHub, online calendars or web addresses as sources, and no tracking.
+The app connects to the internet for two things, the weather and the lyrics, which are off until the user switches them on. With the weather on, Windows' own `curl.exe` asks open-meteo.com, only while the calendar is open, with nothing but the name you search for or the rough place you chose. No updater, GitHub, online calendars or web addresses as sources, and no tracking. The lyrics of a song are off until you switch them on as well: then `curl.exe` sends the title and artist of what plays to lrclib.net.
 - Data comes from Windows and from files on this PC, and stays on this PC.
 - Web searches and links are only handed to the default browser, when the user clicks one.
 - Each release is checked: the program must not contain Windows' internet libraries (winhttp, wininet, ws2_32, urlmon). The build stops if it does.
@@ -177,8 +177,12 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 
 | Done | Feature |
 |---|---|
-| [~] | English or Simplified Chinese for onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers |
-| [~] | Blood and Glass themes |
+| [~] | Nine languages (English, Chinese, Spanish, Portuguese, German, French, Japanese, Korean, Russian) for onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers |
+| [~] | Seven themes: blood, ink, mercury, honey, lava, water and glass. Each liquid moves at its own pace |
+| [~] | Graphics card: how busy it is, its memory and the apps that use it most; off at first |
+| [~] | Stopwatch with laps, beside the clock |
+| [~] | Lyrics of the song from lrclib.net, off at first |
+| [~] | Files dropped on an app of the bar open with it; not with apps from the Store |
 | [x] | Dark and light |
 | [~] | Blurred wallpaper behind the glass, on or off |
 | [~] | Accent colour, typeface, how round it is |

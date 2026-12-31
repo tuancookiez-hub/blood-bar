@@ -186,7 +186,7 @@ priv const DAY_SHOWN: u64 = 3
 priv fn day_rows(b: Bar) -> Vec<Row> {
     let (y, m, d) = date_of(b.picked_day)
     let list = day_list(b, b.picked_day)
-    let rows: Vec<Row> = [Row.title("${ui_label(b.conf, WEEKDAYS[weekday(b.picked_day)])} $d ${ui_label(b.conf, MONTHS[(m - 1i64).to_u64()])} $y"), Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: ui_label(b.conf, if !b.todo.typing { "Click here to add to this day" } else if b.dy.twelve { "dentist 3pm every month, then Enter" } else { "dentist 15:00 every month, then Enter" }), on: false }]
+    let rows: Vec<Row> = [Row.title("${ui_label(b.conf, WEEKDAYS[weekday(b.picked_day)])}, ${ui_date(b.conf, d, m, y)}"), Row { kind: .Field, id: TASK_FIELD, text: b.todo.draft.clone(), note: ui_label(b.conf, if !b.todo.typing { "Click here to add to this day" } else if b.dy.twelve { "dentist 3pm every month, then Enter" } else { "dentist 15:00 every month, then Enter" }), on: false }]
     // The timer needs some of the room.
     let most: u64 = if b.dial_open { 1 } else if b.timer_ends > 0.0 { 2 } else { DAY_SHOWN }
     if list.len() == 0 { rows.push(Row.text(ui_label(b.conf, "Nothing planned"), "")) }

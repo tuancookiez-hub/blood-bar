@@ -6,9 +6,9 @@
 </h1>
 
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
-Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
+Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it ink, mercury, honey, lava, water or clear glass.
 
-One file of 2.8 MB. Free, open source, and it only goes online if you switch the weather on.
+One file of 3.2 MB. Free, open source, and it only goes online if you switch on the weather or the lyrics.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
@@ -59,7 +59,7 @@ The features, and which of them were tried: [FEATURES.md](FEATURES.md).
 
 <h2 id="make-it-yours"><img src="docs/assets/yours.webp" width="100%" alt="Make it yours"></h2>
 
-Choose **English** or **简体中文** on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. Simplified Chinese covers onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers. Other panels and some status messages remain in English.
+Nine languages: English, 简体中文, Español, Português, Deutsch, Français, 日本語, 한국어 and Русский. Choose one on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. The seven newest were not yet read by native speakers, and some smaller texts are still in English. Corrections are welcome: the words are in `src/settings/words.blood`.
 
 The first start puts the bar together with you. Tick an island, and a tendril of blood runs down and forms it. Drag it into any order. To do it again, right-click the bar and choose **Onboarding**.
 
@@ -79,7 +79,7 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 
 <h2 id="local-only"><img src="docs/assets/local.webp" width="100%" alt="Local only"></h2>
 
-**Your things stay on your PC.** No account, no tracking, no updater. The one thing that goes online is the weather, off until you switch it on: Windows' own `curl.exe` asks open-meteo.com while the calendar is open, with nothing but the name you search for or the rough place you chose. The program itself links no network library, and a build that did would not be released. Web searches open in your
+**Your things stay on your PC.** No account, no tracking, no updater. Two things can go online, and both are off until you switch them on. The weather: Windows' own `curl.exe` asks open-meteo.com while the calendar is open, with nothing but the name you search for or the rough place you chose. The lyrics: `curl.exe` sends the title and artist of what plays to lrclib.net. The program itself links no network library, and a build that did would not be released. Web searches open in your
 own browser, and only when you click one.
 
 Off until you switch them on: the weather, reading notifications, mail on the clock, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.

@@ -53,10 +53,11 @@ print(looks)
 for shade in ("dark", "light"):
     l = [looks[shade, k] for k in KEYS]; far = min(sum(abs(a - b) for a, b in zip(l[i], l[j])) for i in range(6) for j in range(i)); say(f"{shade}: no two look the same, the nearest differ by {far}", far >= 8)
 for k in ("en", "zh-cn", "es", "pt", "de", "fr", "ja", "ko", "ru"):
-    begin(f"x motion = quick\nx language = {k}\n", "--settings"); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); left = p[2] - 720
+    begin(f"x motion = quick\nx language = {k}\n", "--settings"); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); right_ = p[2]; left = right_ - 720
     for n in range(12):
         # The first page stands beneath the name of the bar, and each of the others 38 below the one before.
-        click(left + 60, p[1] + 7 + 40 + 15 + 38 * n, .9); ImageGrab.grab(bbox=(left - 10, 330, p[2] + 10, 980)).save(f"{out}/words-{k}-{n}.png")
+        # Each page is as tall as it needs, and the list goes up and down with it.
+        p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); click(left + 60, p[1] + 7 + 40 + 15 + 38 * n, .9); ImageGrab.grab(bbox=(left - 10, 300, right_ + 10, 980)).save(f"{out}/words-{k}-{n}.png")
     subprocess.run([exe, "--quit"]); time.sleep(4); subprocess.Popen([exe, "--try"]); time.sleep(14); w = [b for b in boxes() if b[3] - b[1] < 60][-1]; click((w[0] + w[2]) // 2, w[1] + 24, 2.5); ImageGrab.grab(bbox=(900, 560, 1920, 1040)).save(f"{out}/words-{k}-clock.png")
 say("the bar still runs", "bloodbar.exe" in subprocess.run(["tasklist"], capture_output=True, text=True).stdout)
 subprocess.run([exe, "--quit"]); time.sleep(2); print(bad, "bad"); sys.exit(1 if bad else 0)

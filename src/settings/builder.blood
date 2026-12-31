@@ -140,7 +140,7 @@ priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
         for r in key_rows(b) { rows.push(r.clone()) }
     } else if b.br.step == 1 {
         rows.push(Row.title("Pick your blood"))
-        rows.push(Row.text("Everything stays on this PC. Nothing goes online.", ""))
+        rows.push(Row.text("Everything stays on this PC, unless you switch on weather or lyrics.", ""))
         rows.push(liquid_row(b.conf, BR_LOOK))
         let own = b.conf.get("own colour", "") != ""
         let plain = b.conf.glass || liquid_of(b.conf) == 0
