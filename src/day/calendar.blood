@@ -119,7 +119,6 @@ priv fn choose_calendar(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, std.U
     if id == TURN_ON { b.conf.notes = true; b.inbox.next = 0.0; b.inbox.asked = false; save(b); calendar_again(mut b); return }
     if id == HOW { shut(mut b); let _ = open_as(b.s, "", "ms-settings:privacy-notifications", ""); return }
     if id == CLEAR_ALL { inbox_clear(mut b); b.dy.held.clear(); calendar_again(mut b); return }
-    // Before the messages: every number from LETTER on is taken for one.
     if id == SW_START || id == SW_KNOBS { sw_press(mut b, id, x, w); calendar_again(mut b); return }
     if id >= LETTER {
         if b.px < x + w - 26.0 {

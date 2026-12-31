@@ -1,8 +1,9 @@
 /// The stopwatch. It stands where the timer does while no timer runs, and goes on counting behind one.
 namespace bloodbar
 
-priv const SW_START: u64 = 5040001
-priv const SW_KNOBS: u64 = 5040002
+// From 5000000 on a number belongs to parts.blood, and from LETTER on to a message, so these are among those of the clock.
+priv const SW_START: u64 = 770
+priv const SW_KNOBS: u64 = 771
 /// So many laps are shown.
 priv const SW_LAPS: u64 = 3
 /// `from` is when it began, `held` what it shows while it is paused and below 0 while it runs. `laps` are the times at which a lap ended.
