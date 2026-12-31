@@ -59,7 +59,7 @@ The features, and which of them were tried: [FEATURES.md](FEATURES.md).
 
 <h2 id="make-it-yours"><img src="docs/assets/yours.webp" width="100%" alt="Make it yours"></h2>
 
-Choose **English** or **简体中文** on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. Simplified Chinese covers onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers. Other panels and some status messages remain in English.
+Choose **English**, **简体中文** or **Polski** on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. Polish covers onboarding, the main settings categories, appearance and selected quick settings. Other labels fall back to English. Simplified Chinese covers onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers. Other panels and some status messages remain in English.
 
 The first start puts the bar together with you. Tick an island, and a tendril of blood runs down and forms it. Drag it into any order. To do it again, right-click the bar and choose **Onboarding**.
 

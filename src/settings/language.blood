@@ -442,7 +442,7 @@ priv const UI_ZH: Vec<(str, str)> = [
 ]
 
 // The order here is the picker order. Only the stable code goes into settings.txt.
-priv const LANGUAGES: Vec<(str, str)> = [("en", "English"), ("zh-cn", "简体中文")]
+priv const LANGUAGES: Vec<(str, str)> = [("en", "English"), ("zh-cn", "简体中文"), ("pl", "Polski")]
 
 priv fn language_index(c: Config) -> u64 {
     let code = c.get("language", "en")
@@ -475,6 +475,7 @@ priv fn zh_label(text: str) -> str { translated(UI_ZH, text) }
 priv fn ui_label(c: Config, text: str) -> str {
     match c.get("language", "en") {
         "zh-cn" => zh_label(text),
+        "pl" => translated(UI_PL, text),
         _ => text.clone()
     }
 }

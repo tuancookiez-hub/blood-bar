@@ -177,6 +177,7 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 
 | Done | Feature |
 |---|---|
+| [~] | Polish for onboarding, settings categories, appearance and selected quick settings |
 | [~] | English or Simplified Chinese for onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers |
 | [~] | Blood and Glass themes |
 | [x] | Dark and light |

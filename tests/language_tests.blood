@@ -105,3 +105,12 @@ test "language choices round trip by code and fall back to English" {
     assert c.get("language", "") == "en"
     assert language_index(Config.read(["x language = unknown"])) == 0
 }
+
+test "Polish keeps picker positions and falls back for missing labels" {
+    let c = Config.read(["x language = pl"])
+    assert !chinese(c) && ui_label(c, "Settings") == "Ustawienia"
+    assert ui_label(c, "Back|Done|Next") == "Wstecz|Gotowe|Dalej"
+    assert ui_label(c, language_row(c, PICK_LANGUAGE).text) == "Język / Language"
+    assert ui_label(c, "Unknown") == "Unknown"
+    for (en, pl) in UI_PL { assert en.split("|").len() == pl.split("|").len() }
+}
