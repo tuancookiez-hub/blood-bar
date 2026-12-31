@@ -303,14 +303,16 @@ float4 liquid(float2 p, float2 screen, float3 n, float t, float u, float s, floa
     }
     if (kind == 4) {
         // Lava: a dark crust that is cracked, and glows through where it was touched. Left alone it cools.
-        float heat = saturate(0.30 + 0.85 * touched + 1.3 * hit + 0.9 * thin + 0.55 * u * (1 - dry) - 0.12 * dry);
+        float heat = saturate(0.30 + 0.85 * touched + 1.3 * hit + 0.2 * thin + 0.55 * u * (1 - dry) - 0.12 * dry);
         float rock = noise(p / 7) * 0.5 + noise(p / 2.6) * 0.5, open_ = cracks(p);
         // The cracks stay at the rim and where the pointer is, or nobody could read what stands on it.
         open_ *= max(smoothstep(15, 3, t), max(0.75 * touched * smoothstep(110, 20, abs(p.x - A.x)) * smoothstep(T.y - 8, T.y + 2, p.y), day ? 0.05 : 0.10));
         float3 crust = float3(0.062, 0.050, 0.047) + 0.040 * rock * float3(1, 0.88, 0.82);
         if (day) crust = float3(0.83, 0.80, 0.78) + 0.09 * rock;
         crust += (day ? 0.06 : 0.09) * pow(s, 9) * (0.4 + rock);
-        float glow = saturate(open_ * (0.35 + 1.1 * heat) + pow(saturate(1 - t / 5), 2) * (0.35 + 0.65 * heat) + 0.9 * thin + 0.14 * touched + 0.5 * hit);
+        float glow = saturate(open_ * (0.35 + 1.1 * heat) + pow(saturate(1 - t / 5), 2) * (0.35 + 0.65 * heat) + 0.14 * touched + 0.5 * hit);
+        // A lump in the air is glowing rock with dark skin on it, hottest at its rim.
+        glow = lerp(glow, saturate(0.16 + 0.95 * smoothstep(0.42, 0.68, noise(p / 3.6)) + 0.35 * u), thin);
         // What is drawn out of it is still hot, and so is the hole it leaves.
         if (T.w < T.y + 6) glow = saturate(glow + 0.85 * smoothstep(3, -4, drawn(p)) * smoothstep(T.y + 14, T.y - 6, p.y));
         if (abs(U.z) > 0.4) glow = saturate(glow + 0.09 * abs(U.z) * exp(-pow((p.x - U.y) / 30, 2)) * smoothstep(12, 0, t));
