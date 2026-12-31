@@ -62,12 +62,13 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         if !main { rows.push(Row.text("The rest is in the settings on your main screen", "")) }
     } else if b.page == 1 {
         rows.push(language_row(c, PICK_LANGUAGE))
-        rows.push(pick(PICK_LOOK, "Theme", "Blood|Glass", if c.glass { 1 } else { 0 }))
+        rows.push(liquid_row(c, PICK_LOOK))
         rows.push(pick(PICK_EDGE, "Edge", "Bottom|Top", if c.top { 1 } else { 0 }))
         rows.push(pick(PICK_SHADE, "Light", "Dark|Light|As Windows", c.shade))
         rows.push(card(op_tint_row(b)))
         for r in lo_glass_rows(b) { rows.push(r.clone()) }
-        rows.push(pick(PICK_COLOUR, "Colour", "Blood|Ink|Venom|Violet", if c.get("own colour", "") != "" { 9 } else { c.colour }))
+        // The other liquids have a colour of their own.
+        if c.glass || liquid_of(c) == 0 { rows.push(pick(PICK_COLOUR, "Colour", "Blood|Blue|Venom|Violet", if c.get("own colour", "") != "" { 9 } else { c.colour })) }
         rows.push(pick(PICK_SIZE, "Size", "Small|Normal|Large|Larger", c.size))
         rows.push(card(round_row(c.round)))
         rows.push(card(Row.switch(ALBUM, "Music in the colour of its album", c.album)))
@@ -191,7 +192,6 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
         if at < 0.0 || at >= n.to_f64() { return true }
         let k = at.to_u64()
         if id == PICK_LANGUAGE { set_language(mut b.conf, k); b.stale = true }
-        else if id == PICK_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 } }
         else if id == PICK_SHADE { b.conf.shade = k; let light = k == 1 || (k == 2 && !is_dark(b.s)); b.s.light = light }
         else if id == PICK_EDGE { b.conf.top = k == 1; edge_look(mut b) }
         else if id == PICK_LEFT { b.conf.left = k == 1 }
@@ -206,6 +206,11 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == QUIET { b.conf.quiet = !b.conf.quiet }
     else if id == FILES_ON { b.conf.files = !b.conf.files }
     else if id == VOLUME_KEYS { b.conf.volume = !b.conf.volume }
+    else if id == PICK_LOOK {
+        let p = page_part(side_place(b).panel, b.child.nav)
+        let at = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / (p.half * 2.0 - 36.0), 0.0, 0.999)
+        liquid_take(mut b, (at * (LIQUIDS.len() + 1).to_f64()).to_u64())
+    }
     else if id == PICK_KEYS {
         let p = page_part(side_place(b).panel, b.child.nav)
         let k = std.f64.clamp((b.px - (p.x - p.half + 18.0)) / ((p.half * 2.0 - 36.0) / 4.0), 0.0, 3.0).to_u64()

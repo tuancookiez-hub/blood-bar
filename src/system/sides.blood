@@ -93,6 +93,7 @@ priv fn sync(mut b: Bar) needs { Os, Com, std.Unsafe } {
     b.goo.round = b.conf.round
     size_look(mut b)
     b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 }
+    liquid_feel(mut b)
     let gone = lines_read(b.s, b.home, "unpinned.txt")
     for i in 0..b.apps.len() { if b.gone.contains(b.apps[i].key) && !gone.contains(b.apps[i].key) { b.apps[i].pinned = true } }
     b.gone = gone

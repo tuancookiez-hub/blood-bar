@@ -5,7 +5,7 @@ cbuffer Bar : register(b0) {
     float4 B[8];                     // blobs: centre, half size. The last one is the panel
     float4 A; float4 F;              // the bead (x, y, radius) and the end of the film behind it
     float4 L;                        // free blood: left and top of its grid, distance of its points, 1 when there is any
-    float4 Q;                        // heartbeat: x, seconds, strength
+    float4 Q;                        // heartbeat: x, seconds, strength, and which liquid it is: 0 blood, 1 ink, 2 mercury, 3 honey, 4 lava, 5 water
     float4 N;                        // neck between bar and panel
     float4 T;                        // the piece drawn out of the bar: x of its foot, the bar's edge, x and y of its tip
     float4 U;                        // how far it is drawn out, then where and how deep the bar sinks
@@ -242,6 +242,78 @@ float field(float2 p, out float thin) {
     }
     return d;
 }
+// The other liquids. `t` is how deep inside `p` is, `n` the way the surface looks, `u` 1 at the rim and 0 where it is flat, `s` how much it faces
+// the lamp, `dry` how long it was left alone. Gives the colour and how solid it is.
+float cracks(float2 p) {
+    float2 w = p + 9 * float2(noise(p / 13), noise(p / 13 + 40));
+    float a = abs(2 * noise(w / 24) - 1), b = abs(2 * noise(w / 11 + 17) - 1);
+    return pow(saturate(1 - a), 14) + 0.45 * pow(saturate(1 - b), 16);
+}
+float4 liquid(float2 p, float2 screen, float3 n, float t, float u, float s, float thin, float near, float dry, float hit) {
+    int kind = (int)(Q.w + 0.5);
+    bool day = J.w > 0.5;
+    float low = max(dot(n, normalize(float3(0.36, 0.80, 0.45))), 0), deep = smoothstep(0, 12, t);
+    float touched = near * saturate(A.z / 24);
+    if (kind == 1) {
+        // Ink: black, with a sheen of blue and violet where it turns away, and clouds that drift in it.
+        float cloud = noise(p / float2(74, 21) + 1.4 * noise(p / 33));
+        float3 c = lerp(float3(0.030, 0.034, 0.060), float3(0.010, 0.011, 0.018), deep) + float3(0.018, 0.022, 0.050) * cloud * deep;
+        if (day) c = lerp(float3(0.62, 0.65, 0.74), float3(0.925, 0.932, 0.95), smoothstep(0, 9, t)) - 0.07 * cloud * deep;
+        c += lerp(float3(0.10, 0.16, 0.46), float3(0.30, 0.10, 0.42), 0.5 + 0.5 * n.x) * u * u * (0.35 + 0.65 * low) * (1 - 0.6 * dry);
+        c += float3(0.05, 0.06, 0.16) * (touched + 1.6 * hit);
+        c += float3(0.86, 0.92, 1) * pow(s, 260) * lerp(0.85, 0.25, dry) + float3(0.30, 0.36, 0.62) * pow(s, 24) * 0.16;
+        return float4(c, 0.985);
+    }
+    if (kind == 2) {
+        // Mercury: a mirror. Above is a bright sky, below a dark ground, and in between the horizon.
+        float up = -n.y + 0.10 * sin(p.x / 47 + n.x * 3), sky = smoothstep(-0.10, 0.30, up), ground = smoothstep(0.05, -0.75, up);
+        float3 flat_ = lerp(float3(0.150, 0.160, 0.178), float3(0.112, 0.120, 0.136), smoothstep(T.y, T.y + 48, p.y));
+        float3 c = flat_ + float3(0.62, 0.66, 0.71) * sky * saturate(u * 1.5) + float3(0.24, 0.26, 0.30) * ground * u;
+        c -= 0.10 * smoothstep(0.35, 0.0, abs(up + 0.18)) * u;
+        if (day) c = lerp(float3(0.58, 0.61, 0.66), float3(0.865, 0.88, 0.90), smoothstep(0, 9, t)) + 0.28 * sky * u;
+        // Slow bands, as when something shiny is bent a little.
+        c *= 1 + (day ? 0.03 : 0.10) * sin(p.x / 61 + 2.2 * noise(p / 90)) * deep;
+        c += 0.07 * touched + 0.14 * hit;
+        c += pow(s, 160) * lerp(1.0, 0.55, dry) + 0.20 * pow(s, 18);
+        return float4(c, 0.985);
+    }
+    if (kind == 3) {
+        // Honey: light goes in at the top and gathers at the bottom, and a few bubbles hang in it.
+        float3 c = lerp(float3(0.62, 0.31, 0.030), float3(0.225, 0.098, 0.010), smoothstep(0, 13, t));
+        c += float3(0.34, 0.17, 0.02) * low * low * lerp(1, 0.35, deep) + float3(0.05, 0.022, 0.001) * noise(p / float2(90, 26));
+        if (day) c = lerp(float3(0.93, 0.66, 0.20), float3(0.985, 0.905, 0.70), smoothstep(0, 10, t));
+        float2 cell = floor(p / 46), at = (cell + 0.25 + 0.5 * float2(dice(cell), dice(cell + 7))) * 46;
+        float size = 1.2 + 2.1 * dice(cell + 3), b = length(p - at);
+        if (dice(cell + 11) > 0.62 && t > 6) c += float3(0.50, 0.32, 0.10) * (0.55 * smoothstep(1.1, 0, abs(b - size)) + 0.6 * smoothstep(1.4, 0, length(p - at + size * 0.45))) * (day ? 0.3 : 0.6);
+        c += float3(0.22, 0.11, 0.01) * (thin + touched * 0.6 + hit);
+        c += float3(1, 0.95, 0.80) * pow(s, 120) * 0.85 + float3(1, 0.74, 0.30) * pow(s, 14) * 0.20;
+        return float4(c, 0.97);
+    }
+    if (kind == 4) {
+        // Lava: a dark crust that is cracked, and glows through where it was touched. Left alone it cools.
+        float heat = saturate(0.30 + 0.85 * touched + 1.3 * hit + 0.9 * thin + 0.55 * u * (1 - dry) - 0.12 * dry);
+        float rock = noise(p / 7) * 0.5 + noise(p / 2.6) * 0.5, open_ = cracks(p);
+        // The cracks stay at the rim and where the pointer is, or nobody could read what stands on it.
+        open_ *= max(smoothstep(15, 3, t), max(0.75 * touched * smoothstep(110, 20, abs(p.x - A.x)), day ? 0.05 : 0.10));
+        float3 crust = float3(0.062, 0.050, 0.047) + 0.040 * rock * float3(1, 0.88, 0.82);
+        if (day) crust = float3(0.83, 0.80, 0.78) + 0.09 * rock;
+        crust += (day ? 0.06 : 0.09) * pow(s, 9) * (0.4 + rock);
+        float glow = saturate(open_ * (0.35 + 1.1 * heat) + pow(saturate(1 - t / 5), 2) * (0.35 + 0.65 * heat) + 0.9 * thin + 0.14 * touched + 0.5 * hit);
+        float3 fire = lerp(float3(0.52, 0.045, 0.004), float3(1.0, 0.40, 0.045), smoothstep(0.15, 0.75, glow));
+        fire = lerp(fire, float3(1.0, 0.83, 0.38), smoothstep(0.78, 1.15, glow + 0.2 * heat));
+        return float4(lerp(crust, fire, smoothstep(0.05, 0.62, glow)) + float3(0.16, 0.030, 0.002) * heat * (day ? 0 : 0.55), 0.985);
+    }
+    // Water: what is behind it, bent at the rim, with light that dances on the ground.
+    float2 bend = n.xy * (6 + 26 * u) * S;
+    float3 back = X.z > 0 ? wall.SampleLevel(smooth_, (screen + bend) * X.zw + X.xy, 0).rgb : float3(0.10, 0.22, 0.30);
+    float net = pow(saturate(1 - abs(2 * noise(p / 17 + 1.7 * noise(p / 29)) - 1)), 7) + 0.6 * pow(saturate(1 - abs(2 * noise(p / 9.5 + 30) - 1)), 9);
+    float3 c = lerp(back * float3(0.42, 0.74, 0.86), float3(0.018, 0.105, 0.150), lerp(0.05, 0.50, deep));
+    if (day) c = lerp(back, float3(0.86, 0.955, 0.975), lerp(0.40, 0.80, deep));
+    c += float3(0.10, 0.30, 0.34) * net * deep * (day ? 0.10 : 0.13 + 0.4 * touched + 0.8 * hit);
+    c += float3(0.42, 0.72, 0.80) * u * u * (0.18 + 0.55 * low) + 0.10 * thin;
+    c += pow(s, 240) + float3(0.70, 0.92, 1) * pow(s, 26) * 0.26;
+    return float4(c, X.z > 0 ? 0.985 : 0.88);
+}
 float4 ps(float4 at : SV_Position) : SV_Target {
     float2 p = at.xy / S;
     if (P.x > 0.5) p.y = R.y / S - p.y;
@@ -285,6 +357,8 @@ float4 ps(float4 at : SV_Position) : SV_Target {
     // Another colour: what is red beyond its grey becomes that one, and the light on it stays white.
     if (I.w > 0.5) c = c.g + max(c.r - c.g, 0) * I.rgb;
     else if (J.z > 0.5) c = c.g + max(c.r - c.g, 0) * (J.z < 1.5 ? float3(0.10, 0.36, 1.30) : J.z < 2.5 ? float3(0.26, 0.86, 0.06) : float3(0.66, 0.12, 1.15));
+    float body = 0.985;
+    if (Q.w > 0.5) { float4 other = liquid(p, at.xy, n, t, u, s, thin, near, dry, beat(p)); c = other.rgb; body = other.a; }
     // Carry the album colour up the strand from its foot, even when it leans.
     // Fade above the rim near panels so their contents keep the normal tint.
     if (V.y >= 0) {
@@ -297,16 +371,17 @@ float4 ps(float4 at : SV_Position) : SV_Target {
             float strandMask = 1 - smoothstep(1, 12, drawn(p));
             tint = lerp(foot * strandMask, island, rim);
         }
-        c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * tint);
+        if (Q.w < 0.5) c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * tint);
+        else c = lerp(c, dot(c, float3(0.3, 0.5, 0.2)) * V.yzw * 1.7, 0.6 * tint);
     }
     // By daylight it is pale like plasma, with the colour left at its rim and in thin threads.
-    if (J.w > 0.5) c = lerp(lerp(c * 2.3 + 0.10, float3(0.955, 0.895, 0.885) + 0.05 * pow(s, 60), smoothstep(0.5, 8, t)), c * 2.2, 0.85 * thin);
+    if (J.w > 0.5 && Q.w < 0.5) c = lerp(lerp(c * 2.3 + 0.10, float3(0.955, 0.895, 0.885) + 0.05 * pow(s, 60), smoothstep(0.5, 8, t)), c * 2.2, 0.85 * thin);
     float3 glass = lerp(float3(0.10, 0.13, 0.16), float3(0.045, 0.06, 0.075), smoothstep(0, 12, t)) + float3(0.55, 0.65, 0.72) * exp(-t * 1.1) * (0.25 + 0.4 * max(-g.y, 0));
     if (J.w > 0.5) glass = lerp(float3(0.99, 0.995, 1), float3(0.90, 0.925, 0.945), smoothstep(0, 12, t));
     float clear = lerp(0.30, 0.985, V.x);
     // With blur the wallpaper shines through and nothing sharp does. `at` is a place on the screen, also when the bar is at the top.
     if (X.z > 0) { glass = lerp(wall.SampleLevel(smooth_, at.xy * X.zw + X.xy, 0).rgb, glass, clear); clear = 0.985; }
     c = lerp(c, glass, G);
-    float solid = lerp(0.985, clear, G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
+    float solid = lerp(body, clear, G), m = saturate(0.5 - d * S), shade = 0.42 * exp(-max(d, 0) / 9);
     return float4(saturate(c) * solid * m, lerp(shade, solid, m));
 }

@@ -68,6 +68,8 @@ pub struct Goo {
     round: f64
     // How fast all of it moves.
     pace: f64 = 1.0
+    // How fast the liquid itself follows. The panels do not wait for it.
+    thick: f64 = 1.0
 }
 
 /// Seconds until blood that is left alone begins to clot, and how long that takes.
@@ -177,10 +179,10 @@ pub fn Goo.step(mut g: Goo, dt: f64) {
     // Small steps, so that a slow screen does not make the springs explode.
     let n = std.f64.max(1.0, std.f64.ceil(dt / 0.004))
     for _ in 0..n.to_u64() {
-        let (d, k) = (dt / n, g.pace)
+        let (d, k, q) = (dt / n, g.pace, g.pace * g.thick)
         g.fx.to = g.ax.x
-        g.ax.step(d, k); g.ay.step(d, k); g.ar.step(d, k); g.fx.step(d, k); g.film.step(d, k)
-        g.foot.step(d, k); g.tx.step(d, k); g.ty.step(d, k); g.dent.step(d, k)
+        g.ax.step(d, q); g.ay.step(d, q); g.ar.step(d, q); g.fx.step(d, q); g.film.step(d, q)
+        g.foot.step(d, q); g.tx.step(d, q); g.ty.step(d, q); g.dent.step(d, q)
         if g.pulled { g.foot.x = std.f64.clamp(g.foot.x, g.tx.x - LEAN, g.tx.x + LEAN); g.dent_x = g.foot.x }
         g.open.step(d, k); g.side.step(d, k); g.glass.step(d, k)
     }

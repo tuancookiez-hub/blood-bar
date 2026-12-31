@@ -58,7 +58,8 @@ pub fn lo_point(i: u64, from: i64, long: u64, tiles: bool) -> Option<u64> {
 }
 
 priv fn lo_glass_look(mut b: Bar, now: f64) needs { Os, Com, Shell, LoOs, std.Unsafe } {
-    if !(b.conf.glass || b.goo.glass.x > 0.02) || !b.conf.is_on(LO_KEY_BLUR, true) {
+    // Water shows the wallpaper as well, bent.
+    if !((b.conf.glass || b.goo.glass.x > 0.02) && b.conf.is_on(LO_KEY_BLUR, true) || (!b.conf.glass && liquid_of(b.conf) == WATER)) {
         if b.lo.glass.step != 0 || b.s.wall != 0 { lo_glass_end(mut b); lo_wall_free(mut b.s); b.stale = true }
         return
     }

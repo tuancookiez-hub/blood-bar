@@ -658,7 +658,7 @@ priv fn put_box(at: u64, x: f64, y: f64, w: f64, h: f64) needs { std.Unsafe } { 
 /// The same place in the light look.
 pub fn daylight(c: u32) -> u32 {
     let rgb = c & 0xffffffu32
-    for (dark, light) in [(0xefe6dcu32, 0x2b1214u32), (0xb9a7a0u32, 0x76585au32), (0xffffffu32, 0x4a1014u32), (0x1a0305u32, 0xfff6f2u32), (0xff5a5cu32, 0xc21a20u32), (0x6fa8ffu32, 0x1f5fc4u32), (0x86dd5cu32, 0x35800fu32), (0xc48affu32, 0x8a3fd0u32), (0x8fc7ffu32, 0x1b6fb8u32), (0xffb84du32, 0xa86400u32), (0x0c0406u32, 0xf3dfdau32), (0x10151au32, 0xe8eef2u32), (0x000000u32, 0x7a3030u32)] { if rgb == dark { return (c & 0xff000000u32) | light } }
+    for (dark, light) in [(0xefe6dcu32, 0x2b1214u32), (0xb9a7a0u32, 0x76585au32), (0xffffffu32, 0x4a1014u32), (0x1a0305u32, 0xfff6f2u32), (0xff5a5cu32, 0xc21a20u32), (0x6fa8ffu32, 0x1f5fc4u32), (0x86dd5cu32, 0x35800fu32), (0xc48affu32, 0x8a3fd0u32), (0x8fc7ffu32, 0x1b6fb8u32), (0xffb84du32, 0xa86400u32), (0xa9b8ffu32, 0x3546a8u32), (0xdbe4eeu32, 0x4a5666u32), (0xffc24au32, 0x8f5a00u32), (0xff8a3au32, 0xb8430au32), (0x74dcf6u32, 0x04718fu32), (0x0c0406u32, 0xf3dfdau32), (0x10151au32, 0xe8eef2u32), (0x000000u32, 0x7a3030u32)] { if rgb == dark { return (c & 0xff000000u32) | light } }
     c
 }
 fn Screen.colour(s: Screen, given: u32) needs { Com, std.Unsafe } {
@@ -701,6 +701,8 @@ pub fn Screen.width(mut s: Screen, size: f64, weight: i32, text: str) -> f64 nee
     let_go(l)
     get_f(s.m + 12)
 }
+/// A block in just this colour, also in the light look.
+pub fn Screen.paint(s: Screen, x: f64, y: f64, w: f64, h: f64, r: f64, c: u32) needs { Com, std.Unsafe } { let t = s.clone(); t.light = false; t.block(x, y, w, h, r, c) }
 pub fn Screen.block(s: Screen, x: f64, y: f64, w: f64, h: f64, r: f64, c: u32) needs { Com, std.Unsafe } {
     if s.pen == 0 { return }
     s.colour(c)

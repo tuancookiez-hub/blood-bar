@@ -140,10 +140,11 @@ priv fn br_rows(b: Bar) -> Vec<Row> needs { Shell, std.Unsafe } {
     } else if b.br.step == 1 {
         rows.push(Row.title("Pick your blood"))
         rows.push(Row.text("Everything stays on this PC. Nothing goes online.", ""))
-        rows.push(pick(BR_LOOK, "Theme", "Blood|Glass", if b.conf.glass { 1 } else { 0 }))
+        rows.push(liquid_row(b.conf, BR_LOOK))
         let own = b.conf.get("own colour", "") != ""
-        rows.push(pick(BR_COLOUR, "Colour", "Blood|Ink|Venom|Violet|Own", if own { 4 } else { b.conf.colour }))
-        if own { rows.push(Row { kind: .Hue, id: BR_HUE, text: "", note: "", on: false }) }
+        let plain = b.conf.glass || liquid_of(b.conf) == 0
+        if plain { rows.push(pick(BR_COLOUR, "Colour", "Blood|Blue|Venom|Violet|Own", if own { 4 } else { b.conf.colour })) }
+        if own && plain { rows.push(Row { kind: .Hue, id: BR_HUE, text: "", note: "", on: false }) }
         rows.push(pick(BR_ROUND, "Corners", "Sharp|Soft|Round", if b.conf.round < 9.0 { 0 } else if b.conf.round < 19.0 { 1 } else { 2 }))
     } else if b.br.step == 2 {
         rows.push(Row.title("Build your bar"))
@@ -241,7 +242,7 @@ priv fn br_press(mut b: Bar, _i: u64, id: u64, k: u64) needs { Os, Com, Shell, s
     // From the menu of the bar: the same steps, with everything as it is now.
     if id == BR_EDIT { shut(mut b); b.br.step = 0; b.br.fresh = false; b.op.welcome = b.s.now() + 0.3; return }
     if id == BR_LANGUAGE { set_language(mut b.conf, k) }
-    else if id == BR_LOOK { b.conf.glass = k == 1; b.goo.glass.to = if k == 1 { 1.0 } else { 0.0 } }
+    else if id == BR_LOOK { liquid_take(mut b, k) }
     else if id == BR_COLOUR {
         if k < 4 { b.conf.colour = k; b.conf.put("own colour", "") } else if b.conf.get("own colour", "") == "" { b.conf.put("own colour", BR_FIRST_OWN) }
         op_take(mut b)

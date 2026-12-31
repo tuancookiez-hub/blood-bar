@@ -1,0 +1,65 @@
+/// The liquids the bar can be made of. How each one looks is in blood.hlsl, by its number here. All of them are blood underneath: they
+/// well up, tear and splash alike, but honey takes its time and mercury does not.
+namespace bloodbar
+
+/// `ground` and `edge` are only for its picture in the settings, `accent` is for text and marks. `pace` is how fast it follows the pointer, `falls` how
+/// fast its drops go, `stick` how far it can be drawn out, and `goo` how far it reaches to join itself.
+pub struct Liquid { key: str, name: str, ground: u32, edge: u32, accent: u32, pace: f64, falls: f64, stick: f64, goo: f64 }
+pub const LIQUIDS: Vec<Liquid> = [
+    Liquid { key: "blood", name: "Blood", ground: 0xff3c0103u32, edge: 0xffc8262cu32, accent: 0xffff5a5cu32, pace: 1.0, falls: 1.0, stick: 66.0, goo: 12.0 },
+    Liquid { key: "ink", name: "Ink", ground: 0xff06060cu32, edge: 0xff4a4aa8u32, accent: 0xffa9b8ffu32, pace: 1.15, falls: 1.1, stick: 58.0, goo: 11.0 },
+    Liquid { key: "mercury", name: "Mercury", ground: 0xff262a30u32, edge: 0xffe4eaf0u32, accent: 0xffdbe4eeu32, pace: 1.4, falls: 1.35, stick: 46.0, goo: 16.0 },
+    Liquid { key: "honey", name: "Honey", ground: 0xff4a2204u32, edge: 0xffe8961cu32, accent: 0xffffc24au32, pace: 0.6, falls: 0.55, stick: 96.0, goo: 15.0 },
+    Liquid { key: "lava", name: "Lava", ground: 0xff1c1412u32, edge: 0xffff6a14u32, accent: 0xffff8a3au32, pace: 0.75, falls: 0.7, stick: 74.0, goo: 13.0 },
+    Liquid { key: "water", name: "Water", ground: 0xff0b3344u32, edge: 0xff6cc8dcu32, accent: 0xff74dcf6u32, pace: 1.3, falls: 1.15, stick: 52.0, goo: 10.0 },
+]
+priv const LIQUID_KEY: str = "liquid"
+pub const WATER: u64 = 5
+pub const LIQUIDS_TALL: f64 = 92.0
+
+pub fn liquid_of(c: Config) -> u64 { let key = c.get(LIQUID_KEY, "blood"); for i in 0..LIQUIDS.len() { if LIQUIDS[i].key == key { return i } }; 0 }
+/// Which picture is lit: the glass stands behind the liquids.
+priv fn liquid_chosen(c: Config) -> u64 { if c.glass { LIQUIDS.len() } else { liquid_of(c) } }
+priv fn liquid_take(mut b: Bar, k: u64) {
+    b.conf.glass = k >= LIQUIDS.len()
+    b.goo.glass.to = if b.conf.glass { 1.0 } else { 0.0 }
+    if k < LIQUIDS.len() { b.conf.put(LIQUID_KEY, LIQUIDS[k].key) }
+    liquid_feel(mut b)
+    b.unwritten = true
+    b.stale = true
+}
+/// Also when the settings were read again.
+priv fn liquid_feel(mut b: Bar) {
+    let l = LIQUIDS[liquid_of(b.conf)].clone()
+    b.goo.feel = Feel { goo: l.goo, stick: l.stick }
+    b.goo.thick = l.pace
+}
+
+priv fn liquid_row(c: Config, id: u64) -> Row { Row { kind: .Liquids, id, text: "", note: "Blood|Ink|Mercury|Honey|Lava|Water|Glass", on: false, slot: liquid_chosen(c), card: true } }
+priv fn liquids_draw(mut b: Bar, red: u32, r: Row, x: f64, y: f64, w: f64, k: f64, hover: bool) needs { Com, std.Unsafe } {
+    let (names, round) = (r.note.split("|"), std.f64.clamp(inner_round(b.goo.round, INSET), 4.0, 14.0))
+    let each = w / names.len().to_f64()
+    for i in 0..names.len() {
+        let (cx, wide) = (x + each * i.to_f64() + 4.0, each - 8.0)
+        let (ground, edge) = if i < LIQUIDS.len() { (LIQUIDS[i].ground, LIQUIDS[i].edge) } else { (0xff39424au32, 0xffb8c8d4u32) }
+        let over = hover && b.px >= cx - 4.0 && b.px < cx + wide + 4.0
+        if i == r.slot { b.s.block(cx - 3.0, y + 7.0, wide + 6.0, 56.0, round + 3.0, fade(red, k)) }
+        else if over { b.s.block(cx - 3.0, y + 7.0, wide + 6.0, 56.0, round + 3.0, fade(0x40ffffffu32, k)) }
+        // Its own colours, also by daylight: this is a picture of it.
+        b.s.paint(cx, y + 10.0, wide, 50.0, round, fade(edge, k))
+        b.s.paint(cx + 2.0, y + 12.5, wide - 4.0, 45.5, std.f64.max(round - 2.0, 2.0), fade(ground, k))
+        b.s.paint(cx + 9.0, y + 16.0, wide - 18.0, 2.5, 1.2, fade(0xb0ffffffu32, k))
+        b.s.write(cx - 4.0, y + 65.0, each, 20.0, 12.5, if i == r.slot { 600i32 } else { 400i32 }, 1i32, fade(if i == r.slot { red } else { BONE }, k), names[i])
+    }
+}
+
+test "a liquid is known by its name, and an unknown one is blood" {
+    let c = Config.new()
+    assert liquid_of(c) == 0 && liquid_chosen(c) == 0
+    c.put("liquid", "honey")
+    assert liquid_of(c) == 3 && liquid_of(Config.read(c.lines())) == 3
+    c.glass = true
+    assert liquid_chosen(c) == LIQUIDS.len()
+    c.put("liquid", "jam")
+    assert liquid_of(c) == 0
+}

@@ -194,6 +194,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
     }
     b.goo.round = b.conf.round
     if b.conf.glass { b.goo.glass.put(1.0); b.goo.glass.to = 1.0 }
+    liquid_feel(mut b)
     size_look(mut b)
     resize(mut b)
     look_at_windows(mut b)
@@ -205,9 +206,9 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
 }
 priv fn resize(mut b: Bar) {
     let y = b.s.tall() - GAP - HALF
-    let (glass, feel, open, side, flesh, pool, round) = (b.goo.glass, b.goo.feel, b.goo.open, b.goo.side, b.goo.flesh, b.goo.pool, b.goo.round)
+    let (glass, feel, thick, open, side, flesh, pool, round) = (b.goo.glass, b.goo.feel, b.goo.thick, b.goo.open, b.goo.side, b.goo.flesh, b.goo.pool, b.goo.round)
     let flat = b.goo.flat
-    b.goo = Goo { glass, feel, open, side, flesh, pool, flat, round, ..Goo.new(y) }
+    b.goo = Goo { glass, feel, thick, open, side, flesh, pool, flat, round, ..Goo.new(y) }
     b.fluid = Fluid.new(b.s.wide() / 2.0, y - HALF)
     b.fluid.down = b.s.flip
     sink_to(mut b, y + b.sink.x * SUNK)
@@ -465,7 +466,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
-        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue || row_of(b, i).kind is .Limit || row_of(b, i).kind is .Mail) { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue || row_of(b, i).kind is .Limit || row_of(b, i).kind is .Mail || row_of(b, i).kind is .Liquids) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }
@@ -657,7 +658,7 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
         let hand = Hand { x: b.px, y: b.my, vx: b.pace }
         if b.goo.torn { b.fluid.tear(b.goo.cut_x, b.goo.cut_y, b.goo.end_x, b.goo.end_y) }
         b.fluid.stir(hand, top, b.goo.stuck && above <= 4.0, dt)
-        let (x, speed) = b.fluid.step(b.goo.blobs, top, dt)
+        let (x, speed) = b.fluid.step(b.goo.blobs, top, dt * LIQUIDS[liquid_of(b.conf)].falls)
         if speed > 260.0 && b.goo.beat_t > 0.3 { b.goo.pulse(x, 0.3); b.goo.hit(x, 70.0) }
     } else { b.fluid.drops.clear() }
     b.goo.torn = false
@@ -753,6 +754,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
     if b.tip || b.hint.shown { top = std.f64.max(std.f64.min(top, y - HALF - 44.0), 0.0) }
     if b.tray_moves { top = std.f64.max(std.f64.min(top, b.my - 20.0), 0.0) }
     b.goo.numbers(mut v, panel)
+    v[55] = liquid_of(b.conf).to_f32()
     br_numbers(b, mut v)
     v[78] = b.conf.colour.to_f32()
     v[79] = if b.s.light { 1.0f32 } else { 0.0f32 }
