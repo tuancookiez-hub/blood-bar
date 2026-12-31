@@ -91,3 +91,17 @@ test "Chinese weather and tabs distinguish clear skies from clearing data" {
     assert ui_label(c, CLIPS_TABS) == "全部|已固定|链接|代码|图片"
     assert ui_label(c, RESULT_TABS) == "全部|应用|文件|设置|网页"
 }
+
+test "language choices round trip by code and fall back to English" {
+    let c = Config.read([])
+    for i in 0..LANGUAGES.len() {
+        set_language(mut c, i)
+        let saved = Config.read(c.lines())
+        let row = language_row(saved, PICK_LANGUAGE)
+        assert row.slot == i && row.note.split("|")[i] == LANGUAGES[i].1
+        assert ui_label(saved, "missing label") == "missing label"
+    }
+    set_language(mut c, LANGUAGES.len())
+    assert c.get("language", "") == "en"
+    assert language_index(Config.read(["x language = unknown"])) == 0
+}

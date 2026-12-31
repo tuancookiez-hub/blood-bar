@@ -441,38 +441,57 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("Switch on desktop notifications in Gmail to see it here", "在邮箱中开启桌面通知后，新邮件会显示在这里"),
 ]
 
+// The order here is the picker order. Only the stable code goes into settings.txt.
+priv const LANGUAGES: Vec<(str, str)> = [("en", "English"), ("zh-cn", "简体中文")]
+
+priv fn language_index(c: Config) -> u64 {
+    let code = c.get("language", "en")
+    for i in 0..LANGUAGES.len() { if LANGUAGES[i].0 == code { return i } }
+    0
+}
+
 priv fn chinese(c: Config) -> bool { c.get("language", "en") == "zh-cn" }
 
 priv fn set_language(mut c: Config, index: u64) {
-    c.put("language", if index == 1 { "zh-cn" } else { "en" })
+    c.put("language", if index < LANGUAGES.len() { LANGUAGES[index].0.clone() } else { "en" })
 }
 
 priv fn language_row(c: Config, id: u64) -> Row {
-    pick(id, "Language / 语言", "English|简体中文", if chinese(c) { 1 } else { 0 })
+    let choices = ""
+    for (_, name) in LANGUAGES {
+        if !choices.is_empty() { choices.push("|") }
+        choices.push(name)
+    }
+    pick(id, "Language / 语言", choices, language_index(c))
 }
 
-priv fn zh_label(text: str) -> str {
-    if text != "" { for (en, zh) in UI_ZH { if en == text { return zh.clone() } } }
+priv fn translated(labels: Vec<(str, str)>, text: str) -> str {
+    if text != "" { for (en, label) in labels { if en == text { return label.clone() } } }
     text.clone()
 }
 
+priv fn zh_label(text: str) -> str { translated(UI_ZH, text) }
+
 priv fn ui_label(c: Config, text: str) -> str {
-    if chinese(c) { zh_label(text) } else { text.clone() }
+    match c.get("language", "en") {
+        "zh-cn" => zh_label(text),
+        _ => text.clone()
+    }
 }
 
 priv fn ui_row(c: Config, s: Sheet, i: u64) -> Row {
     let r = s.rows[i].clone()
     if !(s.which is .Settings || s.which is .Build || s.which is .Ask || s.which is .BarMenu || s.which is .AppMenu || s.which is .Quick || s.which is .Tiles) { return r }
-    if !chinese(c) { return r }
+    if language_index(c) == 0 { return r }
     if (s.which is .AppMenu || s.which is .BarMenu) && r.kind is .Title { return r }
     if s.which is .Quick {
-        if r.id == QE_OPEN || r.id == BRIGHT || r.id == VOLUME || r.text == "Uses the microphone" || r.text == "Uses the camera" { r.text = zh_label(r.text) }
+        if r.id == QE_OPEN || r.id == BRIGHT || r.id == VOLUME || r.text == "Uses the microphone" || r.text == "Uses the camera" { r.text = ui_label(c, r.text) }
         return r
     }
     // These rows contain user-supplied account or font names.
     let font = r.id == LO_FONT || r.text == "From settings.txt" || r.text == "Not installed"
-    if !(r.id >= OP_SEAT && r.id < OP_SEAT + LIMIT_SLOTS) { r.text = zh_label(r.text) }
-    if !font { r.note = zh_label(r.note) }
+    if !(r.id >= OP_SEAT && r.id < OP_SEAT + LIMIT_SLOTS) { r.text = ui_label(c, r.text) }
+    if !font { r.note = ui_label(c, r.note) }
     r
 }
 
