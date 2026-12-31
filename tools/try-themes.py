@@ -11,7 +11,13 @@ a, b = code.index('NOTE = '), code.index('def say('); exec(code[:a] + code[b:])
 
 
 HOME = os.environ["LOCALAPPDATA"] + "/BloodBar"; os.makedirs(HOME, exist_ok=True)
-def setting(k): return next((l.split(" = ", 1)[1].strip() for l in open(HOME + "/settings.txt", encoding="utf-8") if l.startswith(k + " = ")), None)
+def setting(k):
+    # It cannot be read in the moment the bar puts a new one in its place.
+    for _ in range(20):
+        try: lines = open(HOME + "/settings.txt", encoding="utf-8").read().splitlines(); break
+        except (PermissionError, FileNotFoundError): time.sleep(.1)
+    else: return None
+    return next((l.split(" = ", 1)[1].strip() for l in lines if l.startswith(k + " = ")), None)
 def write(t):
     # The bar may still be putting its own file in place.
     for _ in range(20):
