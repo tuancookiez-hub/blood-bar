@@ -35,7 +35,7 @@ def graphics():
 def stopwatch():
     begin(""); n = len(small()); c = small()[-1]; click((c[0] + c[2]) // 2, c[1] + 24, 2.5); picture("clock"); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1]))
     # Greeting, timer, its lengths and its switch are above it.
-    y = p[1] + 7 + 58 + 28 + 40 + 30 + 17; click(p[0] + 90, y, 4); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); y2 = y - 42; w_ = (464 - 36) / 3
+    y = p[1] + 7 + 58 + 28 + 40 + 30 + 17; click(p[0] + 90, y, 4); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); y2 = y - 3; w_ = (464 - 36) / 3
     click(int(p[0] + 18 + w_ * 1.5), y2, 1.5); picture("stopwatch-lap"); lap = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); say(f"a lap is written under it: {p} -> {lap}", 20 < lap[3] - lap[1] - (p[3] - p[1]) < 36)
     say(f"it starts, and has an island: {n} -> {len(small())}", len(small()) == n + 1); picture("stopwatch-panel"); esc(); time.sleep(3); picture("stopwatch-bar")
     begin(""); click(960, 300, .5)
