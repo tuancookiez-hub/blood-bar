@@ -59,10 +59,12 @@ def lyrics():
     page = os.path.join(out, "song.html"); import math, struct, wave
     with wave.open(os.path.join(out, "song.wav"), "wb") as f: f.setparams((1, 2, 22050, 0, "NONE", "")); f.writeframes(b"".join(struct.pack("<h", int(1500 * math.sin(i / 9))) for i in range(22050 * 214)))
     open(page, "w").write('<title>Trial</title><audio id=a src=song.wav autoplay controls></audio><script>navigator.mediaSession.metadata=new MediaMetadata({title:"Never Gonna Give You Up",artist:"Rick Astley"});a.onloadedmetadata=()=>{a.currentTime=43;a.play()};a.ontimeupdate=()=>navigator.mediaSession.setPositionState({duration:a.duration,position:a.currentTime,playbackRate:1})</script>')
-    begin("x lyrics = on\n"); before = small()
+    begin(""); before = small()
     subprocess.Popen([r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--no-first-run", "--autoplay-policy=no-user-gesture-required", "--window-size=700,400", "--window-position=20,20", f"--user-data-dir={out}\\edge", "file:///" + page.replace("\\", "/")]); time.sleep(20); picture("lyrics-bar")
-    new = [q for q in small() if q[2] - q[0] > 250]; print(before, small()); song = min(new, key=lambda q: abs(q[2] - q[0] - 330))
-    click(song[0] + 100, song[1] + 24, 3); picture("lyrics-panel"); time.sleep(6); picture("lyrics-later"); p = tall(360); say(f"the panel of the song has room for the words: {p}", p is not None and p[3] - p[1] > 250)
+    print(before, small()); song = small()[-2]
+    click(song[0] + 100, song[1] + 24, 3); picture("lyrics-off"); off = tall(360); say(f"the panel of the song opens: {off}", off is not None)
+    say("nothing was asked for before it is switched on", "x lyrics = on" not in open(HOME + "/settings.txt", encoding="utf-8").read())
+    click(off[0] + 60, off[3] - 7 - 34 - 17, 8); say("the row in it switches the lyrics on", "x lyrics = on" in open(HOME + "/settings.txt", encoding="utf-8").read()); picture("lyrics-panel"); time.sleep(6); picture("lyrics-later"); p = tall(360); say(f"the panel of the song has room for the words: {p}", p is not None and p[3] - p[1] > 250)
     say("nothing is left behind", not [f for f in os.listdir(HOME) if f.startswith("lyrics")]); subprocess.run(["taskkill", "/F", "/IM", "msedge.exe"], capture_output=True)
 for n, f in (("graphics", graphics), ("stopwatch", stopwatch), ("files", files), ("lyrics", lyrics)): guard(n, f)
 say("the bar still runs", "bloodbar.exe" in subprocess.run(["tasklist"], capture_output=True, text=True).stdout)
