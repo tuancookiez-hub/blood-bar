@@ -465,7 +465,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
-        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue) { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue || row_of(b, i).kind is .Limit || row_of(b, i).kind is .Mail) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar.
         if y < b.goo.y - HALF { b.goo.aim(x, -9999.0, .None); return }
     }

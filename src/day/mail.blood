@@ -9,20 +9,12 @@ priv const ML: u64 = 5031000
 priv const ML_SWITCH: u64 = ML + 1
 priv const ML_OPEN: u64 = ML + 2
 
-// Standalone Inbox panel row IDs: stay well below LETTER (100000) and OF_PARTS (5001000).
-priv const MAIL_FILTER: u64 = 50001
-priv const MAIL_QUIET: u64 = 50002
-priv const MAIL_PIN: u64 = 50003
-priv const MAIL_ENABLE_NOTES: u64 = 50004
-priv const MAIL_WIN_SETTINGS: u64 = 50005
-priv const MAIL_OPEN_GMAIL: u64 = 50006
-priv const MAIL_OPEN_QQ: u64 = 50007
-priv const MAIL_CLEAR_ALL: u64 = 50008
-priv const MAIL_ITEM: u64 = 50100
 /// As many as the inbox keeps.
 priv const MAIL_MOST: u64 = 60
 priv const MAIL_COUNT_ONLY: str = "mail count only"
 priv const MAIL_PINNED: str = "mail pinned"
+/// Has there ever been one?
+priv const MAIL_CAME: str = "mail came"
 priv const MAIL_NAMES: Vec<str> = ["Gmail", "QQ Mail", "Outlook", "Proton Mail", "Mail"]
 
 pub struct MailEntry {
@@ -36,8 +28,9 @@ pub struct MailEntry {
 }
 
 /// `filter` is the name of the account that is shown, empty for all of them.
-pub struct MailState { filter: str }
-pub fn MailState.new() -> MailState { MailState { filter: "" } }
+/// `gear` shows the settings in the panel, `tabs` is where the accounts stand in it.
+pub struct MailState { filter: str, gear: bool, tabs: Vec<(f64, f64)> }
+pub fn MailState.new() -> MailState { MailState { filter: "", gear: false, tabs: [] } }
 
 priv fn mail_on(b: Bar) -> bool { b.conf.is_on(MAIL_ON, false) }
 priv fn mail_shown(b: Bar) -> bool { b.s.side == "" && mail_on(b) }
@@ -169,18 +162,17 @@ priv fn mail_press(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
 }
 
 // ---- Clock island envelope & count ----
+/// Without a new mail there is only the envelope.
 priv fn mail_wide(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
     if !mail_shown(b) { return 0.0 }
-    let label = "${mail_unread(b)}"
-    18.0 + b.s.width(13.0, 600i32, label) + 10.0
+    let n = mail_unread(b)
+    if n == 0 { 26.0 } else { 18.0 + b.s.width(13.0, 600i32, "$n") + 10.0 }
 }
-
 priv fn mail_write(mut b: Bar, x: f64, y: f64, row: f64, high: f64, red: u32) -> f64 needs { Com, std.Unsafe } {
     if !mail_shown(b) { return x }
     let n = mail_unread(b)
-    let label = "$n"
     b.s.sign(x, y - 8.5, 14.0, if n > 0 { red } else { DIM }, 0xE715u32)
-    b.s.write(x + 18.0, row, 40.0, high, 13.0, 600i32, 0i32, if n > 0 { BONE } else { DIM }, label)
+    if n > 0 { b.s.write(x + 18.0, row, 40.0, high, 13.0, 600i32, 0i32, BONE, "$n") }
     x + mail_wide(mut b)
 }
 
@@ -195,160 +187,19 @@ priv fn mail_center(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
     b.parts[6].0 + PAD + op_power_wide(mut b) + mail_wide(mut b) / 2.0
 }
 
-// ---- Standalone Inbox pop-up ----
-priv fn mail_filter_chips(c: Config, entries: Vec<MailEntry>, accs: Vec<str>) -> str {
-    let out = "${ui_label(c, "All")} (${entries.len()})"
-    for a in accs {
-        let n: u64 = 0
-        for e in entries { if e.provider == a { n = n + 1 } }
-        out.push("|")
-        out.push("${ui_label(c, a)} ($n)")
-    }
+priv fn mail_filter_names(c: Config, entries: Vec<MailEntry>, accs: Vec<str>) -> str {
+    let out = ui_label(c, "All")
+    for a in accs { out.push("|${ui_label(c, a)} ${mail_filtered(entries, a).len()}") }
     out
 }
-
-priv fn mail_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
-    let entries = mail_entries(b)
-    let accs = mail_providers(entries)
-    let (c, chosen, n) = (b.conf.clone(), mail_chosen(accs, b.mail.filter), entries.len())
-    let rows: Vec<Row> = [Row.title(if n > 0 { "${ui_label(c, "Inbox")} ($n)" } else { ui_label(c, "Inbox") })]
-    if !b.conf.notes {
-        rows.push(Row.text(ui_label(c, "Reading notifications is off"), ui_label(c, "The mail needs it")))
-        rows.push(Row.button(MAIL_ENABLE_NOTES, ui_label(c, "Turn it on")))
-    } else if b.inbox.denied {
-        rows.push(Row.text(ui_label(c, "Windows does not allow it"), ""))
-        rows.push(Row { note: "\u{203A}", ..Row.button(MAIL_WIN_SETTINGS, ui_label(c, "Notification settings")) })
-    } else {
-        if accs.len() > 0 {
-            rows.push(Row { kind: .Chips, id: MAIL_FILTER, text: "", note: mail_filter_chips(c, entries, accs), on: false, slot: mail_place(accs, chosen) })
-        }
-        let shown = mail_filtered(entries, chosen)
-        if mail_quiet(b) {
-            rows.push(Row.text(ui_label(c, "Subjects are hidden"), "${shown.len()}"))
-        } else if shown.len() == 0 {
-            rows.push(Row.text(ui_label(c, "Nothing new"), ""))
-            rows.push(Row.text(ui_label(c, "Switch on desktop notifications in your mail first"), ""))
-        } else {
-            let now = date_now(b.s)
-            let cap = std.num.min(shown.len(), 6)
-            for i in 0..cap {
-                let it = shown[i].clone()
-                let title = if it.title != "" { "${it.title}  \u{00B7}  ${ui_label(c, it.provider)}" } else { ui_label(c, it.provider) }
-                let age = if it.at > 0.0 && now >= it.at { now - it.at } else { -1.0 }
-                rows.push(Row { kind: .Letter, id: MAIL_ITEM + i, text: title, note: it.snippet.clone(), on: false, level: age })
-            }
-            if shown.len() > cap { rows.push(Row.text(ui_label(c, "More"), "+${shown.len() - cap}")) }
-        }
-    }
-    rows.push(Row { note: "\u{203A}", ..Row.button(MAIL_OPEN_GMAIL, ui_label(c, "Open Gmail")) })
-    rows.push(Row { note: "\u{203A}", ..Row.button(MAIL_OPEN_QQ, ui_label(c, "Open QQ Mail")) })
-    rows.push(Row.switch(MAIL_QUIET, ui_label(c, "Only the number, hide subjects"), mail_quiet(b)))
-    rows.push(Row.switch(MAIL_PIN, ui_label(c, "Keep this panel open"), mail_pinned(b)))
-    if n > 0 { rows.push(Row.button(MAIL_CLEAR_ALL, ui_label(c, "Clear all mail"))) }
-    Sheet { which: .Mail, rows, wide: 430.0, from }
-}
-
-priv fn mail_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
-    if !is_open(b) || !(b.sheet.which is .Mail) { return }
-    let s = mail_sheet(b, b.sheet.from)
-    b.sheet = move s
-    b.stale = true
-    arrange(mut b)
-}
-
+/// Something came or went.
 priv fn mail_sync_ui(mut b: Bar) needs { Os, Com, std.Unsafe } {
     if !mail_shown(b) { return }
+    if !b.conf.is_on(MAIL_CAME, false) && mail_unread(b) > 0 { b.conf.put(MAIL_CAME, "on"); save(b) }
     b.unwritten = true
     b.stale = true
     arrange(mut b)
     mail_again(mut b)
-}
-
-priv fn mail_open(mut b: Bar, from: f64) needs { Os, Com, Shell, std.Unsafe } {
-    let s = mail_sheet(b, from)
-    show_sheet(mut b, move s)
-}
-
-priv fn choose_mail(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, Keys, Inside, std.Unsafe } {
-    let p = panel_now(b)
-    let (x, w) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0)
-    if id == MAIL_ENABLE_NOTES {
-        b.conf.notes = true
-        save(b)
-        b.inbox.next = 0.0
-        b.inbox.full = 0.0
-        mail_again(mut b)
-        return
-    }
-    if id == MAIL_WIN_SETTINGS {
-        let _ = open_as(b.s, "", "ms-settings:notifications", "")
-        return
-    }
-    if id == MAIL_OPEN_GMAIL {
-        let _ = open_file(b.s, "https://mail.google.com/mail/u/0/#inbox")
-        if !mail_pinned(b) { shut(mut b) }
-        return
-    }
-    if id == MAIL_OPEN_QQ {
-        let _ = open_file(b.s, "https://mail.qq.com/")
-        if !mail_pinned(b) { shut(mut b) }
-        return
-    }
-    if id == MAIL_QUIET {
-        b.conf.flip(MAIL_COUNT_ONLY, false)
-        save(b)
-        mail_again(mut b)
-        return
-    }
-    if id == MAIL_PIN {
-        b.conf.flip(MAIL_PINNED, false)
-        save(b)
-        mail_again(mut b)
-        return
-    }
-    let entries = mail_entries(b)
-    let accs = mail_providers(entries)
-    if id == MAIL_FILTER {
-        let count = (accs.len() + 1).to_f64()
-        let k = ((b.px - x) / (w / count)).to_u64()
-        if k <= accs.len() { b.mail.filter = if k == 0 { "" } else { accs[k - 1].clone() } }
-        mail_again(mut b)
-        return
-    }
-    if id == MAIL_CLEAR_ALL {
-        for e in entries { inbox_drop(mut b, e.id) }
-        b.mail.filter = ""
-        calendar_again(mut b)
-        mail_sync_ui(mut b)
-        return
-    }
-    if id >= MAIL_ITEM && id < MAIL_ITEM + MAIL_MOST {
-        let shown = mail_filtered(entries, mail_chosen(accs, b.mail.filter))
-        let idx = id - MAIL_ITEM
-        if idx < shown.len() {
-            let it = shown[idx].clone()
-            if b.px >= x + w - 26.0 {
-                inbox_drop(mut b, it.id)
-                calendar_again(mut b)
-                mail_sync_ui(mut b)
-            } else {
-                if it.url != "" {
-                    let _ = open_file(b.s, it.url)
-                } else if it.from_app != "" {
-                    let raised = false
-                    for a in b.apps {
-                        if a.id.lower() == it.from_app.lower() && a.first() is .Some(win) {
-                            raise(b, win)
-                            raised = true
-                            break
-                        }
-                    }
-                    if !raised { let _ = open_file(b.s, "shell:AppsFolder\\${it.from_app}") }
-                }
-                if !mail_pinned(b) { shut(mut b) }
-            }
-        }
-    }
 }
 
 test "a notification is mail by its website or its program, never by its text" {

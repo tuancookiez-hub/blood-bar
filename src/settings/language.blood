@@ -424,15 +424,8 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("Turn it on", "开启"),
     ("Windows does not allow it", "Windows 未允许访问"),
     ("Notification settings", "通知设置"),
-    ("Subjects are hidden", "主题已隐藏"),
-    ("Nothing new", "没有新邮件"),
-    ("Switch on desktop notifications in your mail first", "请先在邮箱中开启桌面通知"),
     ("More", "更多"),
-    ("Open Gmail", "打开 Gmail"),
     ("Open QQ Mail", "打开 QQ 邮箱"),
-    ("Only the number, hide subjects", "仅显示数量，隐藏主题"),
-    ("Keep this panel open", "保持面板打开"),
-    ("Clear all mail", "清除所有邮件"),
     ("All", "全部"),
     ("Input device", "输入设备"),
     ("No microphone found", "未找到麦克风"),
@@ -441,6 +434,11 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("An app shows here once it plays something", "应用播放声音后会显示在这里"),
     ("Another output for one app", "为单个应用选择输出设备"),
     ("no data", "暂无数据"),
+    ("Clear all", "全部清除"),
+    ("new", "封新邮件"),
+    ("Hide senders and subjects", "隐藏发件人和主题"),
+    ("No new mail", "没有新邮件"),
+    ("Switch on desktop notifications in Gmail to see it here", "在邮箱中开启桌面通知后，新邮件会显示在这里"),
 ]
 
 priv fn chinese(c: Config) -> bool { c.get("language", "en") == "zh-cn" }

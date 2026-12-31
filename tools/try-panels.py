@@ -42,13 +42,15 @@ def mail_at():
 def mail():
     # One that is still closing takes no press, and these computers are slow.
     for _ in range(3):
-        if panel(430): break
+        if panel(420): break
         click(*mail_at(), 3)
-    return panel(430)
+    return panel(420)
 p = mail(); empty = tall(p); picture("mail-empty"); key(27)
 allowed = ps("[void][Windows.UI.Notifications.Management.UserNotificationListener,Windows.UI.Notifications.Management,ContentType=WindowsRuntime];[Windows.UI.Notifications.Management.UserNotificationListener]::Current.GetAccessStatus()") == "Allowed"
-full = lambda n: 30 + 40 + 54 * n + 34 * 2 + 30 * 2 + 34 + 14
-chip = lambda p, k, of: (int(p[0] + 18 + (p[2] - p[0] - 36) / of * (k + .5)), p[1] + 7 + 30 + 20)
+full = lambda n, tabs=True: 14 + 38 + (38 if tabs else 0) + 54 * n
+knob = lambda p, k: (p[2] - 18 - (9, 39, 92)[k], p[1] + 7 + 19)  # The gear, the pin and clear all.
+line = lambda p, i, tabs=True: p[1] + 7 + 38 + (38 if tabs else 0) + 27 + 54 * i
+chip = lambda p, k: (p[0] + 18 + (18, 74)[k], p[1] + 7 + 38 + 17)  # All, and the account after it.
 d = os.path.join(os.environ["RUNNER_TEMP"], "web"); os.makedirs(d, exist_ok=True)
 open(d + "/i.html", "w").write("<title>Mail</title><script>const q=new URLSearchParams(location.search);Notification.requestPermission().then(p=>{document.title=p;const n=new Notification(q.get('t'),{body:q.get('b')});n.onerror=()=>document.title='error';n.onshow=()=>document.title='shown'})</script>")
 subprocess.run([r"C:\Program Files\Git\usr\bin\openssl.exe", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=mail.google.com", "-addext", "subjectAltName=DNS:mail.google.com", "-keyout", d + "/k.pem", "-out", d + "/c.pem"], capture_output=True)
@@ -61,22 +63,27 @@ def closed():
     for n in ("msedge.exe", "chrome.exe"): subprocess.run(["taskkill", "/F", "/IM", n], capture_output=True)
     time.sleep(2)
 def look(name):
-    if panel(430): key(27); time.sleep(2)
+    if panel(420): key(27); time.sleep(2)
     p = mail(); time.sleep(2); picture(name); return p
 if not allowed: print("notifications are blocked on this computer, the mail is not tried")
 else:
-    web(CHROME, "mail.google.com", "Anna", "Lunch"); p = look("mail-gmail"); say(f"a mail of Gmail in Chrome is in the inbox: {tall(p)} of {full(1)}", tall(p) == full(1))
+    say(f"the empty inbox says how it begins: {empty}", empty == 14 + 38 + 104 + 52)
+    web(CHROME, "mail.google.com", "Anna", "Lunch"); p = look("mail-gmail"); say(f"a mail of Gmail in Chrome is in the inbox, without accounts to choose: {tall(p)} of {full(1, False)}", tall(p) == full(1, False))
     web(EDGE, "mail.qq.com", "Boss", "Friday"); p = look("mail-qq"); say(f"and one of QQ Mail in Edge: {tall(p)} of {full(2)}", tall(p) == full(2))
     web(CHROME, "discord.com", "Alex", "see%20https://mail.google.com/mail/help"); p = look("mail-chat"); say(f"a chat that only names Gmail is not: {tall(p)}", tall(p) == full(2))
-    click(*chip(p, 1, 3), 1.5); p = panel(430); picture("filter-gmail"); one = tall(p); key(27)
+    click(*chip(p, 1), 1.5); p = panel(420); picture("filter-gmail"); one = tall(p); key(27)
     web(EDGE, "mail.qq.com", "Boss2"); p = look("filter-after-qq"); say(f"Gmail stays chosen when QQ Mail gets one: {one}, {tall(p)}", one == tall(p) == full(1))
-    click(*chip(p, 0, 3), 1.2); p = panel(430); say(f"all of them again: {tall(p)}", tall(p) == full(3))
-    y = p[3] - 7 - 34 - 15; click(p[2] - 35, y, 1); click(p[2] - 35, y - 30, 1.5); p = panel(430); picture("mail-count-only"); say(f"pinned and only the number are written down: {setting('x mail pinned')} {setting('x mail count only')}", setting("x mail pinned") == "on" and setting("x mail count only") == "on")
-    say(f"the subjects are gone: {tall(p)}", tall(p) == full(0) + 28)
-    web(CHROME, "mail.google.com", "Secret", "Subject"); p = panel(430); say("pinned it stayed open meanwhile", p is not None); p = p or mail(); y = p[3] - 7 - 34 - 15; click(p[2] - 35, y - 30, 1); p = panel(430) or mail(); click(p[2] - 35, p[3] - 7 - 34 - 15, 1); p = look("mail-four"); say(f"four are there: {tall(p)}", tall(p) == full(4))
-    click(p[2] - 27, p[1] + 7 + 30 + 40 + 14, 2); p = panel(430); say(f"the cross takes one away: {tall(p)}", tall(p) == full(3))
+    click(*chip(p, 0), 1.2); p = panel(420); say(f"all of them again: {tall(p)}", tall(p) == full(3))
+    move((p[0] + p[2]) // 2, line(p, 1)); time.sleep(1); picture("mail-pointed")
+    click(*knob(p, 0), 1.5); p = panel(420); picture("mail-gear"); say(f"the gear shows its settings: {tall(p)}", tall(p) == full(3) + 30)
+    click(p[2] - 35, p[1] + 7 + 38 + 15, 1.5); click(*knob(p, 0), 1.5); p = panel(420); click(*knob(p, 1), 1.5); p = panel(420); picture("mail-hidden")
+    say(f"pinned and hidden are written down: {setting('x mail pinned')} {setting('x mail count only')}, and the gear closes: {tall(p)}", setting("x mail pinned") == "on" and setting("x mail count only") == "on" and tall(p) == full(3))
+    web(CHROME, "mail.google.com", "Secret", "Subject"); p = panel(420); say("pinned it stayed open meanwhile", p is not None); p = p or mail(); click(*knob(p, 1), 1.2); click(*knob(p, 0), 1.2); p = panel(420); click(p[2] - 35, p[1] + 7 + 38 + 15, 1.2); p = look("mail-four"); say(f"four are there: {tall(p)}", tall(p) == full(4))
+    say(f"neither is on any more: {setting('x mail pinned')} {setting('x mail count only')}", setting("x mail pinned") == "off" and setting("x mail count only") == "off")
+    click(p[2] - 18 - 12, line(p, 0), 2); p = panel(420); say(f"the cross takes one away: {tall(p)}", tall(p) == full(3))
     subprocess.run([exe, "--quit"]); time.sleep(4); subprocess.Popen([exe, "--try"]); time.sleep(18); clear(); p = look("mail-after-restart"); say(f"after a restart the rest is still there: {tall(p)}", tall(p) == full(3))
-    click((p[0] + p[2]) // 2, p[3] - 7 - 17, 2); p = panel(430); picture("mail-cleared"); say(f"clear takes them all: {tall(p)}, as with nothing {empty}", tall(p) == empty)
+    click(p[0] + 150, line(p, 0), 3); say("a press on a mail opens it and closes the panel", panel(420) is None); time.sleep(6); closed(); p = look("mail-seen"); say(f"and it counts as seen: {tall(p)}", tall(p) == full(2))
+    click(*knob(p, 2), 2); p = panel(420); picture("mail-cleared"); say(f"clear all takes the rest, and it needs no advice now: {tall(p)}", tall(p) == 14 + 38 + 104)
 closed(); srv.kill(); key(27)
 
 print("---- limits")

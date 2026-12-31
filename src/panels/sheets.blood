@@ -379,7 +379,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
         if k <= 0.0 { y = y + h; continue }
         if s.which is .Preview && (r.kind is .Thumb || r.kind is .Button) && r.id >= PREVIEW && window_calls(b, r.id - PREVIEW) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0xa0ff9d2eu32, k)) }
         if r.card { b.s.block(x - 10.0, y + 2.0, w + 20.0, h - 4.0, inner_round(b.goo.round, INSET), fade(0x14ffffffu32, k)) }
-        if b.hover is .Some(n) && n == i + base && !(r.kind is .Space) && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .WeHours) && !(r.kind is .WeDay) && !(r.kind is .WeFoot) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Homes) && !(r.kind is .Hue) && !(r.kind is .Shelf) && !(r.kind is .Limit) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
+        if b.hover is .Some(n) && n == i + base && !(r.kind is .Space) && !(r.kind is .Pick) && !(r.kind is .Tiles) && !(r.kind is .Walls) && !(r.kind is .Power) && !(r.kind is .Icons) && !(r.kind is .Head) && !(r.kind is .Month) && !(r.kind is .Shots) && !(r.kind is .Chips) && !(r.kind is .Dial) && !(r.kind is .StWeek) && !(r.kind is .WeHours) && !(r.kind is .WeDay) && !(r.kind is .WeFoot) && !(r.kind is .Wide) && !(r.kind is .Small) && !(r.kind is .Fat) && !(r.kind is .Tune) && !(r.kind is .Homes) && !(r.kind is .Hue) && !(r.kind is .Shelf) && !(r.kind is .Limit) && !(r.kind is .Mail) { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x24ffffffu32, k)) }
         match r.kind {
             .Title => {
                 let off = if r.slot != 0 { if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 9.0, 18.0, k) }; 26.0 } else { 0.0 }
@@ -490,6 +490,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
             }
             .Voice => mix_draw(mut b, r, x, y, w, red, k)
             .Limit => limit_row_draw(mut b, r, x, y, w, h, red, k, b.hover is .Some(n) && n == i + base)
+            .Mail => mail_draw(mut b, r, x, y, w, h, red, k, b.hover is .Some(n) && n == i + base)
             .Slider => {
                 let from = slider_from(r)
                 if from > 0.0 { b.s.write(x, y, from, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text) }
