@@ -64,7 +64,12 @@ def lyrics():
     print(before, small()); song = small()[-2]
     click(song[0] + 100, song[1] + 24, 3); picture("lyrics-off"); off = tall(360); say(f"the panel of the song opens: {off}", off is not None)
     say("nothing was asked for before it is switched on", "x lyrics = on" not in open(HOME + "/settings.txt", encoding="utf-8").read())
-    click(off[0] + 60, off[3] - 7 - 34 - 17, 8); say("the row in it switches the lyrics on", "x lyrics = on" in open(HOME + "/settings.txt", encoding="utf-8").read()); picture("lyrics-panel"); time.sleep(6); picture("lyrics-later"); p = tall(360); say(f"the panel of the song has room for the words: {p}", p is not None and p[3] - p[1] > 250)
+    click(off[0] + 60, off[3] - 7 - 34 - 17, 2)
+    # "Show the player" may stand below it.
+    if "x lyrics = on" not in open(HOME + "/settings.txt", encoding="utf-8").read():
+        if not tall(360): click(song[0] + 100, song[1] + 24, 3)
+        off = tall(360); click(off[0] + 60, off[3] - 7 - 34 - 34 - 17, 2)
+    time.sleep(8); say("the row in it switches the lyrics on", "x lyrics = on" in open(HOME + "/settings.txt", encoding="utf-8").read()); picture("lyrics-panel"); time.sleep(6); picture("lyrics-later"); p = tall(360); say(f"the panel of the song has room for the words: {p}", p is not None and p[3] - p[1] > 250)
     say("nothing is left behind", not [f for f in os.listdir(HOME) if f.startswith("lyrics")]); subprocess.run(["taskkill", "/F", "/IM", "msedge.exe"], capture_output=True)
 for n, f in (("graphics", graphics), ("stopwatch", stopwatch), ("files", files), ("lyrics", lyrics)): guard(n, f)
 say("the bar still runs", "bloodbar.exe" in subprocess.run(["tasklist"], capture_output=True, text=True).stdout)

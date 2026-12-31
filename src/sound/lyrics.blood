@@ -103,7 +103,7 @@ priv fn wo_answer(mut b: Bar) needs { Os, Care, std.Unsafe } {
 priv fn wo_rows(_b: Bar, page: u64) -> Vec<Row> { if page != PAGE_MOTION { return [] }; [with_note(Row.switch(WO_SWITCH, "Lyrics of the song", wo_on(_b)), "Sends title and artist of what plays to lrclib.net")] }
 /// In the panel of the song.
 priv fn wo_panel(b: Bar) -> Vec<Row> { if wo_on(b) { [Row { kind: .Lyrics, id: 0, text: "", note: "", on: false }] } else { [Row.button(WO_SWITCH, ui_label(b.conf, "Show the lyrics"))] } }
-priv fn wo_press(mut b: Bar) needs { Os, Com, std.Unsafe } { b.conf.flip(WO_ON, false); b.ly = WoState.new(); new_song(mut b); let now = b.s.now(); mu_again(mut b, now) }
+priv fn wo_press(mut b: Bar) needs { Os, Com, std.Unsafe } { b.conf.flip(WO_ON, false); save(b); b.ly = WoState.new(); new_song(mut b); let now = b.s.now(); mu_again(mut b, now) }
 priv fn wo_draw(mut b: Bar, red: u32, x: f64, y: f64, w: f64, k: f64) needs { Com, std.Unsafe } {
     let each = WO_TALL / (WO_AROUND * 2 + 1).to_f64()
     if b.ly.lines.len() == 0 {
