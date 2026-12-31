@@ -40,7 +40,10 @@ c = wider[0]
 def mail_at():
     q = min(islands(), key=lambda q: abs((q[0] + q[2]) - (c[0] + c[2]))); return q[0] + 14 + 12, (q[1] + q[3]) // 2
 def mail():
-    if not panel(430): click(*mail_at(), 2)
+    # One that is still closing takes no press, and these computers are slow.
+    for _ in range(3):
+        if panel(430): break
+        click(*mail_at(), 3)
     return panel(430)
 p = mail(); empty = tall(p); picture("mail-empty"); key(27)
 allowed = ps("[void][Windows.UI.Notifications.Management.UserNotificationListener,Windows.UI.Notifications.Management,ContentType=WindowsRuntime];[Windows.UI.Notifications.Management.UserNotificationListener]::Current.GetAccessStatus()") == "Allowed"
@@ -58,7 +61,7 @@ def closed():
     for n in ("msedge.exe", "chrome.exe"): subprocess.run(["taskkill", "/F", "/IM", n], capture_output=True)
     time.sleep(2)
 def look(name):
-    if panel(430): key(27)
+    if panel(430): key(27); time.sleep(2)
     p = mail(); time.sleep(2); picture(name); return p
 if not allowed: print("notifications are blocked on this computer, the mail is not tried")
 else:

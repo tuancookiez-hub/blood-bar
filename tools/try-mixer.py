@@ -23,9 +23,10 @@ play = "import sounddevice as s,numpy as n;t=n.arange(48000)/48000;s.play((%s*n.
 two = [subprocess.Popen([os.path.join(os.path.dirname(sys.executable), n), "-c", play % a]) for n, a in (("python.exe", .1), ("pythonw.exe", .4))]; time.sleep(8)
 HOME = os.environ["LOCALAPPDATA"] + "/BloodBar"; os.makedirs(HOME, exist_ok=True); open(HOME + "/settings.txt", "w").write("glass = off\n")
 subprocess.Popen([exe, "--try"]); time.sleep(16); clear(); print("voices", voices(), "all", total())
-i = [b for b in boxes() if b[3] - b[1] < 60 and b[2] - b[0] == 96]; say(f"network, speaker and quick settings have an island: {i}", len(i) == 1)
+i = [b for b in boxes() if b[3] - b[1] < 60 and b[2] - b[0] in (96, 126)]; say(f"network, speaker and quick settings have an island: {i}", len(i) == 1)
 if not i: picture("mix-none"); print(boxes(), bad, "bad"); sys.exit(1)
-i = i[0]; net, loud, quick, y = i[0] + 18, i[0] + 48, i[0] + 78, (i[1] + i[3]) // 2
+# With a microphone it has a sign more here and a row more in the mixer.
+i = i[0]; ear = 50 if i[2] - i[0] == 126 else 0; net, loud, quick, y = i[0] + 18, i[2] - 48, i[2] - 18, (i[1] + i[3]) // 2
 for n, x in (("network", net), ("volume", loud), ("quick", quick)): move(x, y - 1); move(x, y); time.sleep(1.4); picture("tip-" + n)
 clear(); click(quick, y, 2); picture("mix-quick"); q = panel(424); say(f"the sliders open the quick settings: {q}", q is not None)
 # The third of the wide tiles, or wherever it stands, is tried by the picture. Here only the sign itself.
@@ -44,7 +45,7 @@ click(net, y, 2); picture("mix-network"); say("the network opens another panel",
 click(loud, y, 2.5); picture("mix"); p = panel(360); say(f"the speaker opens the mixer: {p}", p is not None)
 if not p: print(boxes(), bad, "bad"); sys.exit(1)
 say("and nothing is silent by that", not total()[1])
-names = ["python.exe", "pythonw.exe"]; x0, x1 = p[0] + 18 + 38, p[2] - 18 - 78; row = lambda k: p[1] + 7 + 30 + 50 + 30 + 50 * k + 34
+names = ["python.exe", "pythonw.exe"]; x0, x1 = p[0] + 18 + 38, p[2] - 18 - 78; row = lambda k: p[1] + 7 + 30 + 50 + ear + 30 + 50 * k + 34
 at = lambda v: int(x0 + (x1 - x0) * v)
 def drag(y, v):
     move(at(.9), y); time.sleep(.2); send(2); time.sleep(.15)
