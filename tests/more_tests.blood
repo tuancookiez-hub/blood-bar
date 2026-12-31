@@ -29,3 +29,15 @@ test "without an AI program its island stays away" {
     assert !limits_empty([("Claude", 0u32, true), ("12%", 0u32, true), ("5h", 0u32, false)])
     assert !limits_empty([("Claude", 0u32, true), ("no data", 0u32, false), ("Codex", 0u32, true), ("4%", 0u32, true)])
 }
+test "limit icons, notes and hover tooltips" {
+    let o = own_accounts("{\"accounts\":[{\"name\":\"Gemini\",\"icon\":\"C:\\\\a.exe\",\"windows\":[{\"label\":\"5h\",\"used\":35.7,\"of\":100,\"minutes\":300,\"resets_at\":\"1000\"}]},{\"name\":\"Nous Portal\",\"icon\":\"C:\\\\h.exe\",\"windows\":[{\"label\":\"wallet\",\"used\":6.72,\"of\":13.74,\"note\":\"$7.01 left ($6.72 spent)\"}]}]}")
+    assert o.len() == 2 && o[0].icon == "C:\\a.exe" && o[0].windows[0].1.minutes == 300.0
+    assert o[1].icon == "C:\\h.exe" && limit_note_of(o[1], 0) == "$7.01 left ($6.72 spent)"
+    let c = Config.new()
+    assert limit_tip_for(c, o[0], 100.0) == "Gemini \u{00B7} 5h 36% (in 15 min)"
+    assert limit_tip_for(c, o[1], 100.0) == "Nous Portal \u{00B7} $7.01 left ($6.72 spent)"
+    assert limit_win_shown(c, "Gemini", "5h")
+    c.flip("win Gemini 5h", true)
+    assert !limit_win_shown(c, "Gemini", "5h") && limit_win_shown(c, "Gemini", "week")
+    assert short_until(900.0) == "15m" && short_until(14400.0) == "4h" && short_until(15000.0) == "4h 10m" && short_until(518400.0) == "6d"
+}

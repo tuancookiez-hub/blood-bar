@@ -98,6 +98,7 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 | [~] | Timer, and focus mode that quiets alerts |
 | [x] | To-do list |
 | [~] | Notification list: open, dismiss, clear all |
+| [~] | Mail on the clock: the notifications of Gmail, QQ Mail, Outlook and mail apps in an inbox of their own, off until switched on |
 | [~] | Month calendar |
 | [~] | Day agenda: add and delete own events |
 | [~] | Calendars from .ics files on this PC (no web addresses) |
@@ -223,7 +224,8 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 | [~] | Own colour: as Windows, or picked from the screen |
 | [~] | Slider for how solid the glass is |
 | [~] | Switches: growing icons, previews, room for the bar, full screen, greeting by name |
-| [~] | Which AI accounts stand on the bar |
+| [~] | Which AI accounts and which of their limits stand on the bar, with icons and tooltips, changed in the panel itself |
+| [~] | Microphone on the bar: how loud, muted, which one |
 
 ## Not possible or left out
 

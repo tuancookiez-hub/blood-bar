@@ -8,7 +8,8 @@ Only the newest version gets fixes.
 - **The program is not signed.** Take it from the [release page](https://github.com/tuancookiez-hub/blood-bar/releases/latest) only, and compare the SHA-256 there with `Get-FileHash`.
 - **It goes online only for the weather, which is off until you switch it on.** With the weather on, Windows' own `curl.exe` asks open-meteo.com, only while the calendar is open, with nothing but the name you search for or the rough place you chose. The answer is read as plain data. The program itself links no network library, and `b.ps1 dist` refuses a build that does. Web searches open in your browser, when you click one.
 - **It can take over keys.** For the Windows key, Alt+Tab and Win+1 to 9 a second process watches the keyboard, each only when you switch it on. It writes nothing down.
-- **Reading private things is off until you switch it on:** notifications, login codes, the clipboard, recent files and screen time. Notifications and what you copied stay in
+- **Reading private things is off until you switch it on:** notifications, login codes, the clipboard, recent files, screen time and the mail on the clock. The mail has no login: it shows the notifications of mail
+  sites and programs, and reads from Windows' own list of notifications on this PC which website each came from. Notifications and what you copied stay in
   memory and are gone when the bar ends. It skips what password managers mark as private.
 - **It never opens the microphone.** With "Microphone beside the speaker" switched on, it reads how loud the microphone is from Windows' own meter: one number
   at a time, with the last second or two of them in memory only. The meter stands still unless another program uses the microphone.

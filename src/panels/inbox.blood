@@ -1,10 +1,10 @@
 /// The notifications of other programs, as Windows hands them out. Only read when the user has switched it on. They stay in memory:
-/// nothing is written down and nothing leaves this computer.
+/// nothing is written down and nothing leaves this computer. `site` is the website a browser showed it for, see day/mail.blood.
 namespace bloodbar
 
 priv const ID_LISTENER: (u64, u64) = (0x4aa34386ff6123cfu64, 0x233bb6e504b83db7u64)
 
-pub struct Letter { id: u64, app: str, from: str, title: str, text: str, at: f64 }
+pub struct Letter { id: u64, app: str, from: str, title: str, text: str, at: f64, site: str = "" }
 pub struct Inbox {
     listener: u64
     // What is waited for: 0 nothing, 1 the permission, 2 the list.
@@ -62,18 +62,20 @@ priv fn letter_from(note: u64, id: u64, m: u64) -> Letter needs { Os, Com, std.U
     Letter { id, app, from, title: if lines.len() > 0 { lines[0].clone() } else { "" }, text, at }
 }
 
-/// When Windows last wrote to its list of notifications: only the time of that file, never what is in it. 0 when it cannot be told.
+/// Where Windows keeps its list of notifications.
+priv fn inbox_file(b: Bar) -> str { "${b.home.split("\\AppData\\")[0]}\\AppData\\Local\\Microsoft\\Windows\\Notifications\\wpndatabase.db" }
+/// When Windows last wrote to that list. 0 when it cannot be told.
 priv fn inbox_stamp(b: Bar) -> u64 needs { Peek, std.Unsafe } {
     let m = b.s.m
-    let _ = put_text(m + 1024, 500, "${b.home.split("\\AppData\\")[0]}\\AppData\\Local\\Microsoft\\Windows\\Notifications\\wpndatabase.db-wal")
+    let _ = put_text(m + 1024, 500, "${inbox_file(b)}-wal")
     if Peek.file(m + 1024, 0i32, m) == 0i32 { return 0 }
     get(m + 20).to_u64() | (get(m + 24).to_u64() << 32)
 }
 /// One step further. Windows tells of changes only to packaged programs, so the bar has a look now and then.
-priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, Peek, std.Unsafe } {
+priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, Peek, Late, std.Unsafe } {
     if b.s.side != "" { return }
     if !b.conf.notes {
-        if b.inbox.list.len() > 0 { b.inbox.list.clear(); calendar_again(mut b) }
+        if b.inbox.list.len() > 0 { b.inbox.list.clear(); calendar_again(mut b); mail_sync_ui(mut b) }
         b.inbox.read = false
         b.inbox.full = 0.0
         return
@@ -122,7 +124,7 @@ priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, Peek, std.Unsafe
     }
     // 1 is allowed.
     let allowed = ask_for(b.inbox.listener, 7, m) & 0xFFFFFFFF == 1
-    if b.inbox.denied == allowed && b.inbox.asked { b.inbox.denied = !allowed; calendar_again(mut b) }
+    if b.inbox.denied == allowed && b.inbox.asked { b.inbox.denied = !allowed; calendar_again(mut b); mail_again(mut b) }
     if !allowed {
         if !b.inbox.asked { b.inbox.asked = true; b.inbox.op = ask_for(b.inbox.listener, 6, m); b.inbox.waits = 1; b.inbox.since = now }
         return
@@ -132,24 +134,33 @@ priv fn inbox_look(mut b: Bar, now: f64) needs { Os, Com, Look, Peek, std.Unsafe
     put_long(m + 512, 0)
     if Com.c2(at(b.inbox.listener, 10), b.inbox.listener, 1, m + 512) >= 0i32 { b.inbox.op = get_long(m + 512); b.inbox.waits = 2; b.inbox.since = now }
 }
-priv fn inbox_read(mut b: Bar, list: u64) needs { Os, Com, Look, std.Unsafe } {
+priv fn inbox_read(mut b: Bar, list: u64) needs { Os, Com, Look, Late, std.Unsafe } {
     let m = b.s.m
     let next: Vec<Letter> = []
     let changed = false
+    // Only the mail needs to know the website.
+    let sites: Vec<(u64, str)> = if mail_on(b) { mail_sites(mut b) } else { [] }
     for i in 0..std.num.min(ask_for(list, 7, m) & 0xFFFFFFFF, 60) {
         let note = item_at(list, i, m)
         if note == 0 { continue }
         let id = ask_for(note, 8, m) & 0xFFFFFFFF
         let known = false
-        for l in b.inbox.list { if l.id == id { next.push(l.clone()); known = true } }
+        let site = ""
+        for (k, s) in sites { if k == id { site = s.clone() } }
+        // Windows may write the website down a moment after it hands the notification out.
+        for l in b.inbox.list { if l.id == id { let old = l.clone(); if old.site == "" && site != "" { old.site = site.clone(); changed = true }; next.push(old); known = true } }
         if !known {
             let l = letter_from(note, id, m)
+            l.site = site
             changed = true
             // A login code is one click from the clipboard, when the user wants that.
             let code = if b.inbox.read && b.conf.codes { find_code("${l.title}  ${l.text}") } else { "" }
             if code != "" { b.notices.push(Notice { title: code.clone(), text: "Login code. Click to copy it", from: "code:$code" }); next.push(l); let_go(note); continue }
             // What was there before is not news.
-            if b.inbox.read && !b.conf.quiet && !b.op.quiet.contains(l.app) && l.title != "" && !dy_waits(mut b) && b.notices.len() < 20 { b.notices.push(Notice { title: l.title.clone(), text: l.text.clone(), from: if l.from == "" { "inbox:" } else { l.from.clone() } }) }
+            let mail = if mail_on(b) { mail_classify(l).0 } else { "" }
+            let hide = mail != "" && mail_quiet(b)
+            let from_tag = if mail != "" { "mail:" } else if l.from == "" { "inbox:" } else { l.from.clone() }
+            if b.inbox.read && !b.conf.quiet && !b.op.quiet.contains(l.app) && l.title != "" && !dy_waits(mut b) && b.notices.len() < 20 { b.notices.push(Notice { title: if hide { ui_label(b.conf, "New mail") } else { l.title.clone() }, text: if hide { mail } else { l.text.clone() }, from: from_tag }) }
             next.push(l)
         }
         let_go(note)
@@ -160,6 +171,7 @@ priv fn inbox_read(mut b: Bar, list: u64) needs { Os, Com, Look, std.Unsafe } {
     next.sort_by { (a: Letter, c: Letter) -> Ordering => if a.at > c.at { .Less } else if a.at < c.at { .Greater } else { .Equal } }
     b.inbox.list = next
     calendar_again(mut b)
+    mail_sync_ui(mut b)
 }
 priv fn inbox_drop(mut b: Bar, id: u64) needs { Com, std.Unsafe } {
     if b.inbox.listener != 0 { let _ = Com.c1(at(b.inbox.listener, 13), b.inbox.listener, id) }

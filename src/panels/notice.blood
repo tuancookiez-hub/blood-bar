@@ -73,6 +73,10 @@ priv fn notice_open(mut b: Bar) needs { Os, Com, Shell, Look, Keys, Inside, std.
         show_sheet(mut b, move s)
         return
     }
+    if from == "mail:" {
+        mail_open(mut b, mail_center(mut b))
+        return
+    }
     if !from.ends_with(":") {
         for a in b.apps { if a.id.lower() == from.lower() && a.first() is .Some(w) { raise(b, w); b.rescan = b.s.now() + 0.1; return } }
         // It has no window now, or hides among the tray icons. Starting it brings it up.

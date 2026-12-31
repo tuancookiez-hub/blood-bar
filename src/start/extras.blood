@@ -28,13 +28,14 @@ pub struct StState {
     gone: Option<StEntry>, gone_name: str, sure: f64
     // Bluetooth: its functions, and the devices with whether each is connected.
     calls: Vec<u64>, tried: bool, paired: Vec<(str, bool)>, paired_next: f64
-    // Limits that were nearly used up.
+    // Limits that were nearly used up, loaded account icons, and their horizontal spans on the bar.
     waits: Vec<StWait>
+    limit_icons: Vec<(str, str)>, limit_spans: Vec<(f64, f64, str)>, limits_edit: bool
     // The day whose programs show, or 0 for today, and the day under the pointer.
     day: i64, over: u64
 }
 pub fn StState.new() -> StState {
-    StState { next: 0.0, recent: [], links: [], queue: [], at: 0, found: [], reads: false, wants: true, was_open: false, entries: [], coming: [], keys: [], key_at: 0, list_at: 0, listing: false, list_next: 0.0, gone: .None, gone_name: "", sure: 0.0, calls: [], tried: false, paired: [], paired_next: 0.0, waits: [], day: 0i64, over: 9 }
+    StState { next: 0.0, recent: [], links: [], queue: [], at: 0, found: [], reads: false, wants: true, was_open: false, entries: [], coming: [], keys: [], key_at: 0, list_at: 0, listing: false, list_next: 0.0, gone: .None, gone_name: "", sure: 0.0, calls: [], tried: false, paired: [], paired_next: 0.0, waits: [], limit_icons: [], limit_spans: [], limits_edit: false, day: 0i64, over: 9 }
 }
 
 /// Once, when the bar starts.

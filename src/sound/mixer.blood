@@ -47,27 +47,57 @@ priv fn mix_pictures(mut b: Bar) needs { Os, Com, std.Unsafe } {
 }
 
 priv fn sound_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Sound }
+priv fn mic_open(b: Bar) -> bool { is_open(b) && b.sheet.which is .Mic }
+priv fn mic_device_name(b: Bar) -> str {
+    for o in b.sound.inputs { if o.id == b.sound.mic_device { return o.name.clone() } }
+    ui_label(b.conf, "Microphone")
+}
+priv fn mic_sheet(b: Bar, from: f64) -> Sheet {
+    let rows: Vec<Row> = [Row.title(ui_label(b.conf, "Microphone"))]
+    if b.ear != "" { rows.push(Row.text(ui_label(b.conf, "Uses the microphone"), b.ear)) }
+    if b.sound.has_mic() {
+        rows.push(Row { kind: .Voice, id: MIC_VOL, text: mic_device_name(b), note: "", on: b.sound.mic_muted, level: b.sound.mic_level, sign: 0xE720u32 })
+    } else {
+        rows.push(Row.text(ui_label(b.conf, "No microphone found"), ""))
+    }
+    if b.sound.inputs.len() > 0 {
+        rows.push(Row.title(ui_label(b.conf, "Input device")))
+        for i in 0..b.sound.inputs.len() { rows.push(Row { note: if b.sound.inputs[i].id == b.sound.mic_device { "\u{2713}" } else { "" }, ..Row.button(INPUT + i, b.sound.inputs[i].name) }) }
+    }
+    rows.push(Row { note: "\u{203A}", ..Row.button(SOUND_SETTINGS, ui_label(b.conf, "Sound settings")) })
+    Sheet { which: .Mic, rows, wide: 360.0, from }
+}
+priv fn mic_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
+    b.sound.voices_next = b.s.now() + 1.5
+    b.sound.find_inputs(b.s)
+    let from = if b.mu.wide >= 1.0 { sound_x(b) - mu_voice_wide(b) } else { sound_x(b) }
+    let s = mic_sheet(b, from)
+    show_sheet(mut b, move s)
+}
 priv fn sound_sheet(b: Bar, from: f64) -> Sheet {
-    let device = "Volume"
+    let device = ui_label(b.conf, "Volume")
     for o in b.sound.outputs { if o.id == b.sound.device { device = o.name.clone() } }
-    let rows: Vec<Row> = [Row.title("Volume"), Row { kind: .Voice, id: VOLUME, text: device, note: "", on: b.sound.muted, level: b.sound.level, sign: b.sound.sign() }, Row.title("Apps")]
+    let rows: Vec<Row> = [Row.title(ui_label(b.conf, "Volume")), Row { kind: .Voice, id: VOLUME, text: device, note: "", on: b.sound.muted, level: b.sound.level, sign: b.sound.sign() }]
+    if b.sound.has_mic() { rows.push(Row { kind: .Voice, id: MIC_VOL, text: mic_device_name(b), note: "", on: b.sound.mic_muted, level: b.sound.mic_level, sign: 0xE720u32 }) }
+    rows.push(Row.title(ui_label(b.conf, "Apps")))
     let n = std.num.min(b.sound.voices.len(), VOICES)
-    if n == 0 { rows.push(Row.text("An app shows here once it plays something", "")) }
+    if n == 0 { rows.push(Row.text(ui_label(b.conf, "An app shows here once it plays something"), "")) }
     for i in 0..n { let v = b.sound.voices[i].clone(); rows.push(Row { kind: .Voice, id: VOICE + i, text: mix_name(b, v), note: "", on: v.muted, level: v.level, slot: mix_slot(b, v), sign: 0xE737u32 }) }
     // With many of both the outputs wait behind a button, so that the panel fits on a small screen.
-    if n + b.sound.outputs.len() > 8 && !b.sound.all { rows.push(Row { note: "\u{203A}", ..Row.button(ALL_OUTS, "Play through") }) }
+    if n + b.sound.outputs.len() > 8 && !b.sound.all { rows.push(Row { note: "\u{203A}", ..Row.button(ALL_OUTS, ui_label(b.conf, "Play through")) }) }
     else {
-        rows.push(Row.title("Play through"))
+        rows.push(Row.title(ui_label(b.conf, "Play through")))
         for i in 0..b.sound.outputs.len() { rows.push(Row { note: if b.sound.outputs[i].id == b.sound.device { "\u{2713}" } else { "" }, ..Row.button(OUTPUT + i, b.sound.outputs[i].name) }) }
     }
-    rows.push(Row { note: "\u{203A}", ..Row.button(APP_OUTS, "Another output for one app") })
-    rows.push(Row { note: "\u{203A}", ..Row.button(SOUND_SETTINGS, "Sound settings") })
+    rows.push(Row { note: "\u{203A}", ..Row.button(APP_OUTS, ui_label(b.conf, "Another output for one app")) })
+    rows.push(Row { note: "\u{203A}", ..Row.button(SOUND_SETTINGS, ui_label(b.conf, "Sound settings")) })
     Sheet { which: .Sound, rows, wide: 360.0, from }
 }
 priv fn sound_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
     b.sound.all = false
     b.sound.voices_next = b.s.now() + 1.5
     b.sound.find_outputs(b.s)
+    b.sound.find_inputs(b.s)
     b.sound.find_voices(b.s)
     mix_pictures(mut b)
     let s = sound_sheet(b, if b.sound.any() { sound_x(b) } else { sliders_x(b) })
@@ -75,11 +105,17 @@ priv fn sound_begin(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
 }
 /// While it is open: who plays now, and how loud each one is at the moment.
 priv fn mix_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
-    if !sound_open(b) { return }
+    if !sound_open(b) && !mic_open(b) { return }
     if now >= b.sound.voices_next && !b.sliding {
         b.sound.voices_next = now + 1.5
+        if mic_open(b) {
+            b.sound.find_inputs(b.s)
+            sound_show(mut b)
+            return
+        }
         let was = [v.name.clone() for v in b.sound.voices]
         b.sound.find_outputs(b.s)
+        b.sound.find_inputs(b.s)
         b.sound.find_voices(b.s)
         // The one that would be pressed must not become another one under the pointer without the mark going too.
         if was != [v.name.clone() for v in b.sound.voices] { b.hover = .None; b.press = -1i64; mix_pictures(mut b) }
@@ -113,18 +149,34 @@ priv fn voice_mute(mut b: Bar, k: u64, on: bool) needs { Os, Com, std.Unsafe } {
 }
 priv fn mix_along(mut b: Bar) needs { Os, Com, std.Unsafe } {
     let v = mix_held(b)
+    if b.slides == MIC_VOL {
+        if std.f64.abs(v - b.sound.mic_level) >= 0.004 || (b.sound.mic_muted && v >= 0.005) { b.sound.mic_set(v); sound_show(mut b) }
+        return
+    }
     if b.slides >= VOICE { let k = b.slides - VOICE; if k < b.sound.voices.len() && std.f64.abs(v - b.sound.voices[k].level) >= 0.004 { voice_set(mut b, k, v) }; return }
     if std.f64.abs(v - b.sound.level) >= 0.004 || (b.sound.muted && v >= 0.005) { b.sound.set(v); sound_show(mut b) }
 }
 priv fn mix_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, red: u32, k: f64) needs { Com, std.Unsafe } {
     let (from, long, sy, ink) = (x + MIX_FROM, w - MIX_FROM - MIX_AFTER, y + 34.0, if r.on { DIM } else { BONE })
-    if r.id == VOLUME { b.s.sign(x + 1.0, y + 14.0, 20.0, fade(red, k), 0xE7F5u32) } else if r.slot != 0 { b.s.icon(r.slot, x, y + 13.0, 24.0, if r.on { k * 0.45 } else { k }) } else { b.s.sign(x + 2.0, y + 15.0, 18.0, fade(ink, k), r.sign) }
+    if r.id == VOLUME { b.s.sign(x + 1.0, y + 14.0, 20.0, fade(red, k), 0xE7F5u32) }
+    else if r.id == MIC_VOL {
+        b.s.sign(x + 2.0, y + 14.0, 19.0, fade(if r.on { DIM } else { red }, k), 0xE720u32)
+        if r.on { b.s.block(x + 1.0, y + 23.0, 21.0, 2.0, 1.0, fade(red, k)) }
+    }
+    else if r.slot != 0 { b.s.icon(r.slot, x, y + 13.0, 24.0, if r.on { k * 0.45 } else { k }) }
+    else { b.s.sign(x + 2.0, y + 15.0, 18.0, fade(ink, k), r.sign) }
     b.s.write(from, y + 5.0, w - MIX_FROM - 30.0, 20.0, 12.5, 400i32, 0i32, fade(ink, k), r.text)
     b.s.block(from, sy - 2.5, long, 5.0, 2.5, fade(0x50efe6dcu32, k))
     if r.level > 0.01 { b.s.block(from, sy - 2.5, std.f64.max(long * r.level, 5.0), 5.0, 2.5, fade(if r.on { DIM } else { red }, k)) }
-    // What it plays just now, inside of how loud it may be.
+    // What it plays or hears just now, inside of how loud it may be.
+    if r.id == MIC_VOL && !r.on && b.mu.heard > 0.0 { let now = long * r.level * std.f64.min(b.mu.heard, 1.0); if now > 5.0 { b.s.block(from, sy - 2.5, now, 5.0, 2.5, fade(0x90efe6dcu32, k)) } }
     if r.id >= VOICE && r.id - VOICE < b.sound.voices.len() && !r.on { let now = long * r.level * b.sound.voices[r.id - VOICE].peak; if now > 5.0 { b.s.block(from, sy - 2.5, now, 5.0, 2.5, fade(0x90efe6dcu32, k)) } }
     b.s.block(from + long * r.level - 7.0, sy - 7.0, 14.0, 14.0, 7.0, fade(ink, k))
     b.s.write(x + w - MIX_AFTER, sy - 11.0, MIX_AFTER - 28.0, 22.0, 12.5, 600i32, 2i32, fade(ink, k), percent(r.level))
-    b.s.sign(x + w - 18.0, sy - 9.0, 14.0, fade(ink, k), sound_sign(r.level, r.on))
+    if r.id == MIC_VOL {
+        b.s.sign(x + w - 18.0, sy - 9.0, 14.0, fade(ink, k), 0xE720u32)
+        if r.on { b.s.block(x + w - 19.0, sy - 1.0, 17.0, 1.8, 0.9, fade(red, k)) }
+    } else {
+        b.s.sign(x + w - 18.0, sy - 9.0, 14.0, fade(ink, k), sound_sign(r.level, r.on))
+    }
 }

@@ -8,7 +8,7 @@
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it clear glass.
 
-One file of 2.7 MB. Free, open source, and it only goes online if you switch the weather on.
+One file of 2.8 MB. Free, open source, and it only goes online if you switch the weather on.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
@@ -82,7 +82,7 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 **Your things stay on your PC.** No account, no tracking, no updater. The one thing that goes online is the weather, off until you switch it on: Windows' own `curl.exe` asks open-meteo.com while the calendar is open, with nothing but the name you search for or the rough place you chose. The program itself links no network library, and a build that did would not be released. Web searches open in your
 own browser, and only when you click one.
 
-Off until you switch them on: the weather, reading notifications, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
+Off until you switch them on: the weather, reading notifications, mail on the clock, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
 The microphone is never opened and nothing is recorded: the bar reads only how loud it is, as one number from Windows, and that moves only while another program uses it.
 If you use Claude Code, the bar reads your limits from its file on this PC.
 Start shows your name and picture, which Windows keeps on this PC.
@@ -98,7 +98,7 @@ There is no updater, so new versions are on the [releases page](https://github.c
 
 | | |
 |---|---|
-| Program | one file, 2.7 MB, nothing beside it |
+| Program | one file, 2.8 MB, nothing beside it |
 | Processor at rest | about 1% of one core |
 | While a message slides in | 20 to 30% of one core, for a second or two |
 

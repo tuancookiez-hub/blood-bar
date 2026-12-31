@@ -87,13 +87,32 @@ pub fn st_ring_lines(level: f64, r: f64) -> Vec<(f64, f64, f64, f64)> {
 priv fn st_ring(b: Bar, cx: f64, cy: f64, level: f64, c: u32) needs { Com, std.Unsafe } {
     for (full, ink) in [(1.0f64, 0x50efe6dcu32), (level, c)] { for (x0, y0, x1, y1) in st_ring_lines(full, ST_RING / 2.0 - 1.5) { b.s.line(cx + x0, cy + y0, cx + x1, cy + y1, 3.0, ink) } }
 }
-/// The island of the limits from `from` on, with rings. Only measures when `red` is 0. Answers where it ends.
+/// The island of the limits from `from` on, with icons and rings or numbers. Only measures when `red` is 0. Answers where it ends.
 priv fn st_plan(mut b: Bar, from: f64, red: u32) -> f64 needs { Com, std.Unsafe } {
-    let (both, x, y, high) = (st_as(b) == 2, from, b.goo.y, HALF * 2.0)
+    let (mode, x, y, high) = (st_as(b), from, b.goo.y, HALF * 2.0)
+    let (rings, both) = (mode > 0, mode == 2)
+    let spans: Vec<(f64, f64, str)> = []
+    let (first, cur_name, cur_start) = (true, "", 0.0f64)
     for (word, c, bold) in b.plan {
         let (size, weight) = if bold { (13.0f64, 600i32) } else { (12.5f64, 400i32) }
-        let level = st_ring_of(word, c, bold)
-        x = x + if bold { 9.0 } else { 4.0 }
+        let head = c == 0u32 && bold
+        let gap = if head { if first { 9.0 } else { 13.0 } } else if bold { 7.0 } else { 4.0 }
+        if head {
+            if cur_name != "" { spans.push((cur_start, x, cur_name.clone())) }
+            cur_name = word.clone()
+            cur_start = x + gap
+            first = false
+        }
+        x = x + gap
+        if head {
+            let slot = limit_slot_of(b, word)
+            if slot != 0 {
+                if red != 0u32 { b.s.icon(slot, x, y - LIMIT_ICON / 2.0, LIMIT_ICON, 1.0) }
+                x = x + LIMIT_ICON
+                continue
+            }
+        }
+        let level = if rings { st_ring_of(word, c, bold) } else { -1.0 }
         if level >= 0.0 {
             if red != 0u32 { st_ring(b, x + ST_RING / 2.0, y, level, c) }
             x = x + ST_RING + 1.0
@@ -103,6 +122,8 @@ priv fn st_plan(mut b: Bar, from: f64, red: u32) -> f64 needs { Com, std.Unsafe 
         if red != 0u32 { b.s.write(x, y - HALF, 140.0, high, size, weight, 0i32, if c == 0u32 { red } else { c }, word) }
         x = x + b.s.width(size, weight, word)
     }
+    if cur_name != "" { spans.push((cur_start, x, cur_name)) }
+    if red != 0u32 { b.st.limit_spans = spans }
     x
 }
 

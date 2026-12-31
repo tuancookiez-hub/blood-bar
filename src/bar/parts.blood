@@ -46,6 +46,7 @@ priv fn parts_rows(b: Bar, page: u64) -> Vec<Row> needs { Shell, std.Unsafe } {
     for r in st_rows(b, page) { out.push(r.clone()) }
     for r in op_rows(b, page) { out.push(r.clone()) }
     for r in we_rows(b, page) { out.push(r.clone()) }
+    for r in mail_rows(b, page) { out.push(r.clone()) }
     out
 }
 /// Which of several choices the pointer is on, in a row of the kind Pick or Chips. Above 90 beside all of them.
@@ -73,6 +74,7 @@ priv fn parts_press(mut b: Bar, i: u64, id: u64) needs { Os, Com, Shell, Care, T
     else if id < 5010000 { hm_press(mut b, i); return }
     else if id < 5011000 { br_press(mut b, i, id, k) }
     else if id >= WE && id < WE + 1000 { we_press(mut b, id) }
+    else if id >= ML && id < ML + 1000 { mail_press(mut b, id) }
     else if id == WINTAB_SWITCH { b.conf.flip(WINTAB, false); save(b); if b.sheet.which is .Build { b.sheet.rows = br_rows(b) } }
     else if id == ZO_ALL { shut(mut b); b.cg.again_at = b.s.now() + 0.25 }
     save(b)

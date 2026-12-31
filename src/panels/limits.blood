@@ -63,7 +63,7 @@ priv fn json_number(all: Vec<(str, str)>, path: str) -> f64 { std.num.parse_f64(
 // ---- accounts ----
 @derive(Copy)
 pub struct Quota { used: f64, ends: f64, minutes: f64 }
-pub struct Account { name: str, windows: Vec<(str, Quota)>, seen: f64 }
+pub struct Account { name: str, windows: Vec<(str, Quota)>, seen: f64, icon: str = "", notes: Vec<str> = [] }
 pub fn span_name(minutes: f64) -> str { if minutes <= 0.0 { "" } else if minutes < 1440.0 { "${(minutes / 60.0 + 0.5).to_u64()}h" } else if minutes < 9000.0 { "${(minutes / 1440.0 + 0.5).to_u64()}d" } else if minutes < 20000.0 { "week" } else { "month" } }
 /// The last limits in the lines of a Codex session.
 pub fn codex_in(lines: Vec<str>, seen: f64) -> Option<Account> {
@@ -86,21 +86,24 @@ pub fn codex_in(lines: Vec<str>, seen: f64) -> Option<Account> {
     }
     .None
 }
-/// The user's own file: `{"accounts":[{"name":"X","windows":[{"label":"week","used":4,"of":10,"resets_at":"2026-12-31T00:00:00Z"}]}]}`.
+/// The user's own file: `{"accounts":[{"name":"X","icon":"...","windows":[{"label":"week","used":4,"of":10,"minutes":10080,"resets_at":"2026-12-31T00:00:00Z","note":"..."}]}]}`.
 pub fn own_accounts(text: str) -> Vec<Account> {
     let (all, out): (Vec<(str, str)>, Vec<Account>) = (flat_json(text), [])
     for i in 0..8u64 {
         let name = json_at(all, "accounts.$i.name")
         if name == "" { break }
-        let a = Account { name, windows: [], seen: 0.0 }
+        let icon = json_at(all, "accounts.$i.icon")
+        let a = Account { name, windows: [], seen: 0.0, icon, notes: [] }
         for k in 0..4u64 {
             let base = "accounts.$i.windows.$k"
             let used = json_number(all, "$base.used")
             if used < 0.0 { break }
             let of = json_number(all, "$base.of")
+            let minutes = std.f64.max(json_number(all, "$base.minutes"), 0.0)
             let when = json_at(all, "$base.resets_at")
             let ends = if when.contains("T") { moment(when) } else { std.f64.max(std.num.parse_f64(when) ?? 0.0, 0.0) }
-            a.windows.push((json_at(all, "$base.label"), Quota { used: std.f64.clamp(used / (if of > 0.0 { of } else { 100.0 }) * 100.0, 0.0, 100.0), ends, minutes: 0.0 }))
+            a.windows.push((json_at(all, "$base.label"), Quota { used: std.f64.clamp(used / (if of > 0.0 { of } else { 100.0 }) * 100.0, 0.0, 100.0), ends, minutes }))
+            a.notes.push(json_at(all, "$base.note"))
         }
         if a.windows.len() > 0 { out.push(a) }
     }
@@ -166,10 +169,13 @@ priv fn limits_look(mut b: Bar, now: f64) needs { Os, Shell, Peek, std.Unsafe } 
     if own != "" { for a in own_accounts(own) { list.push(a.clone()) } }
     b.accounts = list
 }
-/// Those of a plan the user wants to see on the bar: all, the first, or the last.
+priv fn limit_win_shown(c: Config, account: str, label: str) -> bool { label == "" || c.is_on("win $account $label", true) }
+/// Those of a plan the user wants to see on the bar: filtered per window, then all, the first, or the last.
 priv fn shown_windows(b: Bar, a: Account) -> Vec<(str, Quota)> {
-    if b.conf.limits == 0 || a.windows.len() < 2 { return a.windows.clone() }
-    [a.windows[if b.conf.limits == 1 { 0 } else { a.windows.len() - 1 }].clone()]
+    let kept: Vec<(str, Quota)> = []
+    for (name, q) in a.windows { if limit_win_shown(b.conf, a.name, name) { kept.push((name.clone(), q)) } }
+    if b.conf.limits == 0 || kept.len() < 2 { return kept }
+    [kept[if b.conf.limits == 1 { 0 } else { kept.len() - 1 }].clone()]
 }
 priv fn used_words(b: Bar, used: f64) -> str { "${(if b.conf.left { std.f64.max(100.0 - used, 0.0) } else { used } + 0.5).to_u64()}%" }
 priv fn claude_account(b: Bar) -> Account {
@@ -193,4 +199,283 @@ priv fn quota_pace(q: Quota, now: f64, zh: bool) -> str {
         return "${zh_duration(dry - now)}后用完"
     }
     if dry >= q.ends { "lasts" } else { "empty ${until(dry - now)}" }
+}
+
+// ---- account icons, compact popup and hover tooltips ----
+priv const LIMIT_SLOT: u64 = 213
+priv const LIMIT_SLOTS: u64 = 8
+priv const LIMIT_ICON: f64 = 18.0
+priv const LIMIT_WIDE: f64 = 296.0
+priv const LIMIT_OPT_LABEL: f64 = 66.0
+priv const LIMIT_PILL_W: f64 = 38.0
+priv const LIMIT_PILL_GAP: f64 = 4.0
+priv const ON_LIMIT: i64 = 2700
+priv const LIMIT_EDIT: u64 = 620
+priv const LIMIT_AS: u64 = 621
+priv const LIMIT_LEFT: u64 = 622
+priv const LIMIT_SPAN: u64 = 623
+priv const LIMIT_SEAT: u64 = 630
+
+pub fn short_until(seconds: f64) -> str {
+    if seconds <= 0.0 { return "now" }
+    let m = (seconds / 60.0 + 0.5).to_u64()
+    if m < 60 { "${m}m" }
+    else if m < 2880 { let (h, rm) = (m / 60, m % 60); if rm == 0 { "${h}h" } else { "${h}h ${rm}m" } }
+    else { "${m / 1440}d" }
+}
+priv fn limit_card_tall(a: Account) -> f64 {
+    if a.windows.len() == 0 { 32.0 }
+    else if a.windows.len() == 1 { 44.0 }
+    else { 28.0 + 21.0 * a.windows.len().to_f64() }
+}
+priv fn limit_stat(b: Bar, a: Account, i: u64, now: f64) -> str {
+    let note = limit_note_of(a, i)
+    if note != "" { return note }
+    let (_, l) = a.windows[i].clone()
+    if l.ends > 0.0 && now >= l.ends { return ui_label(b.conf, "started over") }
+    let pct = used_words(b, l.used)
+    if b.conf.left { pct.push(if chinese(b.conf) { " 剩" } else { " left" }) }
+    let pace = quota_pace(l, now, chinese(b.conf))
+    if pace != "" && pace != "lasts" && pace != "可用至重置" { return "$pct \u{00B7} ${pace.replace(" h", "h").replace(" min", "m")}" }
+    if l.ends > now {
+        let t = if chinese(b.conf) { zh_duration(l.ends - now) } else { short_until(l.ends - now) }
+        return "$pct \u{00B7} $t"
+    }
+    pct
+}
+priv fn limit_win_pill_x(x: f64, w: f64, n: u64, k: u64) -> f64 {
+    let right = x + w - 42.0
+    let total = n.to_f64() * LIMIT_PILL_W + (n - 1).to_f64() * LIMIT_PILL_GAP
+    right - total + k.to_f64() * (LIMIT_PILL_W + LIMIT_PILL_GAP)
+}
+priv fn limit_opt_at(b: Bar, n: u64) -> u64 {
+    let p = panel_now(b)
+    let px0 = p.x - p.half + 18.0 + LIMIT_OPT_LABEL
+    let pw = p.half * 2.0 - 36.0 - LIMIT_OPT_LABEL
+    std.f64.clamp((b.px - px0) / (pw / n.to_f64()), 0.0, (n - 1).to_f64()).to_u64()
+}
+priv fn choose_claude(mut b: Bar, id: u64) needs { Os, Com, std.Unsafe } {
+    if id == LIMIT_EDIT { b.st.limits_edit = !b.st.limits_edit }
+    else if id == LIMIT_AS { b.conf.put("limits as", "${limit_opt_at(b, 3)}") }
+    else if id == LIMIT_LEFT { b.conf.left = limit_opt_at(b, 2) == 1 }
+    else if id == LIMIT_SPAN { b.conf.limits = limit_opt_at(b, 3) }
+    else if id >= LIMIT_SEAT && id < LIMIT_SEAT + LIMIT_SLOTS {
+        let all = limit_all(b)
+        let idx = id - LIMIT_SEAT
+        if idx < all.len() {
+            let a = all[idx].clone()
+            let on = op_seat(b, a.name)
+            let p = panel_now(b)
+            let (x, w) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0)
+            let hit_pill = false
+            if on && a.windows.len() > 1 {
+                for j in 0..a.windows.len() {
+                    let px = limit_win_pill_x(x, w, a.windows.len(), j)
+                    if b.px >= px && b.px <= px + LIMIT_PILL_W {
+                        let label = a.windows[j].0.clone()
+                        if label != "" { b.conf.flip("win ${a.name} $label", true) }
+                        hit_pill = true
+                        break
+                    }
+                }
+            }
+            if !hit_pill { b.conf.put("seat ${a.name}", if on { "panel" } else { "bar" }) }
+        }
+    } else { return }
+    save(b)
+    plan_refresh(mut b)
+    let s = claude_sheet(b, b.sheet.from)
+    b.sheet = move s
+    b.hover = .None
+    arrange(mut b)
+}
+priv fn limit_row_draw(mut b: Bar, r: Row, x: f64, y: f64, w: f64, h: f64, red: u32, k: f64, hover: bool) needs { Os, Com, std.Unsafe } {
+    let round = std.f64.clamp(inner_round(b.goo.round, INSET), 4.0, 10.0)
+    // Compact single-line segmented option row in Edit mode.
+    if r.id == LIMIT_AS || r.id == LIMIT_LEFT || r.id == LIMIT_SPAN {
+        b.s.write(x, y, LIMIT_OPT_LABEL - 4.0, h, 12.0, 400i32, 0i32, fade(DIM, k), r.text)
+        let names = r.note.split("|")
+        let (px0, pw) = (x + LIMIT_OPT_LABEL, w - LIMIT_OPT_LABEL)
+        let cw = pw / names.len().to_f64()
+        for j in 0..names.len() {
+            let cx = px0 + cw * j.to_f64()
+            let over = hover && b.px >= cx && b.px < cx + cw
+            let active = r.slot == j + 1
+            b.s.block(cx + 1.5, y + 3.0, cw - 3.0, h - 6.0, round, fade(if active { red } else if over { 0x38ffffffu32 } else { 0x1cffffffu32 }, k))
+            b.s.write(cx, y + 3.0, cw, h - 6.0, 11.5, 600i32, 1i32, fade(if active { 0xff1a0305u32 } else { BONE }, k), names[j])
+        }
+        return
+    }
+    let all = limit_all(b)
+    // Compact single-line account row with inline window pills + switch in Edit mode.
+    if r.id >= LIMIT_SEAT && r.id < LIMIT_SEAT + LIMIT_SLOTS {
+        let idx = r.id - LIMIT_SEAT
+        if idx >= all.len() { return }
+        let a = all[idx].clone()
+        let on = r.on
+        let over_pill = false
+        if hover && on && a.windows.len() > 1 {
+            for j in 0..a.windows.len() {
+                let px = limit_win_pill_x(x, w, a.windows.len(), j)
+                if b.px >= px && b.px <= px + LIMIT_PILL_W { over_pill = true }
+            }
+        }
+        if hover && !over_pill { b.s.block(x - 8.0, y + 1.0, w + 16.0, h - 2.0, round, fade(0x20ffffffu32, k)) }
+        let off = if r.slot != 0 { if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 8.0, 16.0, k) }; 22.0 } else { 0.0 }
+        let name_end = if on && a.windows.len() > 1 { limit_win_pill_x(x, w, a.windows.len(), 0) - 6.0 } else { x + w - 42.0 }
+        b.s.write(x + off, y, std.f64.max(name_end - (x + off), 40.0), h, 12.5, if on { 500i32 } else { 400i32 }, 0i32, fade(if on { BONE } else { DIM }, k), a.name)
+        if on && a.windows.len() > 1 {
+            for j in 0..a.windows.len() {
+                let (wname, q) = a.windows[j].clone()
+                let px = limit_win_pill_x(x, w, a.windows.len(), j)
+                let shown = limit_win_shown(b.conf, a.name, wname)
+                let over = hover && b.px >= px && b.px <= px + LIMIT_PILL_W
+                b.s.block(px, y + 5.0, LIMIT_PILL_W, h - 10.0, 6.0, fade(if shown { red } else if over { 0x38ffffffu32 } else { 0x1cffffffu32 }, k))
+                b.s.write(px, y + 5.0, LIMIT_PILL_W, h - 10.0, 11.0, 600i32, 1i32, fade(if shown { 0xff1a0305u32 } else { DIM }, k), ui_window(b.conf, wname, q.minutes))
+            }
+        }
+        let (sx, sy) = (x + w - 34.0, y + h / 2.0 - 9.0)
+        b.s.block(sx, sy, 34.0, 18.0, 9.0, fade(if on { red } else { 0x50efe6dcu32 }, k))
+        b.s.block(sx + if on { 18.0 } else { 2.0 }, sy + 2.0, 14.0, 14.0, 7.0, fade(BONE, k))
+        return
+    }
+    // Compact View-mode account card (r.slot = index in limit_all).
+    if r.slot >= all.len() { return }
+    let a = all[r.slot].clone()
+    let icon_slot = limit_slot_of(b, a.name)
+    let off = if icon_slot != 0 { 22.0 } else { 0.0 }
+    let now = date_now(b.s)
+    b.s.block(x - 8.0, y + 2.0, w + 16.0, h - 4.0, round, fade(0x12ffffffu32, k))
+    if a.windows.len() == 0 {
+        if icon_slot != 0 && k > 0.5 { b.s.icon(icon_slot, x, y + h / 2.0 - 8.0, 16.0, k) }
+        b.s.write(x + off, y, w - off - 60.0, h, 12.5, 600i32, 0i32, fade(BONE, k), a.name)
+        b.s.write(x + w - 64.0, y, 64.0, h, 11.5, 400i32, 2i32, fade(DIM, k), ui_label(b.conf, "no data"))
+        return
+    }
+    if a.windows.len() == 1 {
+        let (wname, l) = a.windows[0].clone()
+        let note = limit_note_of(a, 0)
+        let label = ui_window(b.conf, wname, l.minutes)
+        let title = if note == "" && label != "" { "${a.name} \u{00B7} $label" } else { a.name.clone() }
+        let stat = limit_stat(b, a, 0, now)
+        let rw = std.f64.clamp(b.s.width(11.5, 500i32, stat) + 4.0, 48.0, w * 0.62)
+        if icon_slot != 0 && k > 0.5 { b.s.icon(icon_slot, x, y + 6.5, 16.0, k) }
+        b.s.write(x + off, y + 5.0, std.f64.max(w - off - rw - 4.0, 40.0), 19.0, 12.5, 600i32, 0i32, fade(BONE, k), title)
+        b.s.write(x + w - rw, y + 5.0, rw, 19.0, 11.5, 500i32, 2i32, fade(DIM, k), stat)
+        let fill = if note == "" && l.ends > 0.0 && now >= l.ends { 0.0 } else { std.f64.clamp(l.used / 100.0, 0.0, 1.0) }
+        b.s.block(x, y + 29.0, w, 5.0, 2.5, fade(0x45efe6dcu32, k))
+        if fill > 0.005 { b.s.block(x, y + 29.0, std.f64.max(w * fill, 5.0), 5.0, 2.5, fade(red, k)) }
+        return
+    }
+    if icon_slot != 0 && k > 0.5 { b.s.icon(icon_slot, x, y + 6.5, 16.0, k) }
+    b.s.write(x + off, y + 5.0, w - off - 64.0, 19.0, 12.5, 600i32, 0i32, fade(BONE, k), a.name)
+    if a.name == "Claude" && b.claude.limits.asked > 0.0 {
+        let mins = (std.f64.max(now - b.claude.limits.asked, 0.0) / 60.0).to_u64()
+        b.s.write(x + w - 72.0, y + 5.0, 72.0, 19.0, 11.0, 400i32, 2i32, fade(DIM, k), ui_checked(b.conf, mins))
+    }
+    for j in 0..a.windows.len() {
+        let (wname, l) = a.windows[j].clone()
+        let wy = y + 25.0 + j.to_f64() * 21.0
+        let label = ui_window(b.conf, wname, l.minutes)
+        let stat = limit_stat(b, a, j, now)
+        let rw = std.f64.clamp(b.s.width(11.5, 500i32, stat) + 4.0, 56.0, w - 38.0 - 8.0 - 40.0)
+        b.s.write(x, wy, 36.0, 19.0, 11.5, 400i32, 0i32, fade(DIM, k), label)
+        let bx = x + 38.0
+        let bw = std.f64.max(w - 38.0 - rw - 8.0, 24.0)
+        let note = limit_note_of(a, j)
+        let reset = note == "" && l.ends > 0.0 && now >= l.ends
+        let fill = if reset { 0.0 } else { std.f64.clamp(l.used / 100.0, 0.0, 1.0) }
+        b.s.block(bx, wy + 7.0, bw, 5.0, 2.5, fade(0x45efe6dcu32, k))
+        if fill > 0.005 { b.s.block(bx, wy + 7.0, std.f64.max(bw * fill, 5.0), 5.0, 2.5, fade(red, k)) }
+        b.s.write(x + w - rw, wy, rw, 19.0, 11.5, 500i32, 2i32, fade(if reset { DIM } else { BONE }, k), stat)
+    }
+}
+
+priv fn limit_all(b: Bar) -> Vec<Account> {
+    let all: Vec<Account> = [claude_account(b)]
+    for a in b.accounts { all.push(a.clone()) }
+    all
+}
+priv fn limit_note_of(a: Account, i: u64) -> str { if i < a.notes.len() { a.notes[i].clone() } else { "" } }
+priv fn limit_icon_path(b: Bar, a: Account) -> str {
+    if a.icon != "" { return a.icon.clone() }
+    let want = a.name.lower()
+    for app in b.apps {
+        let n = app.name.lower()
+        if n == want || (want == "claude" && n.contains("claude")) || (want == "codex" && (n.contains("chatgpt") || n.contains("codex"))) { return app.icon.clone() }
+    }
+    for p in b.start.programs {
+        let n = p.name.lower()
+        if n == want || (want == "claude" && n.contains("claude")) || (want == "codex" && (n.contains("chatgpt") || n.contains("codex"))) { return "shell:AppsFolder\\${p.id}" }
+    }
+    ""
+}
+priv fn limit_slot_of(b: Bar, name: str) -> u64 {
+    for i in 0..b.st.limit_icons.len() {
+        if b.st.limit_icons[i].0 == name && b.st.limit_icons[i].1 != "" {
+            let slot = LIMIT_SLOT + i
+            if slot < ICONS && b.s.icons[slot] != 0 { return slot }
+        }
+    }
+    0
+}
+priv fn limits_icons_sync(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let next: Vec<(str, str)> = []
+    let changed = false
+    for a in limit_all(b) {
+        if next.len() >= LIMIT_SLOTS { break }
+        let path = limit_icon_path(b, a)
+        if path == "" { continue }
+        let at = next.len()
+        let slot = LIMIT_SLOT + at
+        let same = at < b.st.limit_icons.len() && b.st.limit_icons[at].0 == a.name && b.st.limit_icons[at].1 == path && b.s.icons[slot] != 0
+        if same || b.s.icon_load(slot, path) {
+            next.push((a.name.clone(), path))
+            if !same { changed = true }
+        }
+    }
+    for i in next.len()..b.st.limit_icons.len() { b.s.icon_clear(LIMIT_SLOT + i); changed = true }
+    b.st.limit_icons = next
+    if changed { b.unwritten = true; b.stale = true; arrange(mut b) }
+}
+priv fn limit_over(b: Bar) -> i64 {
+    let (cx, cw) = b.parts[5]
+    if cw <= 0.0 || std.f64.abs(b.py - b.goo.y) > HALF || b.px < cx || b.px > cx + cw || b.st.limit_spans.len() == 0 { return -1i64 }
+    for i in 0..b.st.limit_spans.len() {
+        let (x0, x1, _) = b.st.limit_spans[i]
+        if b.px >= x0 && b.px <= x1 { return ON_LIMIT + i.to_i64() }
+    }
+    let (best, near) = (0u64, 99999.0f64)
+    for i in 0..b.st.limit_spans.len() {
+        let (x0, x1, _) = b.st.limit_spans[i]
+        let d = std.f64.abs(b.px - (x0 + x1) / 2.0)
+        if d < near { near = d; best = i }
+    }
+    ON_LIMIT + best.to_i64()
+}
+pub fn limit_tip_for(c: Config, a: Account, now: f64) -> str {
+    let out = a.name.clone()
+    if a.windows.len() == 0 { return "$out \u{00B7} ${ui_label(c, "no data")}" }
+    for i in 0..a.windows.len() {
+        let (name, l) = a.windows[i].clone()
+        let label = ui_window(c, name, l.minutes)
+        let note = limit_note_of(a, i)
+        out.push(" \u{00B7} ")
+        if note != "" {
+            out.push(note)
+        } else if l.ends > 0.0 && now >= l.ends {
+            if label != "" { out.push(label); out.push(" ") }
+            out.push(ui_label(c, "started over"))
+        } else {
+            let pct = "${(if c.left { std.f64.max(100.0 - l.used, 0.0) } else { l.used } + 0.5).to_u64()}%"
+            if label != "" { out.push(label); out.push(" ") }
+            out.push(pct)
+            if c.left { out.push(if chinese(c) { " 剩余" } else { " left" }) }
+            if l.ends > now {
+                let left_t = if chinese(c) { zh_duration(l.ends - now) } else { until(l.ends - now) }
+                out.push(" ($left_t)")
+            }
+        }
+    }
+    out
 }

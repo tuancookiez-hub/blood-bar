@@ -5,14 +5,27 @@ namespace bloodbar
 pub struct Hint { over: i64 = -1i64, at: f64 = 0.0, shown: bool = false }
 
 /// What the sign says, and its middle.
-priv fn hint_words(b: Bar, thing: i64) -> (str, f64) {
+priv fn hint_words(b: Bar, thing: i64) -> (str, f64) needs { Os, std.Unsafe } {
     let c = b.conf.clone()
+    if thing >= ON_LIMIT {
+        let i = (thing - ON_LIMIT).to_u64()
+        if i < b.st.limit_spans.len() {
+            let (x0, x1, name) = b.st.limit_spans[i].clone()
+            for a in limit_all(b) { if a.name == name { return (limit_tip_for(c, a, date_now(b.s)), (x0 + x1) / 2.0) } }
+        }
+        return ("", 0.0)
+    }
     if thing == ON_TRAY { return (ui_label(c, "Hidden icons"), b.parts[SYSTEM].0 + PAD + 1.0) }
     if thing == ON_LINK {
         let words = ui_label(c, if b.link.whole && b.link.how != LINK_NONE { "Internet access" } else { link_words(b.link.how, b.link.whole) })
         return (if b.link.name == "" { words } else { "${b.link.name}: $words" }, link_x(b))
     }
-    if thing == ON_MIC { return (both_words(ui_label(c, if b.mu.mic == 2 { "Microphone, muted" } else { "Microphone, in use" }), b.ear), sound_x(b) - mu_voice_wide(b)) }
+    if thing == ON_MIC {
+        let name = mic_device_name(b)
+        let state = if b.sound.has_mic() { if b.sound.mic_muted { ui_label(c, "Muted") } else { percent(b.sound.mic_level) } } else if b.mu.mic == 2 { ui_label(c, "Muted") } else { ui_label(c, "Microphone, in use") }
+        let base = "$name: $state"
+        return (if b.ear != "" { "$base \u{00B7} ${b.ear}" } else { base }, sound_x(b) - mu_voice_wide(b))
+    }
     if thing == ON_SOUND {
         let name = ui_label(c, "Volume")
         for o in b.sound.outputs { if o.id == b.sound.device { name = o.name.clone() } }
@@ -23,7 +36,7 @@ priv fn hint_words(b: Bar, thing: i64) -> (str, f64) {
 }
 priv fn hint_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     // An open panel says what it is itself.
-    let over = if is_open(b) || b.tray_moves || b.ba.moves || b.dragging { -1i64 } else { thing_at(b) }
+    let over = if is_open(b) || b.tray_moves || b.ba.moves || b.dragging { -1i64 } else { let t = thing_at(b); if t >= 0i64 { t } else { limit_over(b) } }
     if hint_words(b, over).0 == "" { over = -1i64 }
     if over != b.hint.over {
         // From one to the next it comes at once.
@@ -34,10 +47,11 @@ priv fn hint_look(mut b: Bar, now: f64) needs { Os, Com, Shell, std.Unsafe } {
     if over < 0i64 || b.hint.shown || now < b.hint.at { return }
     // The name of the output is only asked for when somebody wants to see it.
     if over == ON_SOUND && !b.sound.outputs.any({ o => o.id == b.sound.device }) { b.sound.find_outputs(b.s) }
+    if over == ON_MIC && !b.sound.inputs.any({ o => o.id == b.sound.mic_device }) { b.sound.find_inputs(b.s) }
     b.hint.shown = true
     b.stale = true
 }
-priv fn hint_draw(mut b: Bar) needs { Com, std.Unsafe } {
+priv fn hint_draw(mut b: Bar) needs { Os, Com, std.Unsafe } {
     if !b.hint.shown { return }
     let (text, x) = hint_words(b, b.hint.over)
     if text != "" { let y = b.goo.y - HALF - 36.0; tip_draw(mut b, text, x, y, lift(b, y + 13.0)) }
@@ -52,7 +66,7 @@ pub fn tip_ground(accent: u32, light: bool) -> u32 {
 /// A label with its middle at `x`, as round and in the colour as the rest.
 priv fn tip_draw(mut b: Bar, text: str, x: f64, y: f64, down: f64) needs { Com, std.Unsafe } {
     let (red, round) = (accent(b, b.goo.glass.x > 0.5), std.f64.clamp(b.goo.round * 0.6, 3.0, 13.0))
-    let wide = std.f64.min(b.s.width(12.5, 400i32, text) + 24.0, 420.0)
+    let wide = std.f64.min(b.s.width(12.5, 400i32, text) + 24.0, 520.0)
     b.s.lean(down)
     let left = std.f64.clamp(x - wide / 2.0, 6.0, std.f64.max(b.s.wide() - wide - 6.0, 6.0))
     b.s.block(left - 1.0, y - 1.0, wide + 2.0, 28.0, round + 1.0, fade(red, 0.4))

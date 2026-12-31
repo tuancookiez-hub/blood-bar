@@ -127,6 +127,11 @@ priv fn open_detail(mut b: Bar, k: u64) needs { Os, Com, Shell, Look, std.Unsafe
         let s = programs_sheet(b, k == 1, from)
         show_sheet(mut b, move s)
     } else if k == 6 {
+        if mail_hit(mut b) {
+            if b.sheet.which is .Mail && still { return }
+            mail_open(mut b, mail_center(mut b))
+            return
+        }
         if b.sheet.which is .Calendar && still { return }
         hm_begin(mut b)
         b.month = 0i64

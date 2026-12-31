@@ -1,0 +1,386 @@
+/// The mail on the clock: the notifications of Gmail, QQ Mail, Outlook and of mail programs, in a panel of their own. There is no login and nothing
+/// goes online. A browser shows the notifications of every website under its own name, so the website is looked up in Windows' own list.
+namespace bloodbar
+
+priv const MAIL_ON: str = "mail"
+
+// Settings row IDs in OF_PARTS range.
+priv const ML: u64 = 5031000
+priv const ML_SWITCH: u64 = ML + 1
+priv const ML_OPEN: u64 = ML + 2
+
+// Standalone Inbox panel row IDs: stay well below LETTER (100000) and OF_PARTS (5001000).
+priv const MAIL_FILTER: u64 = 50001
+priv const MAIL_QUIET: u64 = 50002
+priv const MAIL_PIN: u64 = 50003
+priv const MAIL_ENABLE_NOTES: u64 = 50004
+priv const MAIL_WIN_SETTINGS: u64 = 50005
+priv const MAIL_OPEN_GMAIL: u64 = 50006
+priv const MAIL_OPEN_QQ: u64 = 50007
+priv const MAIL_CLEAR_ALL: u64 = 50008
+priv const MAIL_ITEM: u64 = 50100
+/// As many as the inbox keeps.
+priv const MAIL_MOST: u64 = 60
+priv const MAIL_COUNT_ONLY: str = "mail count only"
+priv const MAIL_PINNED: str = "mail pinned"
+priv const MAIL_NAMES: Vec<str> = ["Gmail", "QQ Mail", "Outlook", "Proton Mail", "Mail"]
+
+pub struct MailEntry {
+    id: u64
+    provider: str
+    from_app: str
+    title: str
+    snippet: str
+    at: f64
+    url: str
+}
+
+/// `filter` is the name of the account that is shown, empty for all of them.
+pub struct MailState { filter: str }
+pub fn MailState.new() -> MailState { MailState { filter: "" } }
+
+priv fn mail_on(b: Bar) -> bool { b.conf.is_on(MAIL_ON, false) }
+priv fn mail_shown(b: Bar) -> bool { b.s.side == "" && mail_on(b) }
+
+priv fn mail_quiet(b: Bar) -> bool { b.conf.is_on(MAIL_COUNT_ONLY, false) }
+priv fn mail_pinned(b: Bar) -> bool { b.conf.is_on(MAIL_PINNED, false) }
+
+/// The website a notification was shown for, from what the browser gave to Windows. Never from its title or text, which anybody can write.
+pub fn mail_site(payload: str) -> str {
+    let tags = payload.split("<toast")
+    if tags.len() < 2 { return "" }
+    // Chrome and Edge: launch="0|1|Default|Chrome|0|https://mail.google.com/|..."
+    let launch = tags[1].split(">")[0].split("launch=\"")
+    if launch.len() > 1 {
+        for p in launch[1].split("\"")[0].split("|") { if p.starts_with("https://") { return p.replace("https://", "").split("/")[0].split(":")[0].lower() } }
+    }
+    // Firefox: <text placement="attribution">via mail.google.com</text>
+    for t in payload.split("<text") {
+        let parts = t.split(">")
+        if parts.len() < 2 || !parts[0].contains("placement=\"attribution\"") { continue }
+        let words = parts[1].split("<")[0].trim().split(" ")
+        let last = words[words.len() - 1].lower()
+        if last.contains(".") && !last.contains("@") { return last }
+    }
+    ""
+}
+/// Asks Windows' own list which website each notification came from. It is only read, and only while the mail is switched on.
+priv fn mail_sites(mut b: Bar) -> Vec<(u64, str)> needs { Os, Com, Late, std.Unsafe } {
+    let (m, out): (u64, Vec<(u64, str)>) = (b.s.m, [])
+    let f = late(b.s, "winsqlite3.dll", ["sqlite3_open_v2", "sqlite3_prepare_v2", "sqlite3_step", "sqlite3_column_int64", "sqlite3_column_text", "sqlite3_column_bytes", "sqlite3_finalize", "sqlite3_close_v2"])
+    if f.len() == 0 { return out }
+    put_utf8(m + 1024, inbox_file(b))
+    put_long(m + 512, 0)
+    // 1 is for reading only.
+    let opened = Com.c3(f[0], m + 1024, m + 512, 1, 0)
+    let db = get_long(m + 512)
+    if db == 0 { return out }
+    put_long(m + 512, 0)
+    put_utf8(m + 1024, "select Id, Payload from Notification where Type = 'toast' order by ArrivalTime desc limit 200")
+    if opened == 0i32 && Com.c4(f[1], db, m + 1024, 0xFFFFFFFF, m + 512, 0) == 0i32 {
+        let q = get_long(m + 512)
+        // 100 is one more line.
+        while Com.c0(f[2], q) == 100i32 {
+            let id = Com.part(f[3], q, 0)
+            let from = Com.part(f[4], q, 1)
+            let n = std.num.min(Com.part(f[5], q, 1) & 0xFFFFFFFF, 16384)
+            if from == 0 || n == 0 { continue }
+            let bytes = std.bytes.Bytes.zeroed(n)
+            let _ = Os.copy_out(mut bytes.slice_mut(0, n), from, n)
+            let site = mail_site(std.text.from_utf8_lossy(bytes.view_range(0, n)))
+            if site != "" { out.push((id & 0xFFFFFFFF, site)) }
+        }
+        let _ = Com.c0(f[6], q)
+    }
+    let _ = Com.c0(f[7], db)
+    out
+}
+priv fn mail_of(site: str, hosts: Vec<str>) -> bool { for h in hosts { if site == h || site.ends_with(".$h") { return true } }; false }
+
+/// Which mail a notification belongs to and where that is opened, or two empty texts for any other one.
+pub fn mail_classify(l: Letter) -> (str, str) {
+    let (app, from) = (l.app.lower(), l.from.lower())
+    if mail_of(l.site, ["mail.google.com"]) || app == "gmail" { return ("Gmail", "https://mail.google.com/mail/u/0/#inbox") }
+    if mail_of(l.site, ["mail.qq.com"]) || app.contains("qq mail") || app.contains("qqmail") || app.contains("qq邮箱") || from.contains("qqmail") { return ("QQ Mail", "https://mail.qq.com/") }
+    if mail_of(l.site, ["outlook.live.com", "outlook.office.com", "outlook.office365.com", "outlook.cloud.microsoft"]) { return ("Outlook", "https://${l.site}/mail/") }
+    if app.contains("outlook") || from.contains("outlook") { return ("Outlook", "") }
+    if mail_of(l.site, ["mail.proton.me"]) || app.contains("proton mail") || app.contains("protonmail") { return ("Proton Mail", "https://mail.proton.me/") }
+    if app == "mail" || app.contains("thunderbird") || app.contains("foxmail") || app.contains("mailspring") || app.contains("em client") || app.contains("spark mail") || app.contains("网易邮箱") || from.contains("microsoft.windowscommunicationsapps") { return ("Mail", "") }
+    ("", "")
+}
+
+priv fn mail_entries(b: Bar) -> Vec<MailEntry> {
+    let out: Vec<MailEntry> = []
+    if !b.conf.notes { return out }
+    for l in b.inbox.list {
+        let (prov, url) = mail_classify(l)
+        if prov == "" { continue }
+        out.push(MailEntry {
+            id: l.id
+            provider: prov
+            from_app: l.from.clone()
+            title: l.title.clone()
+            snippet: l.text.clone()
+            at: l.at
+            url
+        })
+        if out.len() >= MAIL_MOST { break }
+    }
+    out
+}
+
+/// The accounts that have something, always in the same order.
+priv fn mail_providers(entries: Vec<MailEntry>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in MAIL_NAMES { if entries.any({ e => e.provider == n }) { out.push(n.clone()) } }
+    out
+}
+/// The account that is chosen, or all when nothing of it is left.
+priv fn mail_chosen(accs: Vec<str>, filter: str) -> str { if accs.contains(filter) { filter.clone() } else { "" } }
+/// Which of the buttons is lit, counted from 1. The first one is for all.
+priv fn mail_place(accs: Vec<str>, chosen: str) -> u64 { for i in 0..accs.len() { if accs[i] == chosen { return i + 2 } }; 1 }
+priv fn mail_filtered(entries: Vec<MailEntry>, chosen: str) -> Vec<MailEntry> { [e.clone() for e in entries if chosen == "" || e.provider == chosen] }
+
+priv fn mail_unread(b: Bar) -> u64 { mail_entries(b).len() }
+
+// ---- Settings hook (PAGE_CLOCK) ----
+priv fn mail_rows(b: Bar, page: u64) -> Vec<Row> {
+    if page != PAGE_CLOCK { return [] }
+    let out: Vec<Row> = [with_note(Row.switch(ML_SWITCH, "Mail on the clock", mail_on(b)), "Shows the notifications of Gmail, QQ Mail, Outlook and mail apps. No login, nothing goes online")]
+    if mail_on(b) && b.s.side == "" { out.push(Row.button(ML_OPEN, "Open Inbox")) }
+    out
+}
+
+priv fn mail_press(mut b: Bar, id: u64) needs { Os, Com, Shell, std.Unsafe } {
+    if id == ML_SWITCH {
+        b.conf.flip(MAIL_ON, false)
+        // Read again, now with the websites. What is there already is not news.
+        b.inbox.list.clear()
+        b.inbox.read = false
+        b.inbox.full = 0.0
+        b.inbox.stamp = 0
+        b.unwritten = true
+        b.stale = true
+        arrange(mut b)
+    } else if id == ML_OPEN {
+        shut(mut b)
+        mail_open(mut b, mail_center(mut b))
+    }
+}
+
+// ---- Clock island envelope & count ----
+priv fn mail_wide(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
+    if !mail_shown(b) { return 0.0 }
+    let label = "${mail_unread(b)}"
+    18.0 + b.s.width(13.0, 600i32, label) + 10.0
+}
+
+priv fn mail_write(mut b: Bar, x: f64, y: f64, row: f64, high: f64, red: u32) -> f64 needs { Com, std.Unsafe } {
+    if !mail_shown(b) { return x }
+    let n = mail_unread(b)
+    let label = "$n"
+    b.s.sign(x, y - 8.5, 14.0, if n > 0 { red } else { DIM }, 0xE715u32)
+    b.s.write(x + 18.0, row, 40.0, high, 13.0, 600i32, 0i32, if n > 0 { BONE } else { DIM }, label)
+    x + mail_wide(mut b)
+}
+
+priv fn mail_hit(mut b: Bar) -> bool needs { Com, std.Unsafe } {
+    if !mail_shown(b) { return false }
+    let start = b.parts[6].0 + PAD + op_power_wide(mut b)
+    let w = mail_wide(mut b)
+    b.px >= start - 4.0 && b.px <= start + w - 2.0
+}
+
+priv fn mail_center(mut b: Bar) -> f64 needs { Com, std.Unsafe } {
+    b.parts[6].0 + PAD + op_power_wide(mut b) + mail_wide(mut b) / 2.0
+}
+
+// ---- Standalone Inbox pop-up ----
+priv fn mail_filter_chips(c: Config, entries: Vec<MailEntry>, accs: Vec<str>) -> str {
+    let out = "${ui_label(c, "All")} (${entries.len()})"
+    for a in accs {
+        let n: u64 = 0
+        for e in entries { if e.provider == a { n = n + 1 } }
+        out.push("|")
+        out.push("${ui_label(c, a)} ($n)")
+    }
+    out
+}
+
+priv fn mail_sheet(b: Bar, from: f64) -> Sheet needs { Os, std.Unsafe } {
+    let entries = mail_entries(b)
+    let accs = mail_providers(entries)
+    let (c, chosen, n) = (b.conf.clone(), mail_chosen(accs, b.mail.filter), entries.len())
+    let rows: Vec<Row> = [Row.title(if n > 0 { "${ui_label(c, "Inbox")} ($n)" } else { ui_label(c, "Inbox") })]
+    if !b.conf.notes {
+        rows.push(Row.text(ui_label(c, "Reading notifications is off"), ui_label(c, "The mail needs it")))
+        rows.push(Row.button(MAIL_ENABLE_NOTES, ui_label(c, "Turn it on")))
+    } else if b.inbox.denied {
+        rows.push(Row.text(ui_label(c, "Windows does not allow it"), ""))
+        rows.push(Row { note: "\u{203A}", ..Row.button(MAIL_WIN_SETTINGS, ui_label(c, "Notification settings")) })
+    } else {
+        if accs.len() > 0 {
+            rows.push(Row { kind: .Chips, id: MAIL_FILTER, text: "", note: mail_filter_chips(c, entries, accs), on: false, slot: mail_place(accs, chosen) })
+        }
+        let shown = mail_filtered(entries, chosen)
+        if mail_quiet(b) {
+            rows.push(Row.text(ui_label(c, "Subjects are hidden"), "${shown.len()}"))
+        } else if shown.len() == 0 {
+            rows.push(Row.text(ui_label(c, "Nothing new"), ""))
+            rows.push(Row.text(ui_label(c, "Switch on desktop notifications in your mail first"), ""))
+        } else {
+            let now = date_now(b.s)
+            let cap = std.num.min(shown.len(), 6)
+            for i in 0..cap {
+                let it = shown[i].clone()
+                let title = if it.title != "" { "${it.title}  \u{00B7}  ${ui_label(c, it.provider)}" } else { ui_label(c, it.provider) }
+                let age = if it.at > 0.0 && now >= it.at { now - it.at } else { -1.0 }
+                rows.push(Row { kind: .Letter, id: MAIL_ITEM + i, text: title, note: it.snippet.clone(), on: false, level: age })
+            }
+            if shown.len() > cap { rows.push(Row.text(ui_label(c, "More"), "+${shown.len() - cap}")) }
+        }
+    }
+    rows.push(Row { note: "\u{203A}", ..Row.button(MAIL_OPEN_GMAIL, ui_label(c, "Open Gmail")) })
+    rows.push(Row { note: "\u{203A}", ..Row.button(MAIL_OPEN_QQ, ui_label(c, "Open QQ Mail")) })
+    rows.push(Row.switch(MAIL_QUIET, ui_label(c, "Only the number, hide subjects"), mail_quiet(b)))
+    rows.push(Row.switch(MAIL_PIN, ui_label(c, "Keep this panel open"), mail_pinned(b)))
+    if n > 0 { rows.push(Row.button(MAIL_CLEAR_ALL, ui_label(c, "Clear all mail"))) }
+    Sheet { which: .Mail, rows, wide: 430.0, from }
+}
+
+priv fn mail_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if !is_open(b) || !(b.sheet.which is .Mail) { return }
+    let s = mail_sheet(b, b.sheet.from)
+    b.sheet = move s
+    b.stale = true
+    arrange(mut b)
+}
+
+priv fn mail_sync_ui(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if !mail_shown(b) { return }
+    b.unwritten = true
+    b.stale = true
+    arrange(mut b)
+    mail_again(mut b)
+}
+
+priv fn mail_open(mut b: Bar, from: f64) needs { Os, Com, Shell, std.Unsafe } {
+    let s = mail_sheet(b, from)
+    show_sheet(mut b, move s)
+}
+
+priv fn choose_mail(mut b: Bar, id: u64) needs { Os, Com, Shell, Look, Keys, Inside, std.Unsafe } {
+    let p = panel_now(b)
+    let (x, w) = (p.x - p.half + 18.0, p.half * 2.0 - 36.0)
+    if id == MAIL_ENABLE_NOTES {
+        b.conf.notes = true
+        save(b)
+        b.inbox.next = 0.0
+        b.inbox.full = 0.0
+        mail_again(mut b)
+        return
+    }
+    if id == MAIL_WIN_SETTINGS {
+        let _ = open_as(b.s, "", "ms-settings:notifications", "")
+        return
+    }
+    if id == MAIL_OPEN_GMAIL {
+        let _ = open_file(b.s, "https://mail.google.com/mail/u/0/#inbox")
+        if !mail_pinned(b) { shut(mut b) }
+        return
+    }
+    if id == MAIL_OPEN_QQ {
+        let _ = open_file(b.s, "https://mail.qq.com/")
+        if !mail_pinned(b) { shut(mut b) }
+        return
+    }
+    if id == MAIL_QUIET {
+        b.conf.flip(MAIL_COUNT_ONLY, false)
+        save(b)
+        mail_again(mut b)
+        return
+    }
+    if id == MAIL_PIN {
+        b.conf.flip(MAIL_PINNED, false)
+        save(b)
+        mail_again(mut b)
+        return
+    }
+    let entries = mail_entries(b)
+    let accs = mail_providers(entries)
+    if id == MAIL_FILTER {
+        let count = (accs.len() + 1).to_f64()
+        let k = ((b.px - x) / (w / count)).to_u64()
+        if k <= accs.len() { b.mail.filter = if k == 0 { "" } else { accs[k - 1].clone() } }
+        mail_again(mut b)
+        return
+    }
+    if id == MAIL_CLEAR_ALL {
+        for e in entries { inbox_drop(mut b, e.id) }
+        b.mail.filter = ""
+        calendar_again(mut b)
+        mail_sync_ui(mut b)
+        return
+    }
+    if id >= MAIL_ITEM && id < MAIL_ITEM + MAIL_MOST {
+        let shown = mail_filtered(entries, mail_chosen(accs, b.mail.filter))
+        let idx = id - MAIL_ITEM
+        if idx < shown.len() {
+            let it = shown[idx].clone()
+            if b.px >= x + w - 26.0 {
+                inbox_drop(mut b, it.id)
+                calendar_again(mut b)
+                mail_sync_ui(mut b)
+            } else {
+                if it.url != "" {
+                    let _ = open_file(b.s, it.url)
+                } else if it.from_app != "" {
+                    let raised = false
+                    for a in b.apps {
+                        if a.id.lower() == it.from_app.lower() && a.first() is .Some(win) {
+                            raise(b, win)
+                            raised = true
+                            break
+                        }
+                    }
+                    if !raised { let _ = open_file(b.s, "shell:AppsFolder\\${it.from_app}") }
+                }
+                if !mail_pinned(b) { shut(mut b) }
+            }
+        }
+    }
+}
+
+test "a notification is mail by its website or its program, never by its text" {
+    let web = Letter { id: 1, app: "Google Chrome", from: "Chrome", title: "GitHub", text: "Review requested", at: 100.0, site: "mail.google.com" }
+    assert mail_classify(web).0 == "Gmail"
+    web.site = "wx.mail.qq.com"
+    assert mail_classify(web).0 == "QQ Mail"
+    web.site = "outlook.office.com"
+    assert mail_classify(web).0 == "Outlook" && mail_classify(web).1 == "https://outlook.office.com/mail/"
+    web.site = "mail.google.com.example.com"
+    assert mail_classify(web).0 == ""
+    web.site = "discord.com"
+    web.text = "look at https://mail.google.com/mail/help"
+    assert mail_classify(web).0 == ""
+    assert mail_classify(Letter { id: 3, app: "Outlook (new)", from: "Microsoft.OutlookForWindows", title: "Invoice", text: "", at: 100.0 }).0 == "Outlook"
+    assert mail_classify(Letter { id: 4, app: "Mozilla Thunderbird", from: "", title: "Team", text: "", at: 100.0 }).0 == "Mail"
+    assert mail_classify(Letter { id: 5, app: "Discord", from: "Discord", title: "Alex", text: "mail.qq.com", at: 100.0 }).0 == ""
+}
+
+test "the website of a notification, as the browsers write it" {
+    assert mail_site("<toast launch=\"0|1|Default|Chrome|0|https://mail.google.com/|n#https://mail.google.com#61\" displayTimestamp=\"x\"><visual>") == "mail.google.com"
+    assert mail_site("<toast launch=\"--notification-launch-id=0|1|Default|MSEdge|0|https://mail.qq.com/|n#https://mail.qq.com#66\"><visual>") == "mail.qq.com"
+    assert mail_site("<toast launch=\"a\"><visual><binding template=\"ToastGeneric\"><text>Hi</text><text placement=\"attribution\">via mail.google.com</text>") == "mail.google.com"
+    assert mail_site("<toast launch=\"abc\"><visual><text>launch=\"0|https://mail.google.com/|\" mail.google.com</text>") == ""
+    assert mail_site("") == ""
+}
+
+test "the chosen account stays chosen when another one gets a mail" {
+    let e = MailEntry { id: 1, provider: "Gmail", from_app: "", title: "a", snippet: "", at: 2.0, url: "" }
+    let q = MailEntry { id: 2, provider: "QQ Mail", from_app: "", title: "b", snippet: "", at: 3.0, url: "" }
+    let accs = mail_providers([q.clone(), e.clone()])
+    assert accs == ["Gmail", "QQ Mail"]
+    assert mail_filtered([q.clone(), e.clone()], mail_chosen(accs, "Gmail")).len() == 1
+    assert mail_filtered([q.clone(), e.clone()], mail_chosen(accs, "Outlook")).len() == 2
+}

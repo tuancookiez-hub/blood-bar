@@ -411,7 +411,36 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("Network connections", "网络连接"),
     ("Power plan", "电源计划"),
     ("Sound devices", "声音设备"),
-    ("It cannot be restarted from here", "无法在此重启资源管理器")
+    ("It cannot be restarted from here", "无法在此重启资源管理器"),
+    ("Mail on the clock", "时钟旁显示邮件"),
+    ("Shows the notifications of Gmail, QQ Mail, Outlook and mail apps. No login, nothing goes online", "显示 Gmail、QQ 邮箱、Outlook 和邮件应用的通知。无需登录，不联网"),
+    ("Open Inbox", "打开收件箱"),
+    ("Inbox", "收件箱"),
+    ("QQ Mail", "QQ 邮箱"),
+    ("Mail", "邮件"),
+    ("New mail", "新邮件"),
+    ("Reading notifications is off", "未开启读取通知"),
+    ("The mail needs it", "邮件功能需要它"),
+    ("Turn it on", "开启"),
+    ("Windows does not allow it", "Windows 未允许访问"),
+    ("Notification settings", "通知设置"),
+    ("Subjects are hidden", "主题已隐藏"),
+    ("Nothing new", "没有新邮件"),
+    ("Switch on desktop notifications in your mail first", "请先在邮箱中开启桌面通知"),
+    ("More", "更多"),
+    ("Open Gmail", "打开 Gmail"),
+    ("Open QQ Mail", "打开 QQ 邮箱"),
+    ("Only the number, hide subjects", "仅显示数量，隐藏主题"),
+    ("Keep this panel open", "保持面板打开"),
+    ("Clear all mail", "清除所有邮件"),
+    ("All", "全部"),
+    ("Input device", "输入设备"),
+    ("No microphone found", "未找到麦克风"),
+    ("Sound settings", "声音设置"),
+    ("Play through", "输出设备"),
+    ("An app shows here once it plays something", "应用播放声音后会显示在这里"),
+    ("Another output for one app", "为单个应用选择输出设备"),
+    ("no data", "暂无数据"),
 ]
 
 priv fn chinese(c: Config) -> bool { c.get("language", "en") == "zh-cn" }
@@ -444,7 +473,7 @@ priv fn ui_row(c: Config, s: Sheet, i: u64) -> Row {
     }
     // These rows contain user-supplied account or font names.
     let font = r.id == LO_FONT || r.text == "From settings.txt" || r.text == "Not installed"
-    if !(r.id >= OP_SEAT && r.id < OP_SEAT + 3) { r.text = zh_label(r.text) }
+    if !(r.id >= OP_SEAT && r.id < OP_SEAT + LIMIT_SLOTS) { r.text = zh_label(r.text) }
     if !font { r.note = zh_label(r.note) }
     r
 }

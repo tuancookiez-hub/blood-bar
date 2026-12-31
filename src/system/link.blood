@@ -43,9 +43,9 @@ priv fn link_begin(mut b: Bar) needs { Os, Com, Shell, Late, std.Unsafe } {
 priv fn link_draw(mut b: Bar, y: f64) needs { Com, std.Unsafe } {
     if link_shown(b) { b.s.sign(link_x(b) - 9.0, y - 9.0, 14.0, if b.link.how == LINK_NONE { DIM } else { BONE }, link_sign(b.link.how, b.link.bars, b.link.whole)) }
 }
-/// Every few seconds, and not while something moves: the answer takes some thousandths of a second.
+/// Every few seconds, and not while something moves, unless that takes long: the answer takes some thousandths of a second.
 priv fn link_look(mut b: Bar, now: f64) needs { Os, Com, std.Unsafe } {
-    if now < b.link.next || !b.conf.is_on(LINK_KEY, true) || (b.link.known && moving(b)) { return }
+    if now < b.link.next || !b.conf.is_on(LINK_KEY, true) || (b.link.known && moving(b) && now < b.link.next + 2.0) { return }
     b.link.next = now + 4.0
     let m = b.s.m
     if b.link.from == 0 {

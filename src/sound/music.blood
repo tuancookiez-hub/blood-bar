@@ -108,6 +108,7 @@ priv fn mu_press(mut b: Bar, id: u64, k: u64) needs { Os, Com, Shell, Care, Tray
     else if id == MU_MIC {
         // What counts is what Windows says afterwards.
         b.mu.mic = mu_mic(b.sound.maker, b.s.m, if b.mu.mic == 1 { 1 } else { 0 })
+        if b.sound.has_mic() { b.sound.mic_muted = b.mu.mic == 2 }
         quick_again(mut b)
     }
     else if id == MU_KNOBS { b.media.tell(if k == 0 { .Back } else if k == 1 { .Toggle } else { .Next }, b.s); b.mu.soon = now + 3.0 }

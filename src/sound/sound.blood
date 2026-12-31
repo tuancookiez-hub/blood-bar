@@ -17,9 +17,10 @@ priv const ID_VOICE: (u64, u64) = (0x4fc97239bfb7ff88u64, 0x6d9cbe50c907a28fu64)
 priv const ID_VOICE_VOLUME: (u64, u64) = (0x44e568d687ce5498u64, 0xd883f87ea46d1592u64)
 /// `device` is the id of the output in use, empty when there is none. `faces` are the programs with a picture of their own in the panel,
 /// `all` shows the outputs there even when they are many. `before` is how loud it was before it was drawn down to nothing.
-pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64, faces: Vec<str> = [], all: bool = false, voices_next: f64 = 0.0, peak_next: f64 = 0.0, before: f64 = 0.3 }
+pub struct Sound { maker: u64, volume: u64, device: str, level: f64, muted: bool, outputs: Vec<Output>, voices: Vec<Voice>, next: f64, deep: f64, faces: Vec<str> = [], all: bool = false, voices_next: f64 = 0.0, peak_next: f64 = 0.0, before: f64 = 0.3, mic_volume: u64 = 0, mic_device: str = "", mic_level: f64 = 0.0, mic_muted: bool = false, mic_before: f64 = 0.5, inputs: Vec<Output> = [] }
 pub fn Sound.new() -> Sound { Sound { maker: 0, volume: 0, device: "", level: 0.0, muted: false, outputs: [], voices: [], next: 0.0, deep: 0.0 } }
 pub fn Sound.any(a: Sound) -> bool { a.volume != 0 }
+pub fn Sound.has_mic(a: Sound) -> bool { a.mic_volume != 0 }
 /// The speaker of Windows' own sign font.
 pub fn Sound.sign(a: Sound) -> u32 { sound_sign(a.level, a.muted) }
 pub fn sound_sign(level: f64, muted: bool) -> u32 {
@@ -34,12 +35,35 @@ priv fn device_id(d: u64, m: u64) -> str needs { Os, Com, std.Unsafe } {
     Os.memory_free(p)
     id
 }
-/// Looks twice a second how loud it is, and every two seconds whether another output is in use. True when that changed.
+priv fn default_endpoint(maker: u64, flow: u64, role: u64, m: u64, prev_id: str, prev_vol: u64) -> (str, u64, bool) needs { Os, Com, std.Unsafe } {
+    put_long(m + 512, 0)
+    let d: u64 = if Com.c3(at(maker, 4), maker, flow, role, m + 512) >= 0i32 { get_long(m + 512) } else { 0 }
+    let id = if d != 0 { device_id(d, m) } else { "" }
+    let (vol, changed) = (prev_vol, false)
+    if id != prev_id || (d != 0 && prev_vol == 0) {
+        let_go(prev_vol)
+        vol = 0
+        changed = true
+        put_long(m + 512, 0)
+        if d != 0 && Com.c4(at(d, 3), d, put_id(m, ID_VOLUME), 23, 0, m + 512) >= 0i32 { vol = get_long(m + 512) }
+    }
+    let_go(d)
+    (id, vol, changed)
+}
+priv fn read_volume(vol: u64, m: u64, prev_level: f64, prev_muted: bool) -> (f64, bool, bool) needs { Com, std.Unsafe } {
+    if vol == 0 { return (prev_level, prev_muted, false) }
+    put(m + 512, 0u32)
+    put(m + 516, 0u32)
+    if Com.c1(at(vol, 9), vol, m + 512) < 0i32 { return (prev_level, prev_muted, false) }
+    let _ = Com.c1(at(vol, 15), vol, m + 516)
+    let (level, muted) = (get_f(m + 512), get(m + 516) != 0u32)
+    (level, muted, std.f64.abs(level - prev_level) > 0.002 || muted != prev_muted)
+}
+/// Looks twice a second how loud it is, and every two seconds whether another output or input is in use. True when that changed.
 pub fn Sound.look(mut a: Sound, s: Screen, now: f64) -> bool needs { Os, Com, std.Unsafe } {
     if now < a.next { return false }
     a.next = now + 0.5
-    let m = s.m
-    let changed = false
+    let (m, changed) = (s.m, false)
     if now >= a.deep {
         a.deep = now + 2.0
         if a.maker == 0 {
@@ -47,29 +71,31 @@ pub fn Sound.look(mut a: Sound, s: Screen, now: f64) -> bool needs { Os, Com, st
             if Os.com_make(put_id(m, ID_DEVICES_CLASS), 0, 23u32, put_id(m + 16, ID_DEVICES), m + 512) < 0i32 { a.deep = now + 30.0; return false }
             a.maker = get_long(m + 512)
         }
-        put_long(m + 512, 0)
-        let d: u64 = if Com.c3(at(a.maker, 4), a.maker, 0, 1, m + 512) >= 0i32 { get_long(m + 512) } else { 0 }
-        let id = if d != 0 { device_id(d, m) } else { "" }
-        if id != a.device || (d != 0 && a.volume == 0) {
-            let_go(a.volume)
-            a.volume = 0
-            a.device = id
-            changed = true
-            put_long(m + 512, 0)
-            if d != 0 && Com.c4(at(d, 3), d, put_id(m, ID_VOLUME), 23, 0, m + 512) >= 0i32 { a.volume = get_long(m + 512) }
-        }
-        let_go(d)
+        let (id, vol, c1) = default_endpoint(a.maker, 0, 1, m, a.device, a.volume)
+        a.device = id; a.volume = vol; if c1 { changed = true }
+        let (mid, mvol, c2) = default_endpoint(a.maker, 1, 0, m, a.mic_device, a.mic_volume)
+        a.mic_device = mid; a.mic_volume = mvol; if c2 { changed = true }
     }
-    if a.volume == 0 { return changed }
-    put(m + 512, 0u32)
-    put(m + 516, 0u32)
-    if Com.c1(at(a.volume, 9), a.volume, m + 512) < 0i32 { return changed }
-    let _ = Com.c1(at(a.volume, 15), a.volume, m + 516)
-    let (level, muted) = (get_f(m + 512), get(m + 516) != 0u32)
-    if std.f64.abs(level - a.level) > 0.002 || muted != a.muted { changed = true }
-    a.level = level
-    a.muted = muted
+    let (l1, m1, c1) = read_volume(a.volume, m, a.level, a.muted)
+    a.level = l1; a.muted = m1; if c1 { changed = true }
+    let (l2, m2, c2) = read_volume(a.mic_volume, m, a.mic_level, a.mic_muted)
+    a.mic_level = l2; a.mic_muted = m2; if c2 { changed = true }
     changed
+}
+pub fn Sound.mic_mute(mut a: Sound, on: bool) needs { Com, std.Unsafe } {
+    if a.mic_volume != 0 && Com.c2(at(a.mic_volume, 14), a.mic_volume, if on { 1u64 } else { 0u64 }, 0) >= 0i32 { a.mic_muted = on }
+}
+pub fn Sound.mic_flip(mut a: Sound) needs { Com, std.Unsafe } {
+    if !a.mic_muted { a.mic_mute(true); return }
+    if a.mic_level < 0.005 { a.mic_set(a.mic_before) } else { a.mic_mute(false) }
+}
+pub fn Sound.mic_keep(mut a: Sound) { if a.mic_level >= 0.1 { a.mic_before = a.mic_level } }
+pub fn Sound.mic_set(mut a: Sound, level: f64) needs { Com, std.Unsafe } {
+    if a.mic_volume == 0 { return }
+    let v = std.f64.clamp(level, 0.0, 1.0)
+    if Com.level(at(a.mic_volume, 7), a.mic_volume, v.to_f32(), 0) < 0i32 { return }
+    a.mic_level = v
+    if v < 0.005 { if !a.mic_muted { a.mic_mute(true) } } else if a.mic_muted { a.mic_mute(false) }
 }
 pub fn Sound.mute(mut a: Sound, on: bool) needs { Com, std.Unsafe } {
     if a.volume != 0 && Com.c2(at(a.volume, 14), a.volume, if on { 1u64 } else { 0u64 }, 0) >= 0i32 { a.muted = on }
@@ -89,12 +115,12 @@ pub fn Sound.set(mut a: Sound, level: f64) needs { Com, std.Unsafe } {
     a.level = v
     if v < 0.005 { if !a.muted { a.mute(true) } } else if a.muted { a.mute(false) }
 }
-/// Reads which outputs there are. Only done when somebody wants to see them.
-pub fn Sound.find_outputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } {
-    a.outputs.clear()
+/// Reads which outputs (flow = 0) or inputs (flow = 1) there are. Only done when somebody wants to see them.
+priv fn find_endpoints(maker: u64, s: Screen, flow: u64) -> Vec<Output> needs { Os, Com, Shell, std.Unsafe } {
+    let out: Vec<Output> = []
     let m = s.m
     put_long(m + 512, 0)
-    if a.maker == 0 || Com.c3(at(a.maker, 3), a.maker, 0, 1, m + 512) < 0i32 { return }
+    if maker == 0 || Com.c3(at(maker, 3), maker, flow, 1, m + 512) < 0i32 { return out }
     let all = get_long(m + 512)
     defer let_go(all)
     put(m + 512, 0u32)
@@ -113,13 +139,16 @@ pub fn Sound.find_outputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.U
             put(m + 16, 14u32)
             wipe(m + 600, 24)
             // 31 is a text.
-            if Com.c2(at(about, 5), about, m, m + 600) >= 0i32 && get(m + 600) & 0xFFFFu32 == 31u32 { a.outputs.push(Output { id, name: get_text(get_long(m + 608), 200) }) }
+            if Com.c2(at(about, 5), about, m, m + 600) >= 0i32 && get(m + 600) & 0xFFFFu32 == 31u32 { out.push(Output { id, name: get_text(get_long(m + 608), 200) }) }
             let _ = Shell.clear(m + 600)
             let_go(about)
         }
         let_go(d)
     }
+    out
 }
+pub fn Sound.find_outputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } { a.outputs = find_endpoints(a.maker, s, 0) }
+pub fn Sound.find_inputs(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } { a.inputs = find_endpoints(a.maker, s, 1) }
 /// Reads which programs play something. The sounds of Windows itself are left out.
 pub fn Sound.find_voices(mut a: Sound, s: Screen) needs { Os, Com, Shell, std.Unsafe } {
     let peaks = [(v.name.clone(), v.peak) for v in a.voices]
@@ -194,11 +223,13 @@ pub fn Sound.play_through(mut a: Sound, s: Screen, id: str) needs { Os, Com, std
     a.deep = 0.0
 }
 
-/// Beside the number of an output.
+/// Beside the number of an output or input.
 priv const OUTPUT: u64 = 300
+priv const INPUT: u64 = 340
 priv const MUTE: u64 = 8
 priv const SOUND_SETTINGS: u64 = 9
 priv const VOLUME: u64 = 19
+priv const MIC_VOL: u64 = 20
 /// Beside the number of a program that plays.
 priv const VOICE: u64 = 400
 
@@ -211,9 +242,11 @@ priv fn on_sign(b: Bar, x: f64) -> bool { b.parts[SYSTEM].1 > 0.0 && std.f64.abs
 priv fn on_sound(b: Bar) -> bool { b.sound.any() && on_sign(b, sound_x(b)) }
 /// Shows what has changed, on the bar and in the panel.
 priv fn sound_show(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if b.sound.has_mic() { b.mu.mic = if b.sound.mic_muted { 2 } else { 1 } }
     b.unwritten = true
     b.stale = true
     if sound_open(b) { let s = sound_sheet(b, b.sheet.from); b.sheet = move s }
+    if mic_open(b) { let s = mic_sheet(b, b.sheet.from); b.sheet = move s }
     if quick_open(b) { let s = quick_sheet(b, b.sheet.from); b.sheet = move s }
     arrange(mut b)
 }
@@ -248,11 +281,19 @@ priv fn slide_along(mut b: Bar) needs { Os, Com, Shell, std.Unsafe, Care } {
         else if std.f64.abs(v - b.sound.level) >= 0.004 || (b.sound.muted && v >= 0.005) { b.sound.set(v); sound_show(mut b) }
         return
     }
-    if !sound_open(b) || slide_left(mut b) { b.sliding = false; return }
+    if (!sound_open(b) && !mic_open(b)) || slide_left(mut b) { b.sliding = false; return }
     mix_along(mut b)
 }
 priv fn sound_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
     if mu_open(b) { if b.py < b.goo.y - HALF { own_wheel(mut b, turned) }; return }
+    // Over the mic icon, inside the Mic panel, or over the Mic slider in the Sound panel.
+    let on_mic_row = (sound_open(b) || mic_open(b)) && b.hover is .Some(i) && i < b.sheet.rows.len() && row_of(b, i).id == MIC_VOL
+    if b.sound.has_mic() && (on_mic(b) || mic_open(b) || on_mic_row) {
+        b.sound.mic_keep()
+        b.sound.mic_set(std.f64.floor(b.sound.mic_level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
+        sound_show(mut b)
+        return
+    }
     if !on_sound(b) && !on_sign(b, sliders_x(b)) && !sound_open(b) { return }
     // Over a program in the panel it is that one.
     if sound_open(b) && b.hover is .Some(i) && i < b.sheet.rows.len() && row_of(b, i).kind is .Voice && row_of(b, i).id >= VOICE {
@@ -265,14 +306,23 @@ priv fn sound_wheel(mut b: Bar, turned: f64) needs { Os, Com, std.Unsafe } {
     b.sound.set(std.f64.floor(b.sound.level * 100.0 + 0.5) / 100.0 + turned / 6000.0)
     sound_show(mut b)
 }
-/// True when the row belonged to the sound panel.
+/// True when the row belonged to the sound or microphone panel.
 priv fn choose_sound(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.Unsafe } {
-    if (id == VOLUME || (id >= VOICE && id < VOICE + VOICES)) && mix_on(b) { b.slides = id; mix_along(mut b); return true }
+    if (id == VOLUME || id == MIC_VOL || (id >= VOICE && id < VOICE + VOICES)) && mix_on(b) { b.slides = id; mix_along(mut b); return true }
     if id == VOLUME { b.sound.flip(); sound_show(mut b); return true }
+    if id == MIC_VOL { b.sound.mic_flip(); sound_show(mut b); return true }
     if id >= VOICE && id < VOICE + VOICES { if id - VOICE < b.sound.voices.len() { let on = !b.sound.voices[id - VOICE].muted; voice_mute(mut b, id - VOICE, on) }; return true }
     if id == ALL_OUTS { b.sound.all = true; sound_show(mut b); return true }
     if id == APP_OUTS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:apps-volume", ""); return true }
     if id == SOUND_SETTINGS { shut(mut b); let _ = open_as(b.s, "", "ms-settings:sound", ""); return true }
+    if id >= INPUT && id < INPUT + b.sound.inputs.len() {
+        let to = b.sound.inputs[id - INPUT].id.clone()
+        b.sound.play_through(b.s, to)
+        let _ = b.sound.look(b.s, b.s.now())
+        b.sound.find_inputs(b.s)
+        sound_show(mut b)
+        return true
+    }
     if id < OUTPUT || id >= OUTPUT + b.sound.outputs.len() { return false }
     let to = b.sound.outputs[id - OUTPUT].id.clone()
     b.sound.play_through(b.s, to)

@@ -83,6 +83,7 @@ pub shareable extern service Com {
     @indirect priv fn c7(f: u64, me: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64) -> i32;
     @indirect priv fn level(f: u64, me: u64, x: f32, who: u64) -> i32;
     @indirect priv fn handle(f: u64, me: u64) -> u64;
+    @indirect priv fn part(f: u64, me: u64, a: u64) -> u64;
     @indirect priv fn upload(f: u64, me: u64, to: u64, sub: u64, box: u64, @ptr data: [u16], row: u64, all: u64) -> i32;
     @indirect priv fn upload_numbers(f: u64, me: u64, to: u64, sub: u64, box: u64, @ptr data: [f32], row: u64, all: u64) -> i32;
     @indirect priv fn convert(f: u64, me: u64, from: u64, id: u64, dither: u64, colours: u64, least: f64, kind: u64) -> i32;
@@ -210,8 +211,8 @@ pub struct Screen {
 priv const TALL: f64 = 9000.0
 /// The part of it for the bar and the panels above it. The rest is cut off until the list needs it, so that Windows need not mix it in.
 priv const STRIP: f64 = 692.0
-/// 12 from 192 on are for what was copied, see copies.blood. The last is for a badge, see badges.blood.
-priv const ICONS: u64 = 213
+/// 12 from 192 on are for what was copied, see copies.blood. 204 is for a badge, 205..212 for mixer icons, 213..220 for AI limit icons.
+priv const ICONS: u64 = 221
 /// From here on the pictures in Start.
 priv const ICONS_START: u64 = 128
 priv const BIG: u64 = 262144
