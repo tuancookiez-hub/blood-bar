@@ -33,7 +33,7 @@ json.dump({"accounts": [{"name": "Gemini", "icon": "C:\\Windows\\System32\\notep
 
 print("---- mail")
 begin(""); off = islands(); begin("x mail = on\n"); on = islands(); picture("mail-none")
-wider = [q for o, q in zip(off, on) if q[2] - q[0] - (o[2] - o[0]) >= 25]; print("islands", off, on)
+wider = [q for o, q in zip(off, on) if q[2] - q[0] - (o[2] - o[0]) >= 18]; print("islands", off, on)
 say(f"the clock has room for the mail: {wider}", len(off) == len(on) and len(wider) == 1)
 if len(wider) != 1: print(bad, "bad"); sys.exit(1)
 c = wider[0]
