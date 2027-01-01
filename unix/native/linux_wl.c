@@ -5,6 +5,7 @@
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include <wayland-client.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,11 +33,14 @@ static int configured;
 static int active;
 static double ptr_x = -9, ptr_y = -9;
 static int ptr_down;
+static int ptr_hold;
 static int pending_kind, pending_key;
 static double pending_x, pending_y;
 static int closed;
 static uint32_t mods_depressed;
 static int switch_held_wl;
+static const struct wl_seat_listener seat_listener;
+static const struct wl_output_listener output_listener;
 
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version) {
     (void)data; (void)version;
@@ -46,10 +50,14 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name, 
         shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
     else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0)
         layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, version < 4 ? version : 4);
-    else if (strcmp(iface, wl_seat_interface.name) == 0)
+    else if (strcmp(iface, wl_seat_interface.name) == 0) {
         seat = wl_registry_bind(reg, name, &wl_seat_interface, 5);
-    else if (strcmp(iface, wl_output_interface.name) == 0 && !output)
+        /* Capabilities arrive with the bind. Listen before the next dispatch or the first click is lost. */
+        wl_seat_add_listener(seat, &seat_listener, NULL);
+    } else if (strcmp(iface, wl_output_interface.name) == 0 && !output) {
         output = wl_registry_bind(reg, name, &wl_output_interface, 2);
+        wl_output_add_listener(output, &output_listener, NULL);
+    }
 }
 
 static void output_geometry(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t sub, const char *make, const char *model, int32_t tr) {
@@ -91,7 +99,9 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t serial, struct wl_
 }
 static void ptr_leave(void *d, struct wl_pointer *p, uint32_t serial, struct wl_surface *s) {
     (void)d; (void)p; (void)serial; (void)s;
-    ptr_x = ptr_y = -9; pending_kind = 2;
+    /* Keep the last point while a click is still down, so the release is not lost. */
+    if (!ptr_down && ptr_hold <= 0) ptr_x = ptr_y = -9;
+    pending_kind = 2;
 }
 static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
     (void)d; (void)p; (void)t;
@@ -102,6 +112,8 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
     (void)d; (void)p; (void)serial; (void)t;
     if (button == BTN_LEFT) {
         ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
+        /* A press and release can land in one 16 ms frame. Hold the down state so the click is still seen. */
+        if (ptr_down) ptr_hold = 2;
         pending_kind = ptr_down ? 3 : 4;
         pending_x = ptr_x; pending_y = ptr_y;
     } else if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
@@ -112,8 +124,13 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
     (void)d; (void)p; (void)t; (void)axis; (void)v;
 }
+static void ptr_frame(void *d, struct wl_pointer *p) { (void)d; (void)p; }
+static void ptr_axis_source(void *d, struct wl_pointer *p, uint32_t src) { (void)d; (void)p; (void)src; }
+static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis) { (void)d; (void)p; (void)t; (void)axis; }
+static void ptr_axis_discrete(void *d, struct wl_pointer *p, uint32_t axis, int32_t discrete) { (void)d; (void)p; (void)axis; (void)discrete; }
 static const struct wl_pointer_listener pointer_listener = {
-    ptr_enter, ptr_leave, ptr_motion, ptr_button, ptr_axis
+    ptr_enter, ptr_leave, ptr_motion, ptr_button, ptr_axis,
+    ptr_frame, ptr_axis_source, ptr_axis_stop, ptr_axis_discrete
 };
 
 static void kb_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int fd, uint32_t size) {
@@ -172,8 +189,9 @@ static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, ui
     (void)d; (void)k; (void)s; (void)lat; (void)lock; (void)grp;
     mods_depressed = dep;
 }
+static void kb_repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) { (void)d; (void)k; (void)rate; (void)delay; }
 static const struct wl_keyboard_listener keyboard_listener = {
-    kb_keymap, kb_enter, kb_leave, kb_key, kb_mods
+    kb_keymap, kb_enter, kb_leave, kb_key, kb_mods, kb_repeat
 };
 
 static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
@@ -181,10 +199,16 @@ static void seat_caps(void *d, struct wl_seat *s, uint32_t caps) {
     if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
         pointer = wl_seat_get_pointer(s);
         wl_pointer_add_listener(pointer, &pointer_listener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && pointer) {
+        wl_pointer_release(pointer);
+        pointer = NULL;
     }
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !keyboard) {
         keyboard = wl_seat_get_keyboard(s);
         wl_keyboard_add_listener(keyboard, &keyboard_listener, NULL);
+    } else if (!(caps & WL_SEAT_CAPABILITY_KEYBOARD) && keyboard) {
+        wl_keyboard_release(keyboard);
+        keyboard = NULL;
     }
 }
 static void seat_name(void *d, struct wl_seat *s, const char *name) { (void)d; (void)s; (void)name; }
@@ -219,15 +243,11 @@ int bb_wl_open(int32_t *w, int32_t *h, double *scale) {
     registry = wl_display_get_registry(wl_dpy);
     wl_registry_add_listener(registry, &registry_listener, NULL);
     wl_display_roundtrip(wl_dpy);
-    if (output) {
-        wl_output_add_listener(output, &output_listener, NULL);
-        wl_display_roundtrip(wl_dpy);
-    }
+    if (output) wl_display_roundtrip(wl_dpy);
     if (!compositor || !shm || !layer_shell) {
         bb_wl_close();
         return 1;
     }
-    if (seat) wl_seat_add_listener(seat, &seat_listener, NULL);
     buf_w = out_w > 0 ? out_w : 1280;
     buf_h = 720;
     surface = wl_compositor_create_surface(compositor);
@@ -267,11 +287,25 @@ void bb_wl_close(void) {
     compositor = NULL; shm = NULL; layer_shell = NULL; seat = NULL;
 }
 
+static void wl_pump(void) {
+    struct pollfd pfd;
+    if (!wl_dpy) return;
+    wl_display_dispatch_pending(wl_dpy);
+    wl_display_flush(wl_dpy);
+    /* dispatch_pending never reads the socket, so clicks and keys would sit unread. */
+    while (wl_display_prepare_read(wl_dpy) != 0) wl_display_dispatch_pending(wl_dpy);
+    pfd.fd = wl_display_get_fd(wl_dpy);
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 0) > 0) wl_display_read_events(wl_dpy);
+    else wl_display_cancel_read(wl_dpy);
+    wl_display_dispatch_pending(wl_dpy);
+}
+
 int bb_wl_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     *kind = 0; *key = 0;
     if (!wl_dpy) return 0;
-    wl_display_dispatch_pending(wl_dpy);
-    wl_display_flush(wl_dpy);
+    wl_pump();
     if (closed) { *kind = 6; return 1; }
     if (bb_linux_take_event(kind, key)) return 1;
     if (pending_kind) {
@@ -294,7 +328,9 @@ int bb_wl_place(int32_t top) {
 }
 
 void bb_wl_pointer(double *x, double *y, int32_t *down) {
-    *x = ptr_x; *y = ptr_y; *down = ptr_down;
+    *x = ptr_x; *y = ptr_y;
+    *down = (ptr_down || ptr_hold > 0) ? 1 : 0;
+    if (ptr_hold > 0) ptr_hold--;
 }
 
 int bb_wl_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {

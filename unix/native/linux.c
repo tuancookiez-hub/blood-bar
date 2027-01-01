@@ -345,7 +345,12 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
         if (e.type == SelectionRequest || e.type == SelectionNotify || e.type == KeyRelease) continue;
         if (e.type == ClientMessage && e.xclient.message_type == atom("_NET_SYSTEM_TRAY_OPCODE")) continue;
         if (e.type == MotionNotify) { *kind = 1; *x = e.xmotion.x; *y = e.xmotion.y; return 1; }
-        if (e.type == LeaveNotify) { *kind = 2; return 1; }
+        if (e.type == LeaveNotify) {
+            /* Ignore the leave that fires when the pointer crosses a child, or a grab ends. */
+            if (e.xcrossing.mode != NotifyNormal || e.xcrossing.detail == NotifyInferior) continue;
+            *kind = 2;
+            return 1;
+        }
         if (e.type == ButtonPress && e.xbutton.button == 1) {
             hold_down = 3; /* so a short click is still seen by the 16 ms frame loop */
             *kind = 3; *x = e.xbutton.x; *y = e.xbutton.y; return 1;

@@ -103,7 +103,7 @@ priv fn hit_app(b: Bar, x: f64, y: f64) -> i64 {
     if std.f64.abs(y - b.goo.y) > HALF + 8.0 { return -1i64 }
     for i in 0..b.apps.len() {
         if b.apps[i].x < 0.0 { continue }
-        if std.f64.abs(x - b.apps[i].x) < 16.0 { return i.to_i64() }
+        if std.f64.abs(x - b.apps[i].x) < 20.0 { return i.to_i64() }
     }
     -1i64
 }
@@ -904,7 +904,7 @@ priv fn click(mut b: Bar) needs { Host } {
     }
     if in_blob(b, 3, b.px, b.py) && b.px < b.goo.blobs[3].x - b.goo.blobs[3].half + 36.0 { b.panel = if was == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
     if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if was == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
-    if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 28.0 { b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
+    if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 36.0 { b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
     if in_blob(b, 7, b.px, b.py) { b.panel = if was == PANEL_QUICK { PANEL_NONE } else { PANEL_QUICK }; return }
     if in_blob(b, 6, b.px, b.py) { b.panel = if was == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
     if in_blob(b, 5, b.px, b.py) { b.panel = if was == PANEL_NOTE { PANEL_NONE } else { PANEL_NOTE }; look_more(mut b); return }
@@ -1011,6 +1011,7 @@ pub fn main() -> u8 {
             let key: i32 = 0
             while Host.poll(mut kind, mut x, mut y, mut key) != 0i32 {
                 if kind == QUIT { Host.restore(); Host.close(); return 0u8 }
+                if kind == LEAVE && b.panel != PANEL_NONE && b.panel != PANEL_WELCOME && b.panel != PANEL_SWITCH { b.panel = PANEL_NONE }
                 if kind == RIGHT {
                     b.px = x / b.scale
                     b.py = y / b.scale
