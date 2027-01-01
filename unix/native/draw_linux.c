@@ -256,5 +256,9 @@ void bb_tray_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, i
     if (!icon) return;
     if (bb_linux_tray_icon(id, icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
     else if (bb_linux_icon_named("application-x-executable", icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
+    else {
+        bb_block(rgba, rn, w, h, x + 2, y + 2, size - 4, size - 4, 4.0, 0xff8a3030u);
+        bb_block(rgba, rn, w, h, x + size * 0.28, y + size * 0.30, size * 0.44, size * 0.40, 2.0, 0xfff3e6d8u);
+    }
     free(icon);
 }

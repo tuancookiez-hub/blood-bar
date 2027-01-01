@@ -110,12 +110,15 @@ priv fn menu_wide(b: Bar) -> f64 needs { Host } {
 }
 
 priv fn tray_wide(b: Bar) -> f64 needs { Host } {
-    let wide = 220.0
+    let wide = 240.0
     for item in b.tray {
-        let tw = Host.text_width(bytes_of(item.name).view_of()).to_f64() + 48.0
+        let tw = Host.text_width(bytes_of(item.name).view_of()).to_f64() + 56.0
         if tw > wide { wide = tw }
     }
-    std.f64.min(440.0, wide)
+    let title = if b.tray_icons.len() > 0 { b.tray_icons[0].name } else { "Tray" }
+    let title_w = Host.text_width(bytes_of(title).view_of()).to_f64() + 56.0
+    if title_w > wide { wide = title_w }
+    std.f64.min(480.0, wide)
 }
 
 priv fn tray_tall(b: Bar) -> f64 {
@@ -976,7 +979,10 @@ priv fn click(mut b: Bar) needs { Host } {
     if b.panel != PANEL_NONE && b.panel != PANEL_WELCOME {
         let p = panel_of(b)
         let outside = b.px < p.x - p.half || b.px > p.x + p.half || b.py < p.y - p.tall || b.py > p.y + p.tall
-        if outside { b.panel = PANEL_NONE }
+        if outside {
+            if b.panel == PANEL_TRAY { let _ = Host.tray_click(-9999i32) }
+            b.panel = PANEL_NONE
+        }
     }
     if b.panel == PANEL_START {
         let p = panel_of(b)
@@ -1181,7 +1187,8 @@ priv fn click(mut b: Bar) needs { Host } {
         if row >= 0i64 && row.to_u64() < b.tray.len() && b.py < top + 28.0 + row.to_f64() * 22.0 + 22.0 {
             let _ = Host.tray_click(b.tray[row.to_u64()].id)
             b.tray = read_tray()
-            if b.tray.len() == 0 || b.tray[0].id > -1000i32 { b.panel = PANEL_NONE }
+            if b.tray.len() > 0 && b.tray[0].id <= -1000i32 { b.panel = PANEL_TRAY }
+            else { b.panel = PANEL_NONE }
         }
         return
     }
@@ -1189,20 +1196,26 @@ priv fn click(mut b: Bar) needs { Host } {
     if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if was == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
     if in_blob(b, 7, b.px, b.py) && on_linux() && b.tray_icons.len() > 0 {
         let left = b.goo.blobs[7].x - b.goo.blobs[7].half + 10.0
-        let slot = ((b.px - (left + 20.0)) / 22.0).to_i64()
-        if b.px < left + 18.0 || slot < 0i64 {
-            let _ = Host.tray_click(-9999i32)
-            b.tray = b.tray_icons.clone()
-            b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }
-            return
-        }
-        if slot.to_u64() < b.tray_icons.len() && slot < 3i64 {
+        let slot = ((b.px - (left + 16.0)) / 22.0).to_i64()
+        let on_icon = b.px >= left + 16.0 && slot >= 0i64 && slot.to_u64() < b.tray_icons.len() && slot < 3i64
+        if on_icon {
             let _ = Host.tray_click(b.tray_icons[slot.to_u64()].id)
             b.tray = read_tray()
             // A StatusNotifier menu is drawn in this panel. An empty tray list is not opened.
             if b.tray.len() > 0 && b.tray[0].id <= -1000i32 { b.panel = PANEL_TRAY } else { b.panel = PANEL_NONE }
             return
         }
+        // One tray icon: a click on the island opens that icon's menu, not a list that only names it.
+        if b.tray_icons.len() == 1 {
+            let _ = Host.tray_click(b.tray_icons[0].id)
+            b.tray = read_tray()
+            if b.tray.len() > 0 && b.tray[0].id <= -1000i32 { b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY } } else { b.panel = PANEL_NONE }
+            return
+        }
+        let _ = Host.tray_click(-9999i32)
+        b.tray = b.tray_icons.clone()
+        b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }
+        return
     }
     if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 36.0 {
         let _ = Host.tray_click(-9999i32)
