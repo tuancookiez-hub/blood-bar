@@ -1142,7 +1142,8 @@ static int alt_down(Display *dpy) {
 void bb_linux_features_tick(void) {
     if (dbus) dbus_connection_read_write_dispatch(dbus, 0);
     Display *dpy = bb_x_display();
-    if (dpy && switch_held && !alt_down(dpy)) {
+    /* On Wayland the Alt key never reaches X, so this check would close the switcher at once. */
+    if (!bb_wl_active() && dpy && switch_held && !alt_down(dpy)) {
         switch_held = 0;
         bb_linux_queue_event(18, 2);
     }

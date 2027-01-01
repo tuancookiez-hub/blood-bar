@@ -83,10 +83,11 @@ priv fn layout(mut b: Bar) {
 priv fn panel_of(b: Bar) -> Panel {
     if b.panel == PANEL_NONE { return Panel {} }
     let top = b.goo.y - HALF
-    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 760.0 } else { 400.0 }
-    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 280.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { 196.0 } else { 280.0 }
+    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 760.0 } else if b.panel == PANEL_MENU { 220.0 } else if b.panel == PANEL_STATS { 240.0 } else { 400.0 }
+    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 188.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { 196.0 } else if b.panel == PANEL_MENU { 148.0 } else if b.panel == PANEL_STATS { 140.0 } else { 280.0 }
     let screen = b.w.to_f64() / b.scale
-    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else { screen / 2.0 }
+    let menu_x = if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() { b.apps[b.menu_app.to_u64()].x } else { screen / 2.0 }
+    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else if b.panel == PANEL_MENU { std.f64.min(std.f64.max(menu_x, wide / 2.0 + 12.0), screen - wide / 2.0 - 12.0) } else { screen / 2.0 }
     Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
 }
 
@@ -270,6 +271,11 @@ priv fn draw(mut b: Bar) needs { Host } {
     Host.sign(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE767u32)
     Host.sign(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE9E9u32)
     let top = panel_top(b)
+    // Windows waits until the liquid has grown before the panel letters appear.
+    if b.panel != PANEL_NONE && b.goo.open.x < 0.78 {
+        let _ = Host.present(b.rgba.view_of(), b.w, b.h)
+        return
+    }
     if b.panel == PANEL_START {
         let p = panel_of(b)
         let sc = b.scale
@@ -552,11 +558,14 @@ priv fn draw(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
         let a = b.apps[b.menu_app.to_u64()].clone()
-        draw_panel_back(mut b, a.x - 20.0, top + 80.0, 180.0, 110.0)
-        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 88i32, a.name, bone)
-        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 108i32, "Open", dim)
-        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 124i32, if a.pinned { "Unpin" } else { "Pin" }, dim)
-        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 140i32, "Show file", dim)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 16.0) * sc
+        write_at(mut b, left.to_i32(), top.to_i32(), a.name, bone)
+        write_at(mut b, left.to_i32(), (top + 28.0 * sc).to_i32(), "Open", dim)
+        write_at(mut b, left.to_i32(), (top + 52.0 * sc).to_i32(), if a.pinned { "Unpin" } else { "Pin" }, dim)
+        write_at(mut b, left.to_i32(), (top + 76.0 * sc).to_i32(), "Show file", dim)
     }
     if b.panel == PANEL_STATS {
         draw_panel_back(mut b, b.goo.blobs[1].x - 20.0, top, 220.0, 120.0)
@@ -743,8 +752,8 @@ priv fn draw(mut b: Bar) needs { Host } {
         ]
         let step = if b.welcome_step < 0i64 { 0u64 } else if b.welcome_step > 3i64 { 3u64 } else { b.welcome_step.to_u64() }
         write_at(mut b, left.to_i32(), top.to_i32(), titles[step], bone)
-        write_at(mut b, left.to_i32(), (top + 36.0 * sc).to_i32(), lines[step], dim)
-        write_at(mut b, left.to_i32(), (top + 78.0 * sc).to_i32(), "Step ${step + 1} of 4", dim)
+        write_at(mut b, left.to_i32(), (top + 36.0 * sc).to_i32(), lines[step], bone)
+        write_at(mut b, left.to_i32(), (top + 78.0 * sc).to_i32(), "Step ${step + 1} of 4", bone)
         let next = if step >= 3 { "Done" } else { "Next" }
         Host.block(mut b.rgba, b.w, b.h, (p.x + p.half - 120.0) * sc, (p.y + p.tall - 52.0) * sc, 88.0 * sc, 32.0 * sc, 8.0 * sc, red)
         write_at(mut b, ((p.x + p.half - 98.0) * sc).to_i32(), ((p.y + p.tall - 44.0) * sc).to_i32(), next, bone)
@@ -888,8 +897,8 @@ priv fn click(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
         let a = b.apps[b.menu_app.to_u64()].clone()
-        let top = panel_top(b)
-        let row = ((b.py - top - 108.0) / 16.0).to_i64()
+        let p = panel_of(b)
+        let row = ((b.py - (p.y - p.tall + 40.0)) / 24.0).to_i64()
         if row == 0i64 { open_app(a) }
         if row == 1i64 { if a.pinned { b.store.unpin(a.path) } else { b.store.pin(a.path) }; b.store.save(); refresh(mut b) }
         if row == 2i64 && a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()) }

@@ -163,9 +163,22 @@ static GLuint compile(GLenum kind, const char *src) {
     return sh;
 }
 
+static EGLDisplay open_display(void) {
+    EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (d != EGL_NO_DISPLAY && eglInitialize(d, NULL, NULL)) return d;
+    /* A Wayland session often has no X display. The liquid shader still needs a context. */
+    typedef EGLDisplay (*GetPlatformDisplayFn)(EGLenum, void *, const EGLint *);
+    GetPlatformDisplayFn get = (GetPlatformDisplayFn)eglGetProcAddress("eglGetPlatformDisplay");
+    if (!get) get = (GetPlatformDisplayFn)eglGetProcAddress("eglGetPlatformDisplayEXT");
+    if (!get) return EGL_NO_DISPLAY;
+    d = get(0x31DD, NULL, NULL); /* EGL_PLATFORM_SURFACELESS_MESA */
+    if (d != EGL_NO_DISPLAY && eglInitialize(d, NULL, NULL)) return d;
+    return EGL_NO_DISPLAY;
+}
+
 static int make_context(void) {
-    edpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (edpy == EGL_NO_DISPLAY || !eglInitialize(edpy, NULL, NULL)) return 0;
+    edpy = open_display();
+    if (edpy == EGL_NO_DISPLAY) return 0;
     EGLint cfg_attr[] = {
         EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8,

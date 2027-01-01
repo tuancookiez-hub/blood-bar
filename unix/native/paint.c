@@ -67,16 +67,57 @@ static float field(float px, float py, const float *g) {
 
 int bb_paint_gpu(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *g, uint64_t gn);
 
+/* Island `i` in the 324-float shader layout. Same places as Goo.numbers. */
+static int blob_at(int i) {
+    if (i < 7) return 8 + i * 4;
+    if (i == 7) return 92;
+    if (i == 8) return 100;
+    return 248;
+}
+
+/* The software field still reads the older, shorter layout. Translate when the GPU path is unavailable. */
+static void from_shader(const float *g, float *s) {
+    memset(s, 0, 64 * sizeof(float));
+    s[0] = g[9];
+    s[1] = g[77] > 1.f ? g[77] : 14.f;
+    s[2] = g[3];
+    s[3] = g[6];
+    s[4] = g[7];
+    s[5] = 10.f;
+    s[6] = g[40]; s[7] = g[41]; s[8] = g[42]; s[9] = g[44];
+    s[10] = g[60]; s[11] = g[62]; s[12] = g[63];
+    s[13] = g[65]; s[14] = g[66]; s[15] = g[67];
+    s[16] = g[52]; s[17] = g[53]; s[18] = g[54];
+    for (int i = 0; i < 10; i++) {
+        int at = blob_at(i);
+        s[19 + i * 3] = g[at];
+        s[20 + i * 3] = g[at + 2];
+        s[21 + i * 3] = g[at + 3];
+    }
+}
+
 void bb_paint(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *g, uint64_t gn) {
     if (gn >= 324 && bb_paint_gpu(rgba, rn, w, h, g, gn) == 0) return;
     if (!rgba || !g || gn < 19 || w <= 0 || h <= 0) return;
     if (rn < (uint64_t)w * (uint64_t)h * 4) return;
+    const float *shader = gn >= 324 ? g : NULL;
+    float translated[64];
+    if (shader) {
+        from_shader(shader, translated);
+        g = translated;
+        gn = 49;
+    }
     memset(rgba, 0, (size_t)w * (size_t)h * 4);
     float dry = g[3];
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             float px = (float)x + 0.5f, py = (float)y + 0.5f;
             float d = field(px, py, g);
+            /* The software field used to drop the open panel, so letters sat on the wallpaper. */
+            if (shader && shader[5] > 0.04f && shader[38] > 2.f && shader[39] > 2.f) {
+                float pd = box_sdf(px, py, shader[36], shader[37], shader[38], shader[39], 18.f);
+                d = join_sdf(d, pd, 16.f);
+            }
             if (d > 28.f) continue;
             float dx = field(px + 0.7f, py, g) - field(px - 0.7f, py, g);
             float dy = field(px, py + 0.7f, g) - field(px, py - 0.7f, g);

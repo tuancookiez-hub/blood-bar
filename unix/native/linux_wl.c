@@ -39,6 +39,8 @@ static double pending_x, pending_y;
 static int closed;
 static uint32_t mods_depressed;
 static int switch_held_wl;
+static int alt_held;
+static int super_held;
 static const struct wl_seat_listener seat_listener;
 static const struct wl_output_listener output_listener;
 
@@ -145,12 +147,14 @@ static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surfa
 static unsigned wl_x_state(void) {
     unsigned state = 0;
     if (mods_depressed & 1u) state |= 1u;   /* ShiftMask */
-    if (mods_depressed & 8u) state |= 8u;   /* Mod1Mask, Alt */
-    if (mods_depressed & 64u) state |= 64u; /* Mod4Mask, Super */
+    if ((mods_depressed & 8u) || alt_held) state |= 8u;   /* Mod1Mask, Alt */
+    if ((mods_depressed & 64u) || super_held) state |= 64u; /* Mod4Mask, Super */
     return state;
 }
 static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t t, uint32_t key, uint32_t state) {
     (void)d; (void)k; (void)serial; (void)t;
+    if (key == KEY_LEFTALT || key == KEY_RIGHTALT) alt_held = state == WL_KEYBOARD_KEY_STATE_PRESSED;
+    if (key == KEY_LEFTMETA || key == KEY_RIGHTMETA) super_held = state == WL_KEYBOARD_KEY_STATE_PRESSED;
     if (state != WL_KEYBOARD_KEY_STATE_PRESSED) {
         if ((key == KEY_LEFTALT || key == KEY_RIGHTALT) && switch_held_wl) {
             switch_held_wl = 0;
@@ -341,11 +345,11 @@ int bb_wl_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
         for (int x = 0; x < cw; x++) {
             const uint8_t *p = rgba + ((size_t)y * (size_t)w + (size_t)x) * 4;
             uint8_t *d = shm_data + y * stride + x * 4;
-            uint8_t a = p[3];
-            d[0] = (uint8_t)((p[2] * a) / 255);
-            d[1] = (uint8_t)((p[1] * a) / 255);
-            d[2] = (uint8_t)((p[0] * a) / 255);
-            d[3] = a;
+            /* The liquid shader and the text blend already store premultiplied colour. */
+            d[0] = p[2];
+            d[1] = p[1];
+            d[2] = p[0];
+            d[3] = p[3];
         }
     }
     {

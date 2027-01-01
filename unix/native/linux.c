@@ -8,7 +8,10 @@
 #include <X11/keysym.h>
 #include <X11/extensions/Xfixes.h>
 #include <X11/extensions/shape.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -202,6 +205,13 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
         use_wayland = 1;
         /* XWayland, when present, still supplies the client list, tray, and clipboard. */
         ensure_display_ex(1);
+        /* Clipboard and tray need an X window. The bar itself is a Wayland surface. */
+        if (dpy && !win) {
+            int scr = DefaultScreen(dpy);
+            win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), -40, -40, 1, 1, 0, 0, 0);
+            XSelectInput(dpy, win, PropertyChangeMask | StructureNotifyMask);
+            XFlush(dpy);
+        }
         bb_linux_apps_init();
         bb_linux_features_init();
         return 0;
@@ -315,7 +325,16 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
 void bb_close(void) {
     bb_linux_features_shutdown();
     bb_linux_apps_shutdown();
-    if (use_wayland) { bb_wl_close(); use_wayland = 0; return; }
+    if (use_wayland) {
+        bb_wl_close();
+        use_wayland = 0;
+        if (dpy) {
+            if (win) { XDestroyWindow(dpy, win); win = 0; }
+            XCloseDisplay(dpy);
+            dpy = NULL;
+        }
+        return;
+    }
     if (!dpy) return;
     if (img) { img->data = NULL; XDestroyImage(img); img = NULL; }
     free(pixbuf); pixbuf = NULL;
@@ -329,6 +348,13 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     *kind = 0; *key = 0;
     if (use_wayland) {
         bb_linux_features_tick();
+        if (dpy) {
+            while (XPending(dpy)) {
+                XEvent e;
+                XNextEvent(dpy, &e);
+                bb_linux_features_poll(&e);
+            }
+        }
         if (bb_linux_take_event(kind, key)) return 1;
         if (bb_wl_poll(kind, x, y, key)) return 1;
         return bb_linux_take_event(kind, key);
@@ -667,9 +693,109 @@ static int append_window(uint8_t *buf, uint64_t cap, int at, Window w, Window ac
     return at;
 }
 
+/* Sway lists native windows over its IPC socket. XWayland does not see them. */
+static char *sway_request(uint32_t type, const char *payload) {
+    const char *path = getenv("SWAYSOCK");
+    if (!path || !path[0]) return NULL;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return NULL;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof addr) != 0) { close(fd); return NULL; }
+    uint32_t len = payload ? (uint32_t)strlen(payload) : 0;
+    unsigned char hdr[14];
+    memcpy(hdr, "i3-ipc", 6);
+    memcpy(hdr + 6, &len, 4);
+    memcpy(hdr + 10, &type, 4);
+    if (write(fd, hdr, 14) != 14 || (len && write(fd, payload, len) != (ssize_t)len)) { close(fd); return NULL; }
+    unsigned char rh[14];
+    if (read(fd, rh, 14) != 14) { close(fd); return NULL; }
+    uint32_t rlen = 0;
+    memcpy(&rlen, rh + 6, 4);
+    if (rlen > 4u * 1024u * 1024u) { close(fd); return NULL; }
+    char *body = malloc(rlen + 1);
+    if (!body) { close(fd); return NULL; }
+    uint32_t got = 0;
+    while (got < rlen) {
+        ssize_t n = read(fd, body + got, rlen - got);
+        if (n <= 0) { free(body); close(fd); return NULL; }
+        got += (uint32_t)n;
+    }
+    body[rlen] = 0;
+    close(fd);
+    return body;
+}
+
+static const char *json_string_after(const char *from, const char *key, char *out, int cap) {
+    const char *p = strstr(from, key);
+    if (!p) return NULL;
+    p = strchr(p + strlen(key), '"');
+    if (!p) return NULL;
+    p++;
+    int n = 0;
+    while (*p && *p != '"' && n + 1 < cap) {
+        if (*p == '\\' && p[1]) p++;
+        out[n++] = *p++;
+    }
+    out[n] = 0;
+    return p;
+}
+
+static int sway_append_windows(uint8_t *buf, uint64_t cap, int at) {
+    char *tree = sway_request(4, NULL);
+    if (!tree) return at;
+    const char *p = tree;
+    while ((p = strstr(p, "\"id\":")) != NULL) {
+        const char *next = strstr(p + 5, "\"id\":");
+        char slice[4096];
+        size_t n = next ? (size_t)(next - p) : strlen(p);
+        if (n >= sizeof slice) n = sizeof slice - 1;
+        memcpy(slice, p, n);
+        slice[n] = 0;
+        p += 5;
+        if (!strstr(slice, "xdg_shell") && !strstr(slice, "\"xwayland\"")) continue;
+        long id = strtol(strstr(slice, "\"id\":") + 5, NULL, 10);
+        long pid = 0;
+        const char *pidp = strstr(slice, "\"pid\":");
+        if (pidp) pid = strtol(pidp + 6, NULL, 10);
+        int front = (strstr(slice, "\"focused\":true") || strstr(slice, "\"focused\": true")) ? 1 : 0;
+        char title[256];
+        title[0] = 0;
+        if (!json_string_after(slice, "\"name\":", title, (int)sizeof title) || !title[0])
+            json_string_after(slice, "\"app_id\":", title, (int)sizeof title);
+        if (!title[0]) snprintf(title, sizeof title, "window");
+        sanitize(title);
+        char line[512];
+        int wrote = snprintf(line, sizeof line, "%ld\t%ld\t%d\t0\t%s\n", id, pid ? pid : id, front, title);
+        if (wrote > 0 && (uint64_t)at + (uint64_t)wrote + 1 < cap) {
+            memcpy(buf + at, line, (size_t)wrote);
+            at += wrote;
+        }
+    }
+    free(tree);
+    return at;
+}
+
+static int sway_focus(int32_t id) {
+    char cmd[64];
+    snprintf(cmd, sizeof cmd, "[con_id=%d] focus", id);
+    char *reply = sway_request(0, cmd);
+    if (!reply) return -1;
+    int ok = strstr(reply, "\"success\":true") ? 0 : -1;
+    free(reply);
+    return ok;
+}
+
 int bb_windows(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 2) return 0;
     buf[0] = 0;
+    if (getenv("SWAYSOCK")) {
+        int at = sway_append_windows(buf, cap, 0);
+        buf[at] = 0;
+        if (at > 0) return at;
+    }
     if (ensure_display() != 0) return 0;
     int at = 0;
     Window root = DefaultRootWindow(dpy);
@@ -692,6 +818,7 @@ int bb_windows(uint8_t *buf, uint64_t cap) {
 }
 
 int bb_activate_window(int32_t wid) {
+    if (getenv("SWAYSOCK") && sway_focus(wid) == 0) return 0;
     if (ensure_display() != 0) return -1;
     Window w = (Window)(uint32_t)wid;
     XEvent ev; memset(&ev, 0, sizeof ev);
