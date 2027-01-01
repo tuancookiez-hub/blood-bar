@@ -58,7 +58,7 @@ static void place_window(void) {
     NSRect vis = [screen visibleFrame];
     NSRect full = [screen frame];
     int width = (int)full.size.width;
-    int height = 560;
+    int height = 720;
     int x = (int)full.origin.x;
     int y = bar_top ? (int)(full.origin.y + full.size.height - height) : (int)vis.origin.y;
     if (dock_hidden) y = bar_top ? (int)(full.origin.y + full.size.height - height) : (int)full.origin.y;
@@ -103,7 +103,7 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     t0 = mach_absolute_time();
     NSScreen *screen = [NSScreen mainScreen];
     NSRect full = [screen frame];
-    win = [[NSWindow alloc] initWithContentRect:NSMakeRect(full.origin.x, full.origin.y, full.size.width, 560)
+    win = [[NSWindow alloc] initWithContentRect:NSMakeRect(full.origin.x, full.origin.y, full.size.width, 720)
                                       styleMask:NSWindowStyleMaskBorderless
                                         backing:NSBackingStoreBuffered
                                           defer:NO];
@@ -113,7 +113,7 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     [win setHasShadow:NO];
     [win setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary];
     [win setAcceptsMouseMovedEvents:YES];
-    view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, 560)];
+    view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, 720)];
     [view setImageScaling:NSImageScaleAxesIndependently];
     [win setContentView:view];
     place_window();

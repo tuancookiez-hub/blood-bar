@@ -36,49 +36,57 @@ priv struct Bar {
     song: str, mail: str, notes: str, limits: str, weather: str, files: str
 }
 
+priv fn px(b: Bar, v: f64) -> f64 { v * b.scale }
+
 priv fn layout(mut b: Bar) {
-    let wide = b.w.to_f64()
-    let start_half = 62.0
-    let clock_half = 92.0
-    let stats_half = 78.0
-    let tray_half = 54.0
-    let used = 2.0 * (start_half + clock_half + stats_half + tray_half) + 80.0
-    let apps_half = std.f64.max(140.0, (wide - used) / 2.0)
-    let y = if b.store.top { 56.0 } else { b.h.to_f64() - 56.0 }
+    let wide = b.w.to_f64() / b.scale
+    let gap = 8.0
+    let app = 42.0
+    let start_w = 36.0
+    let n = b.apps.len().to_f64()
+    let apps_w = n * app + 10.0 + start_w
+    let disk_w = 118.0
+    let mem_w = 108.0
+    let cpu_w = 132.0
+    let clock_w = 148.0
+    let tray_w = 78.0
+    let music_w = if b.song != "" && !b.song.starts_with("\t") { 220.0 } else { 0.0 }
+    let limit_w = if b.limits != "" && b.limits != "none\n" { 120.0 } else { 0.0 }
+    let all = disk_w + mem_w + cpu_w + apps_w + music_w + limit_w + clock_w + tray_w + gap * 7.0
+    let x = std.f64.max(36.0, std.f64.floor((wide - all) / 2.0))
+    let tall = b.h.to_f64() / b.scale
+    let y = if b.store.top { 8.0 + HALF } else { tall - 8.0 - HALF }
     b.goo.y = y
-    let mut_x = 20.0
-    b.goo.blobs = [
-        Blob { x: mut_x + start_half, half: start_half },
-        Blob { x: mut_x + 2.0 * start_half + 12.0 + stats_half, half: stats_half },
-        Blob { x: wide / 2.0, half: apps_half },
-        Blob { x: wide - 20.0 - clock_half - 12.0 - tray_half, half: tray_half },
-        Blob { x: wide - 20.0 - clock_half, half: clock_half }
-    ]
-    let n = b.apps.len()
-    if n == 0 { return }
-    let left = wide / 2.0 - apps_half + 24.0
-    let room = apps_half * 2.0 - 48.0
-    let step = std.f64.min(40.0, room / n.to_f64())
-    for i in 0..n { b.apps[i].x = left + step * i.to_f64() + step / 2.0 }
+    b.goo.round = 14.0
+    let blobs: Vec<Blob> = []
+    let widths: Vec<f64> = [disk_w, mem_w, cpu_w, apps_w, music_w, limit_w, clock_w, tray_w]
+    for w in widths {
+        if w <= 0.0 { blobs.push(Blob { x: -9999.0, half: 1.0 }); continue }
+        blobs.push(Blob { x: x + w / 2.0, half: w / 2.0, deep: HALF })
+        x = x + w + gap
+    }
+    b.goo.blobs = blobs
+    if b.apps.len() == 0 { return }
+    let apps = b.goo.blobs[3]
+    let left = apps.x - apps.half + 5.0 + start_w
+    for i in 0..b.apps.len() { b.apps[i].x = left + app * (i.to_f64() + 0.5) }
+}
+
+priv fn panel_of(b: Bar) -> Panel {
+    if b.panel == PANEL_NONE { return Panel {} }
+    let top = b.goo.y - HALF
+    let wide = if b.panel == PANEL_START { 520.0 } else if b.panel == PANEL_QUICK { 340.0 } else { 360.0 }
+    let tall = if b.panel == PANEL_START { 420.0 } else if b.panel == PANEL_QUICK { 280.0 } else { 240.0 }
+    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { b.goo.blobs[6].x } else { wide / 2.0 + 24.0 }
+    Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
 }
 
 priv fn pack(b: Bar) -> Vec<f32> {
-    let g = Vec.filled<f32>(19 + 30, 0.0f32)
-    g[0] = b.goo.y.to_f32()
-    g[1] = b.goo.round.to_f32()
-    g[2] = b.goo.feel.goo.to_f32()
-    g[3] = b.goo.clot.to_f32()
-    g[4] = b.goo.film.x.to_f32()
-    g[5] = b.goo.blobs.len().to_f32()
-    g[6] = b.goo.ax.x.to_f32(); g[7] = b.goo.ay.x.to_f32(); g[8] = b.goo.ar.x.to_f32(); g[9] = b.goo.fx.x.to_f32()
-    g[10] = b.goo.foot.x.to_f32(); g[11] = b.goo.tx.x.to_f32(); g[12] = b.goo.ty.x.to_f32()
-    g[13] = b.goo.dent_x.to_f32(); g[14] = b.goo.dent.x.to_f32(); g[15] = if b.goo.pulled { 1.0f32 } else { 0.0f32 }
-    g[16] = b.goo.beat_x.to_f32(); g[17] = b.goo.beat_t.to_f32(); g[18] = b.goo.beat.to_f32()
-    for i in 0..b.goo.blobs.len() {
-        g[19 + i * 3] = b.goo.blobs[i].x.to_f32()
-        g[20 + i * 3] = b.goo.blobs[i].half.to_f32()
-        g[21 + i * 3] = HALF.to_f32()
-    }
+    let g = Vec.filled<f32>(NUMBERS, 0.0f32)
+    b.goo.numbers(mut g, panel_of(b))
+    g[0] = b.w.to_f32()
+    g[1] = b.h.to_f32()
+    g[2] = b.scale.to_f32()
     g
 }
 
@@ -99,8 +107,8 @@ priv fn in_blob(b: Bar, i: u64, x: f64, y: f64) -> bool {
 priv fn panel_top(b: Bar) -> f64 { if b.store.top { b.goo.y + HALF + 12.0 } else { b.goo.y - HALF - 220.0 } }
 
 priv fn draw_panel_back(mut b: Bar, x: f64, y: f64, w: f64, h: f64) needs { Host } {
-    // A dark plate behind panel text, drawn as a grid of dim pixels via repeated text spaces is too weak.
-    // The liquid shader is not used for panels; a solid block is painted by writing pixels.
+    // Panels are the liquid itself. Text is drawn on top.
+    return
     let x0 = std.f64.max(0.0, x).to_i32()
     let y0 = std.f64.max(0.0, y).to_i32()
     let x1 = std.f64.min(b.w.to_f64(), x + w).to_i32()
@@ -126,47 +134,58 @@ priv fn draw(mut b: Bar) needs { Host } {
     }
     let bone = 0xffefe6dcu32
     let dim = 0xffb9a7a0u32
-    write_at(mut b, (b.goo.blobs[0].x - 20.0).to_i32(), (b.goo.y - 4.0).to_i32(), "Start", bone)
+    let s = b.scale
     let st = b.stats.split("\t")
     let cpu = if st.len() > 0 { st[0].clone() } else { "0" }
     let mem = if st.len() > 1 { st[1].clone() } else { "0" }
-    write_at(mut b, (b.goo.blobs[1].x - 28.0).to_i32(), (b.goo.y - 10.0).to_i32(), "CPU $cpu", bone)
-    write_at(mut b, (b.goo.blobs[1].x - 28.0).to_i32(), (b.goo.y + 2.0).to_i32(), "MEM $mem", dim)
+    let disk = if st.len() > 2 { st[2].clone() } else { "0" }
+    write_at(mut b, ((b.goo.blobs[0].x - 44.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), "$disk GB free", bone)
+    write_at(mut b, ((b.goo.blobs[1].x - 40.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), "$mem% mem", bone)
+    write_at(mut b, ((b.goo.blobs[2].x - 48.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), "$cpu%", bone)
+    let apps = b.goo.blobs[3]
+    let sx = (apps.x - apps.half + 8.0) * s
+    let sy = (b.goo.y - 10.0) * s
+    write_at(mut b, sx.to_i32(), sy.to_i32(), "Start", 0xffc8262cu32)
     for i in 0..b.apps.len() {
         let a = b.apps[i].clone()
-        let tint = if a.front { 0xffc8262cu32 } else if a.open { 0xff6a3030u32 } else { 0xff3a2020u32 }
-        Host.icon(mut b.rgba, b.w, b.h, (a.x - 12.0).to_i32(), (b.goo.y - 12.0).to_i32(), 24i32, a.pid, tint)
-        let letter = if a.name.len() > 0 { a.name[0..a.name.floor_char_boundary(1)].clone() } else { "?" }
-        write_at(mut b, (a.x - 4.0).to_i32(), (b.goo.y - 4.0).to_i32(), letter, bone)
-        if a.pinned { write_at(mut b, (a.x - 3.0).to_i32(), (b.goo.y + 12.0).to_i32(), ".", bone) }
+        Host.icon(mut b.rgba, b.w, b.h, ((a.x - 12.0) * s).to_i32(), ((b.goo.y - 12.0) * s).to_i32(), (24.0 * s).to_i32(), a.pid, 0xffc8262cu32)
+        if a.pinned || a.open { write_at(mut b, ((a.x - 2.0) * s).to_i32(), ((b.goo.y + 14.0) * s).to_i32(), ".", bone) }
         if b.hover == i.to_i64() {
             let nw = Host.text_width(bytes_of(a.name).view_of())
-            write_at(mut b, (a.x - nw.to_f64() / 2.0).to_i32(), (b.goo.y - HALF - 18.0).to_i32(), a.name, bone)
+            write_at(mut b, (a.x * s - nw.to_f64() / 2.0).to_i32(), ((b.goo.y - HALF - 22.0) * s).to_i32(), a.name, bone)
             if b.store.previews && a.pid != 0i32 {
                 for w in b.wins {
                     if w.pid == a.pid {
                         let _ = Host.preview(w.id, mut b.thumb, 160i32, 90i32)
-                        let tx = (a.x - 80.0).to_i32()
-                        let ty = (b.goo.y - HALF - 120.0).to_i32()
-                        Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, tx, ty)
+                        Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, ((a.x - 80.0) * s).to_i32(), ((b.goo.y - HALF - 120.0) * s).to_i32())
                         break
                     }
                 }
             }
         }
     }
-    write_at(mut b, (b.goo.blobs[3].x - 16.0).to_i32(), (b.goo.y - 4.0).to_i32(), "Tray", bone)
-    write_at(mut b, (b.goo.blobs[4].x - 20.0).to_i32(), (b.goo.y - 10.0).to_i32(), read_clock(), bone)
-    write_at(mut b, (b.goo.blobs[4].x - 36.0).to_i32(), (b.goo.y + 2.0).to_i32(), read_date(), dim)
+    if b.goo.blobs[4].half > 2.0 {
+        let bits = b.song.split("\t")
+        let title = if bits.len() > 0 { bits[0].clone() } else { "" }
+        write_at(mut b, ((b.goo.blobs[4].x - 90.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), title, bone)
+    }
+    if b.goo.blobs[5].half > 2.0 {
+        write_at(mut b, ((b.goo.blobs[5].x - 48.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), b.limits, bone)
+    }
+    write_at(mut b, ((b.goo.blobs[6].x - 60.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), "${read_date()}  ${read_clock()}", bone)
+    write_at(mut b, ((b.goo.blobs[7].x - 16.0) * s).to_i32(), ((b.goo.y - 8.0) * s).to_i32(), "Tray", bone)
     let top = panel_top(b)
     if b.panel == PANEL_START {
-        draw_panel_back(mut b, 16.0, top, 360.0, 210.0)
-        write_at(mut b, 28i32, top.to_i32() + 8i32, "Start  ${b.query}", bone)
+        let p = panel_of(b)
+        let top = (p.y - p.tall) * b.scale
+        write_at(mut b, ((p.x - p.half + 18.0) * b.scale).to_i32(), (top + 16.0 * b.scale).to_i32(), if b.query == "" { "Search apps, settings and the web" } else { b.query }, dim)
         let shown: u64 = 0
         for a in b.installed {
             if !fuzzy(a.name, b.query) { continue }
             if shown > 6 { break }
-            write_at(mut b, 28i32, top.to_i32() + 28i32 + (shown * 16).to_i32(), a.name, if shown.to_i64() == b.pick { bone } else { dim })
+            let col = shown % 6
+            let row = shown / 6
+            write_at(mut b, ((p.x - p.half + 28.0 + col.to_f64() * 78.0) * b.scale).to_i32(), (top + (56.0 + row.to_f64() * 36.0) * b.scale).to_i32(), a.name, if shown.to_i64() == b.pick { bone } else { dim })
             shown += 1
         }
         for line in b.files.lines() {
@@ -372,10 +391,11 @@ priv fn click(mut b: Bar) needs { Host } {
         if row >= 0i64 && row.to_u64() < b.tray.len() { let _ = Host.tray_click(b.tray[row.to_u64()].id) }
         return
     }
-    if in_blob(b, 0, b.px, b.py) { b.panel = if b.panel == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
-    if in_blob(b, 1, b.px, b.py) { b.panel = if b.panel == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
-    if in_blob(b, 3, b.px, b.py) { b.panel = if b.panel == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
-    if in_blob(b, 4, b.px, b.py) { b.panel = if b.panel == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
+    if in_blob(b, 3, b.px, b.py) && b.px < b.goo.blobs[3].x - b.goo.blobs[3].half + 36.0 { b.panel = if b.panel == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
+    if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if b.panel == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
+    if in_blob(b, 7, b.px, b.py) { b.panel = if b.panel == PANEL_QUICK { PANEL_NONE } else { PANEL_QUICK }; return }
+    if in_blob(b, 6, b.px, b.py) { b.panel = if b.panel == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
+    if in_blob(b, 5, b.px, b.py) { b.panel = if b.panel == PANEL_NOTE { PANEL_NONE } else { PANEL_NOTE }; look_more(mut b); return }
     if b.panel == PANEL_CLOCK {
         let top = panel_top(b)
         if b.py > top + 80.0 && b.py < top + 100.0 { b.panel = PANEL_MAIL; look_more(mut b); return }
@@ -427,6 +447,7 @@ pub fn main() -> u8 {
             song: "", mail: "", notes: "", limits: "", weather: "", files: ""
         }
         refresh(mut b)
+        b.limits = host_list("limits")
         let seed = Vec.filled<u8>(8192, 0u8)
         b.store.remember(host_text(seed, Host.clip_get(mut seed)))
         let shot = ""
@@ -499,6 +520,7 @@ pub fn main() -> u8 {
                 b.store.save()
             }
             let hot: Option<f64> = if b.hover >= 0i64 && b.hover.to_u64() < b.apps.len() { .Some(b.apps[b.hover.to_u64()].x) } else { .None }
+            b.goo.open.to = if b.panel == PANEL_NONE { 0.0 } else { 1.0 }
             b.goo.aim(b.px, b.py, hot)
             b.goo.step(dt)
             draw(mut b)
@@ -515,7 +537,7 @@ pub fn main() -> u8 {
             let my: f64 = 0.0
             let md: i32 = 0
             Host.pointer(mut mx, mut my, mut md)
-            b.px = mx; b.py = my
+            b.px = mx / b.scale; b.py = my / b.scale
             if !args.contains("--preview") { b.hover = hit_app(b, b.px, b.py) }
             if md != 0i32 && !b.down {
                 b.down = true

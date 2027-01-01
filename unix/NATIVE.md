@@ -2,6 +2,17 @@
 
 Blood in `unix/src` talks to the system only through `Host` in `unix/src/host.blood`. Every `bb_*` function is declared in `unix/native/host.h`.
 
+## Liquid shader
+
+The Windows bar draws `src/liquid/blood.hlsl`. The unix bar uses the same distance field and lighting.
+
+- `unix/native/blood.metal` is that shader in Metal. macOS compiles it at runtime and `bb_paint` reads the picture back.
+- `unix/native/blood.vert` and `unix/native/blood.frag` are the same shader in GLSL 330, for a Linux OpenGL or Vulkan path.
+- The numbers are the 324 floats from `Goo.numbers`, laid out as `Bar` in the HLSL.
+- If the GPU path cannot start, `unix/native/paint.c` still draws a software picture. That fallback is not the Windows look.
+
+Linux can keep `bb_paint` and feed it the same 324 numbers.
+
 - **macOS** implements them in `unix/native/mac.m`.
 - **Linux** implements the original window, apps, clock and paint calls in `unix/native/linux.c`. New calls have stubs there until a Linux agent fills them in. A stub returns `0`, `-1` or an empty list and must not crash.
 

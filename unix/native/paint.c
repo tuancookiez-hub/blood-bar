@@ -65,7 +65,14 @@ static float field(float px, float py, const float *g) {
     return d;
 }
 
+#ifdef __APPLE__
+int bb_paint_gpu(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *g, uint64_t gn);
+#endif
+
 void bb_paint(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *g, uint64_t gn) {
+#ifdef __APPLE__
+    if (gn >= 324 && bb_paint_gpu(rgba, rn, w, h, g, gn) == 0) return;
+#endif
     if (!rgba || !g || gn < 19 || w <= 0 || h <= 0) return;
     if (rn < (uint64_t)w * (uint64_t)h * 4) return;
     memset(rgba, 0, (size_t)w * (size_t)h * 4);
@@ -153,6 +160,7 @@ static void put(uint8_t *rgba, int w, int h, int x, int y, uint32_t c) {
     p[3] = (uint8_t)fminf(255.f, a + p[3] * ia);
 }
 
+#ifndef __APPLE__
 void bb_text(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, const uint8_t *s, uint64_t n, uint32_t color) {
     if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4) return;
     int cx = x;
@@ -195,6 +203,7 @@ void bb_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_
         }
     }
 }
+#endif
 
 int bb_save_ppm(const uint8_t *path, uint64_t n, const uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
     if (!path || !rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;

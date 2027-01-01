@@ -187,7 +187,7 @@ On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in
 | Weather | Open-Meteo, off until wanted | Open-Meteo via curl, off until wanted | stub |
 | Mail and notifications | Windows notification list | Mail unread count; notification store if readable | stub |
 | AI limits | Claude `~/.claude.json`, Codex, `limits.json` | Claude `~/.claude.json` | stub |
-| Direct3D liquid shader | yes | software picture of the same field | software picture of the same field |
+| Direct3D liquid shader | yes | Metal port of the same shader | GLSL port ready; software fallback until OpenGL is wired |
 
 | Where | What |
 |---|---|

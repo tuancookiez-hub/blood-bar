@@ -158,20 +158,62 @@ int bb_mail(uint8_t *buf, uint64_t cap) {
     return copy_out(buf, cap, out);
 }
 
+static NSString *pct_after(NSString *text, NSString *key) {
+    NSRange r = [text rangeOfString:key];
+    if (r.location == NSNotFound) return @"";
+    NSString *slice = [text substringFromIndex:r.location];
+    NSRange u = [slice rangeOfString:@"utilization"];
+    if (u.location == NSNotFound) u = [slice rangeOfString:@"used_percent"];
+    if (u.location == NSNotFound) return @"";
+    NSString *rest = [slice substringFromIndex:u.location];
+    NSScanner *sc = [NSScanner scannerWithString:rest];
+    [sc scanUpToCharactersFromSet:NSCharacterSet.decimalDigitCharacterSet intoString:nil];
+    double v = 0;
+    if (![sc scanDouble:&v]) return @"";
+    return [NSString stringWithFormat:@"%.0f%%", v];
+}
+
 int bb_limits(uint8_t *buf, uint64_t cap) {
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@".claude.json"];
-    NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil] ?: @"";
-    if (text.length == 0) return copy_out(buf, cap, @"none\n");
-    NSRange a = [text rangeOfString:@"five_hour"];
-    NSRange b = [text rangeOfString:@"seven_day"];
     NSMutableString *out = [NSMutableString string];
-    if (a.location != NSNotFound) {
-        NSString *slice = [text substringWithRange:NSMakeRange(a.location, MIN((NSUInteger)180, text.length - a.location))];
-        [out appendFormat:@"five\t%@\n", slice];
+    NSString *claude = [NSString stringWithContentsOfFile:[NSHomeDirectory() stringByAppendingPathComponent:@".claude.json"] encoding:NSUTF8StringEncoding error:nil] ?: @"";
+    NSString *five = pct_after(claude, @"five_hour");
+    NSString *week = pct_after(claude, @"seven_day");
+    if (five.length || week.length) [out appendFormat:@"Claude %@  %@\n", five.length ? five : @"-", week.length ? week : @"-"];
+    NSString *root = [NSHomeDirectory() stringByAppendingPathComponent:@".codex/sessions"];
+    NSDirectoryEnumerator *en = [[NSFileManager defaultManager] enumeratorAtPath:root];
+    NSString *best = nil;
+    NSDate *bestDate = nil;
+    for (NSString *rel in en) {
+        if (![rel hasSuffix:@".jsonl"]) continue;
+        NSString *path = [root stringByAppendingPathComponent:rel];
+        NSDate *when = [[[NSFileManager defaultManager] attributesOfItemAtPath:path error:nil] fileModificationDate];
+        if (!bestDate || [when compare:bestDate] == NSOrderedDescending) { best = path; bestDate = when; }
     }
-    if (b.location != NSNotFound) {
-        NSString *slice = [text substringWithRange:NSMakeRange(b.location, MIN((NSUInteger)180, text.length - b.location))];
-        [out appendFormat:@"week\t%@\n", slice];
+    if (best) {
+        NSString *text = [NSString stringWithContentsOfFile:best encoding:NSUTF8StringEncoding error:nil] ?: @"";
+        NSString *used = pct_after(text, @"rate_limits");
+        if (used.length) [out appendFormat:@"Codex %@\n", used];
+    }
+    NSArray *own = @[
+        [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/BloodBar/limits.json"],
+        [NSHomeDirectory() stringByAppendingPathComponent:@".limits.json"]
+    ];
+    for (NSString *path in own) {
+        NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+        if (!text.length) continue;
+        NSString *name = @"limits";
+        NSRange n = [text rangeOfString:@"\"name\""];
+        if (n.location != NSNotFound) {
+            NSString *slice = [text substringFromIndex:n.location + 6];
+            NSRange q1 = [slice rangeOfString:@"\""];
+            if (q1.location != NSNotFound) {
+                NSString *rest = [slice substringFromIndex:q1.location + 1];
+                NSRange q2 = [rest rangeOfString:@"\""];
+                if (q2.location != NSNotFound) name = [rest substringToIndex:q2.location];
+            }
+        }
+        NSString *used = pct_after(text, @"\"used\"");
+        [out appendFormat:@"%@ %@\n", name, used.length ? used : @""];
     }
     if (out.length == 0) [out appendString:@"none\n"];
     return copy_out(buf, cap, out);
