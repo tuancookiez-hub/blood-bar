@@ -71,6 +71,11 @@ static int pinned(const char *id) {
     return 0;
 }
 
+static int theme_dir_exists(const char *theme);
+static int take_theme_name(char *out, size_t cap, const char *name);
+static int theme_from_xfce(char *out, size_t cap);
+static int theme_from_gsettings(char *out, size_t cap);
+
 static void trim(char *s) {
     char *e;
     while (*s == ' ' || *s == '\t') memmove(s, s + 1, strlen(s));
@@ -258,8 +263,11 @@ static int try_icon_in_dir(const char *dir, const char *bare, uint8_t *out, int 
 }
 
 static void gtk_icon_theme(char *out, size_t cap) {
+    static char cached[128];
+    static int have;
+    if (have) { snprintf(out, cap, "%s", cached); return; }
     const char *forced = getenv("BLOODBAR_ICON_THEME");
-    if (forced && forced[0]) { snprintf(out, cap, "%s", forced); return; }
+    if (forced && take_theme_name(cached, sizeof cached, forced)) { have = 1; snprintf(out, cap, "%s", cached); return; }
     const char *home = getenv("HOME");
     const char *files[] = { "/.config/gtk-4.0/settings.ini", "/.config/gtk-3.0/settings.ini", NULL };
     for (int i = 0; home && files[i]; i++) {
@@ -276,11 +284,19 @@ static void gtk_icon_theme(char *out, size_t cap) {
             eq++;
             while (*eq == ' ' || *eq == '\t') eq++;
             trim(eq);
-            if (eq[0]) { snprintf(out, cap, "%s", eq); fclose(f); return; }
+            if (take_theme_name(cached, sizeof cached, eq)) { fclose(f); have = 1; snprintf(out, cap, "%s", cached); return; }
         }
         fclose(f);
     }
-    snprintf(out, cap, "Adwaita");
+    if (theme_from_xfce(cached, sizeof cached) || theme_from_gsettings(cached, sizeof cached) ||
+        take_theme_name(cached, sizeof cached, "Adwaita")) {
+        have = 1;
+        snprintf(out, cap, "%s", cached);
+        return;
+    }
+    snprintf(cached, sizeof cached, "hicolor");
+    have = 1;
+    snprintf(out, cap, "%s", cached);
 }
 
 static int theme_inherits(const char *theme_dir, char *out, size_t cap) {
@@ -294,13 +310,73 @@ static int theme_inherits(const char *theme_dir, char *out, size_t cap) {
         if (strncmp(line, "Inherits=", 9) != 0) continue;
         snprintf(out, cap, "%s", line + 9);
         trim(out);
-        char *comma = strchr(out, ',');
-        if (comma) *comma = 0;
-        trim(out);
         ok = out[0] != 0;
         break;
     }
     fclose(f);
+    return ok;
+}
+
+static int theme_dir_exists(const char *theme) {
+    if (!theme || !theme[0]) return 0;
+    const char *home = getenv("HOME");
+    char path[640];
+    if (home) {
+        snprintf(path, sizeof path, "%s/.icons/%s/index.theme", home, theme);
+        if (access(path, R_OK) == 0) return 1;
+        snprintf(path, sizeof path, "%s/.local/share/icons/%s/index.theme", home, theme);
+        if (access(path, R_OK) == 0) return 1;
+    }
+    snprintf(path, sizeof path, "/usr/local/share/icons/%s/index.theme", theme);
+    if (access(path, R_OK) == 0) return 1;
+    snprintf(path, sizeof path, "/usr/share/icons/%s/index.theme", theme);
+    return access(path, R_OK) == 0;
+}
+
+static int take_theme_name(char *out, size_t cap, const char *name) {
+    if (!name) return 0;
+    while (*name == ' ' || *name == '\t' || *name == '\'' || *name == '"') name++;
+    char buf[128];
+    snprintf(buf, sizeof buf, "%s", name);
+    trim(buf);
+    size_t n = strlen(buf);
+    while (n && (buf[n - 1] == '\'' || buf[n - 1] == '"' || buf[n - 1] == ' ')) buf[--n] = 0;
+    if (!buf[0] || !theme_dir_exists(buf)) return 0;
+    snprintf(out, cap, "%s", buf);
+    return 1;
+}
+
+static int theme_from_xfce(char *out, size_t cap) {
+    const char *home = getenv("HOME");
+    if (!home) return 0;
+    char path[640];
+    snprintf(path, sizeof path, "%s/.config/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml", home);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[512];
+    int ok = 0;
+    while (fgets(line, sizeof line, f)) {
+        char *at = strstr(line, "IconThemeName");
+        if (!at) continue;
+        char *val = strstr(at, "value=\"");
+        if (!val) continue;
+        val += 7;
+        char *end = strchr(val, '"');
+        if (end) *end = 0;
+        ok = take_theme_name(out, cap, val);
+        break;
+    }
+    fclose(f);
+    return ok;
+}
+
+static int theme_from_gsettings(char *out, size_t cap) {
+    FILE *p = popen("gsettings get org.gnome.desktop.interface icon-theme 2>/dev/null", "r");
+    if (!p) return 0;
+    char line[128] = {0};
+    int ok = 0;
+    if (fgets(line, sizeof line, p)) ok = take_theme_name(out, cap, line);
+    pclose(p);
     return ok;
 }
 
@@ -332,7 +408,7 @@ static int search_theme_dirs(const char *theme_dir, const char *bare, uint8_t *o
         fclose(f);
     }
     const char *sizes[] = { "48x48", "32x32", "64x64", "24x24", "22x22", "16x16", "128x128", "256x256", "scalable", "symbolic", NULL };
-    const char *cats[] = { "apps", "applications", "devices", "status", "places", "categories", "mimetypes", "actions", NULL };
+    const char *cats[] = { "apps", "applications", "devices", "status", "places", "categories", "mimetypes", "actions", "preferences", NULL };
     for (int s = 0; sizes[s]; s++) {
         for (int c = 0; cats[c]; c++) {
             char full[768];
@@ -356,15 +432,41 @@ static int search_theme_name(const char *theme, const char *bare, uint8_t *out, 
     }
     snprintf(roots[nr++], sizeof roots[0], "/usr/local/share/icons");
     snprintf(roots[nr++], sizeof roots[0], "/usr/share/icons");
-    char inherit[128] = {0};
+    char inherit[256] = {0};
     for (int i = 0; i < nr; i++) {
         char theme_dir[640];
         snprintf(theme_dir, sizeof theme_dir, "%s/%s", roots[i], theme);
         if (search_theme_dirs(theme_dir, bare, out, size)) return 1;
         if (!inherit[0]) theme_inherits(theme_dir, inherit, sizeof inherit);
     }
-    if (inherit[0] && strcmp(inherit, theme) != 0)
-        return search_theme_name(inherit, bare, out, size, depth + 1);
+    if (!inherit[0] || depth > 5) return 0;
+    char *save = NULL;
+    for (char *parent = strtok_r(inherit, ",", &save); parent; parent = strtok_r(NULL, ",", &save)) {
+        while (*parent == ' ') parent++;
+        trim(parent);
+        if (!parent[0] || strcmp(parent, theme) == 0) continue;
+        if (search_theme_name(parent, bare, out, size, depth + 1)) return 1;
+    }
+    return 0;
+}
+
+static int search_other_themes(const char *skip_a, const char *skip_b, const char *bare, uint8_t *out, int size) {
+    const char *roots[] = { "/usr/share/icons", "/usr/local/share/icons", NULL };
+    for (int r = 0; roots[r]; r++) {
+        DIR *d = opendir(roots[r]);
+        if (!d) continue;
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            if (de->d_name[0] == '.') continue;
+            if (skip_a && strcmp(de->d_name, skip_a) == 0) continue;
+            if (skip_b && strcmp(de->d_name, skip_b) == 0) continue;
+            if (strstr(de->d_name, "cursor")) continue;
+            char theme_dir[640];
+            snprintf(theme_dir, sizeof theme_dir, "%s/%s", roots[r], de->d_name);
+            if (search_theme_dirs(theme_dir, bare, out, size)) { closedir(d); return 1; }
+        }
+        closedir(d);
+    }
     return 0;
 }
 
@@ -390,6 +492,8 @@ static int load_icon_name(const char *name, uint8_t *out, int size) {
         snprintf(path, sizeof path, "%s/%s", pix[i], spec);
         if (try_icon_path(path, out, size)) return 1;
     }
+    /* The named theme and hicolor can omit an app icon that another installed theme has. */
+    if (search_other_themes(theme, "hicolor", bare, out, size)) return 1;
     return 0;
 }
 
