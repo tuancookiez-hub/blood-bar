@@ -15,6 +15,7 @@ priv const ALBUM: u64 = 863
 priv const CODES_ON: u64 = 864
 priv const TIME_ON: u64 = 865
 priv const CODEX_ON: u64 = 866
+priv const GROK_SWITCH: u64 = 952
 priv const PICK_LEFT: u64 = 880
 priv const PICK_LIMITS: u64 = 881
 priv const PICK_KEYS: u64 = 882
@@ -116,6 +117,7 @@ priv fn settings_sheet(b: Bar, from: f64) -> Sheet needs { Shell, std.Unsafe } {
         rows.push(pick(PICK_LEFT, "Numbers", "Used|Left", if c.left { 1 } else { 0 }))
         rows.push(pick(PICK_LIMITS, "On the bar", "All|Shortest|Longest", c.limits))
         rows.push(with_note(Row.switch(CODEX_ON, "Codex too", c.codex), "Reads the limits from its session files on this PC"))
+        rows.push(with_note(Row.switch(GROK_SWITCH, "Grok too", c.is_on(GROK_ON, false)), "Reads the limit from the log of the Grok CLI on this PC"))
         rows.push(with_note(Row.switch(WARN, "Tell me about my limits", c.warn), "At 80% and at 95%"))
         rows.push(Row.text("Read from what Claude Code keeps on this PC", ""))
         rows.push(Row.text("Numbers of your own: limits.json in the settings folder", ""))
@@ -230,6 +232,7 @@ priv fn choose_setting(mut b: Bar, id: u64) -> bool needs { Os, Com, Shell, std.
     else if id == ALBUM { b.conf.album = !b.conf.album }
     else if id == CODES_ON { b.conf.codes = !b.conf.codes }
     else if id == TIME_ON { b.conf.time = !b.conf.time }
+    else if id == GROK_SWITCH { b.conf.flip(GROK_ON, false); b.limits_next = 0.0 }
     else if id == CODEX_ON { b.conf.codex = !b.conf.codex; b.limits_next = 0.0 }
     else if id == SEE_TIMER { b.conf.see_timer = !b.conf.see_timer }
     else if id == LINK_SWITCH { b.conf.flip(LINK_KEY, true); b.link.next = 0.0; b.unwritten = true; arrange(mut b) }

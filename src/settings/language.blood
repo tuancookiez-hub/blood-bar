@@ -543,6 +543,8 @@ priv const UI_ZH: Vec<(str, str)> = [
     ("Appointment", "日程"),
     ("Needs Show notifications", "请先开启“显示通知”"),
     ("Clear|Red|Blue|Green|Violet", "透明|红色|蓝色|绿色|紫色"),
+    ("Grok too", "同时显示 Grok"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "从本机 Grok CLI 的日志读取用量"),
 ]
 
 priv fn chinese(c: Config) -> bool { c.get("language", "en") == "zh-cn" }

@@ -50,7 +50,7 @@ what goes in the part that is still empty.
 - **Your day:** calendar, the weather if you want it, your own appointments and `.ics` files, reminders, to-dos and timers.
 - **Music:** the song, its place in time, the volume of its player, and of every other program. If you like, a wave that moves with it, on the cover, as bars along the edge, or as the blood of the island itself.
 - **Your PC:** disks, memory, processor, and the programs that use the most.
-- **Limits of Claude and Codex,** or any others from a `limits.json` of your own.
+- **Limits of Claude, Codex and Grok,** or any others from a `limits.json` of your own.
 - **Every screen,** each with only its own apps or all of them, at the top or the bottom, hiding by itself if you like. It steps aside for games and full-screen films.
 - **Keyboard and screen readers:** `Win+B` puts the keyboard on the bar, once you let it take that key, and everything on it has a name.
 - **Starts with Windows** if you like, and is there soon after you sign in.
@@ -82,7 +82,7 @@ The first start puts the bar together with you. Tick an island, and a tendril of
 **Your things stay on your PC.** No account, no tracking, no updater. Two things can go online, and both are off until you switch them on. The weather: Windows' own `curl.exe` asks open-meteo.com while the calendar is open, with nothing but the name you search for or the rough place you chose. The lyrics: `curl.exe` sends the title and artist of what plays to lrclib.net. The program itself links no network library, and a build that did would not be released. Web searches open in your
 own browser, and only when you click one.
 
-Off until you switch them on: the weather, reading notifications, mail on the clock, login codes, clipboard history, recent files, Codex, screen time, the level of your microphone and `Win+V`.
+Off until you switch them on: the weather, reading notifications, mail on the clock, login codes, clipboard history, recent files, Codex, Grok, screen time, the level of your microphone and `Win+V`.
 
 **Mail on the clock is optional and has a limit.** It has no login, so it only shows the notifications that reach Windows. Gmail and QQ Mail send them only while their page is open in your browser, in the background is fine, and with desktop notifications switched on in the mail's own settings. With the page closed, new mail is not counted. Gmail with inbox tabs tells only of mail in Primary. Mail programs that send Windows notifications do not need a browser.
 The microphone is never opened and nothing is recorded: the bar reads only how loud it is, as one number from Windows, and that moves only while another program uses it.

@@ -168,6 +168,7 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 | [x] | Claude limit in words on the bar |
 | [~] | Session and week, reset time, will it last at this pace |
 | [~] | Codex limits; more accounts through your own `limits.json` |
+| [~] | Grok limit, from the log that the Grok CLI writes on the PC at every prompt; off at first |
 | [~] | Own JSON file on this PC (no web addresses) |
 | [~] | Warning when nearly used up, and when it is back |
 | [~] | Choose left/used, which limit, rings/numbers/names, where each account shows |

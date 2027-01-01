@@ -41,3 +41,15 @@ test "limit icons, notes and hover tooltips" {
     assert !limit_win_shown(c, "Gemini", "5h") && limit_win_shown(c, "Gemini", "week")
     assert short_until(900.0) == "15m" && short_until(14400.0) == "4h" && short_until(15000.0) == "4h 10m" && short_until(518400.0) == "6d"
 }
+
+test "the limit in the log of Grok" {
+    let head = "{\"ts\":\"2027-01-01T06:00:00.123Z\",\"src\":\"shell\",\"lvl\":\"info\",\"msg\":\"billing: fetched credits config\",\"ctx\":{\"config\":{"
+    let week = "\"currentPeriod\":{\"type\":\"USAGE_PERIOD_TYPE_WEEKLY\",\"start\":\"2026-12-27T16:44:46.451+00:00\",\"end\":\"2027-01-03T16:44:46.451+00:00\"}"
+    let other = "{\"msg\":\"said billing: fetched credits config\",\"ctx\":{}}"
+    if grok_in(["${head}\"creditUsagePercent\":3.0,$week}}}", "${head}\"creditUsagePercent\":42.5,$week}}}", other.clone(), "{\"msg\":\"bil"]) is .Some(a) {
+        assert a.name == "Grok" && a.windows.len() == 1 && a.windows[0].0 == "week" && a.windows[0].1.used == 42.5 && a.windows[0].1.ends == moment("2027-01-03T16:44:00Z")
+    } else { assert false }
+    if grok_in(["$head$week}}}"]) is .Some(a) { assert a.windows[0].1.used == 0.0 } else { assert false }
+    if grok_in(["${head}\"monthlyLimit\":{\"val\":2000},\"used\":{\"val\":500},\"billingPeriodStart\":\"2026-12-01T00:00:00Z\",\"billingPeriodEnd\":\"2027-01-01T00:00:00Z\"}}}"]) is .Some(a) { assert a.windows[0].0 == "month" && a.windows[0].1.used == 25.0 } else { assert false }
+    assert grok_in([other]) is .None && grok_in(["${head}}}}"]) is .None
+}

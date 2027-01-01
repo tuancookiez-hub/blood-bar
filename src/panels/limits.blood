@@ -1,4 +1,4 @@
-/// What is left of the plans of other AI programs: Codex writes it into the files of its sessions, and the user can keep a file of their own.
+/// What is left of the plans of other AI programs: Codex writes it into the files of its sessions, Grok into its log, and the user can keep a file of their own.
 /// Of the sessions only the lines with limits are used. Off until the user wants it.
 namespace bloodbar
 
@@ -86,6 +86,27 @@ pub fn codex_in(lines: Vec<str>, seen: f64) -> Option<Account> {
     }
     .None
 }
+/// The last limit in the log of xAI's Grok CLI. It writes one at every prompt: one pool, of a week or a month, that all Grok products share.
+pub fn grok_in(lines: Vec<str>) -> Option<Account> {
+    let i = lines.len()
+    while i > 0 {
+        i = i - 1
+        if !lines[i].contains(GROK_SAYS) { continue }
+        let all = flat_json(lines[i])
+        if json_at(all, "msg") != GROK_SAYS { continue }
+        let (from, to) = (json_at(all, "ctx.config.currentPeriod.start"), json_at(all, "ctx.config.currentPeriod.end"))
+        if to == "" { from = json_at(all, "ctx.config.billingPeriodStart"); to = json_at(all, "ctx.config.billingPeriodEnd") }
+        let (starts, ends) = (moment(from), moment(to))
+        if starts <= 0.0 || ends <= starts { continue }
+        let used = json_number(all, "ctx.config.creditUsagePercent")
+        // Older plans tell money instead. What is not there at all is nothing used.
+        if used < 0.0 { let most = json_number(all, "ctx.config.monthlyLimit.val"); used = if most > 0.0 { std.f64.max(json_number(all, "ctx.config.used.val"), 0.0) / most * 100.0 } else { 0.0 } }
+        let minutes = (ends - starts) / 60.0
+        return .Some(Account { name: "Grok", windows: [(span_name(minutes), Quota { used: std.f64.clamp(used, 0.0, 100.0), ends, minutes })], seen: moment(json_at(all, "ts")) })
+    }
+    .None
+}
+priv const GROK_SAYS: str = "billing: fetched credits config"
 /// The user's own file: `{"accounts":[{"name":"X","icon":"...","windows":[{"label":"week","used":4,"of":10,"minutes":10080,"resets_at":"2026-12-31T00:00:00Z","note":"..."}]}]}`.
 pub fn own_accounts(text: str) -> Vec<Account> {
     let (all, out): (Vec<(str, str)>, Vec<Account>) = (flat_json(text), [])
@@ -109,30 +130,34 @@ pub fn own_accounts(text: str) -> Vec<Account> {
     }
     out
 }
+pub const GROK_ON: str = "grok"
 priv const LIMIT_FILE: str = "limits.json"
 priv const TAIL: u64 = 524288
+/// The Grok CLI cuts its log at 5 MB.
+priv const GROK_LOG: u64 = 5767168
 
 /// When a file was last written, or 0.
 priv fn file_stamp(path: str, m: u64) -> u64 needs { Peek, std.Unsafe } {
     let _ = put_text(m + 1024, 1000, path)
     if Peek.file(m + 1024, 0i32, m) == 0i32 { 0 } else { get(m + 20).to_u64() | (get(m + 24).to_u64() << 32) }
 }
-/// The last part of a file, in lines.
-priv fn tail_read(s: Screen, path: str) -> Vec<str> needs { Os, Peek, std.Unsafe } {
+/// Those lines in the last `much` bytes of a file that have `mark` in them.
+priv fn tail_read(s: Screen, path: str, much: u64, mark: str) -> Vec<str> needs { Os, Peek, std.Unsafe } {
     let _ = put_text(s.m + 1024, 1000, path)
     let f = Os.file(s.m + 1024, 0x80000000u32, 7u32, 0, 3u32, 128u32, 0)
     if f == -1i64 { return [] }
-    let _ = Peek.seek(f, -(TAIL.to_i64()), 0, 2u32)
-    let p = Os.memory(TAIL)
+    let _ = Peek.seek(f, -(much.to_i64()), 0, 2u32)
+    let p = Os.memory(much)
+    if p == 0 { let _ = Os.close_handle(f.to_u64()); return [] }
     put(s.m, 0u32)
-    let _ = Os.file_read(f, p, TAIL.to_u32(), s.m, 0)
+    let _ = Os.file_read(f, p, much.to_u32(), s.m, 0)
     let _ = Os.close_handle(f.to_u64())
     let n = get(s.m).to_u64()
     let out: Vec<str> = []
     if n > 0 {
         let b = std.bytes.Bytes.zeroed(n)
         let _ = Os.copy_out(mut b.slice_mut(0, n), p, n)
-        for l in std.text.from_utf8_lossy(b.view_range(0, n)).lines() { if l.contains("\"rate_limits\"") { out.push(l.clone()) } }
+        for l in std.text.from_utf8_lossy(b.view_range(0, n)).lines() { if l.contains(mark) { out.push(l.clone()) } }
     }
     Os.memory_free(p)
     out
@@ -160,13 +185,26 @@ priv fn limits_look(mut b: Bar, now: f64) needs { Os, Shell, Peek, std.Unsafe } 
         if files.len() > 0 && files[0].0 == b.codex_stamp { for a in b.accounts { if a.name == "Codex" { list.push(a.clone()) } } }
         else {
             for i in 0..std.num.min(files.len(), 4) {
-                if codex_in(tail_read(b.s, files[i].1), files[i].0.to_f64() / 10000000.0 - 11644473600.0) is .Some(a) { list.push(a); b.codex_stamp = files[0].0; break }
+                if codex_in(tail_read(b.s, files[i].1, TAIL, "\"rate_limits\""), files[i].0.to_f64() / 10000000.0 - 11644473600.0) is .Some(a) { list.push(a); b.codex_stamp = files[0].0; break }
             }
         }
     }
     let own = ""
     for l in lines_read(b.s, b.home, LIMIT_FILE) { own.push(l); own.push("\n") }
     if own != "" { for a in own_accounts(own) { list.push(a.clone()) } }
+    // Who has Grok in a file of their own keeps that one.
+    if b.conf.is_on(GROK_ON, false) && !list.any({ a => a.name == "Grok" }) {
+        let path = "$user\\.grok\\logs\\unified.jsonl"
+        let stamp = file_stamp(path, m)
+        let known: Option<Account> = .None
+        for a in b.accounts { if a.name == "Grok" && b.grok_stamp != 0 { known = .Some(a.clone()) } }
+        if stamp != 0 && stamp != b.grok_stamp {
+            // The first time all of it, and later only what may be new.
+            if grok_in(tail_read(b.s, path, if known is .Some(_) { TAIL } else { GROK_LOG }, GROK_SAYS)) is .Some(a) { known = .Some(a) }
+        }
+        b.grok_stamp = stamp
+        if stamp != 0 && known is .Some(a) { list.push(a.clone()) }
+    } else { b.grok_stamp = 0 }
     b.accounts = list
 }
 priv fn limit_win_shown(c: Config, account: str, label: str) -> bool { label == "" || c.is_on("win $account $label", true) }
@@ -402,11 +440,11 @@ priv fn limit_icon_path(b: Bar, a: Account) -> str {
     let want = a.name.lower()
     for app in b.apps {
         let n = app.name.lower()
-        if n == want || (want == "claude" && n.contains("claude")) || (want == "codex" && (n.contains("chatgpt") || n.contains("codex"))) { return app.icon.clone() }
+        if n == want || (want == "claude" && n.contains("claude")) || (want == "codex" && (n.contains("chatgpt") || n.contains("codex"))) || (want == "grok" && n.contains("grok")) { return app.icon.clone() }
     }
     for p in b.start.programs {
         let n = p.name.lower()
-        if n == want || (want == "claude" && n.contains("claude")) || (want == "codex" && (n.contains("chatgpt") || n.contains("codex"))) { return "shell:AppsFolder\\${p.id}" }
+        if n == want || (want == "claude" && n.contains("claude")) || (want == "codex" && (n.contains("chatgpt") || n.contains("codex"))) || (want == "grok" && n.contains("grok")) { return "shell:AppsFolder\\${p.id}" }
     }
     ""
 }

@@ -542,6 +542,8 @@ priv const WORDS_ES: Vec<(str, str)> = [
     ("Appointment", "Cita"),
     ("Needs Show notifications", "Necesita Mostrar notificaciones"),
     ("Clear|Red|Blue|Green|Violet", "Claro|Rojo|Azul|Verde|Violeta"),
+    ("Grok too", "También Grok"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "Lee el límite del registro de Grok CLI en este PC"),
 ]
 priv const WORDS_PT: Vec<(str, str)> = [
     ("General", "Geral"),
@@ -1084,6 +1086,8 @@ priv const WORDS_PT: Vec<(str, str)> = [
     ("Appointment", "Compromisso"),
     ("Needs Show notifications", "Requer Mostrar notificações"),
     ("Clear|Red|Blue|Green|Violet", "Claro|Vermelho|Azul|Verde|Violeta"),
+    ("Grok too", "Grok também"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "Lê o limite no log do Grok CLI neste PC"),
 ]
 priv const WORDS_DE: Vec<(str, str)> = [
     ("General", "Allgemein"),
@@ -1626,6 +1630,8 @@ priv const WORDS_DE: Vec<(str, str)> = [
     ("Appointment", "Termin"),
     ("Needs Show notifications", "Braucht Benachrichtigungen anzeigen"),
     ("Clear|Red|Blue|Green|Violet", "Klar|Rot|Blau|Grün|Violett"),
+    ("Grok too", "Auch Grok"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "Liest das Limit aus dem Protokoll der Grok CLI auf diesem PC"),
 ]
 priv const WORDS_FR: Vec<(str, str)> = [
     ("General", "Général"),
@@ -2168,6 +2174,8 @@ priv const WORDS_FR: Vec<(str, str)> = [
     ("Appointment", "Rendez-vous"),
     ("Needs Show notifications", "Nécessite Afficher les notifications"),
     ("Clear|Red|Blue|Green|Violet", "Clair|Rouge|Bleu|Vert|Violet"),
+    ("Grok too", "Grok aussi"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "Lit la limite dans le journal de Grok CLI sur ce PC"),
 ]
 priv const WORDS_JA: Vec<(str, str)> = [
     ("General", "全般"),
@@ -2710,6 +2718,8 @@ priv const WORDS_JA: Vec<(str, str)> = [
     ("Appointment", "予定"),
     ("Needs Show notifications", "[通知を表示] をオンにする必要があります"),
     ("Clear|Red|Blue|Green|Violet", "透明|赤|青|緑|紫"),
+    ("Grok too", "Grok も表示"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "この PC の Grok CLI のログから制限を読み取ります"),
 ]
 priv const WORDS_KO: Vec<(str, str)> = [
     ("General", "일반"),
@@ -3252,6 +3262,8 @@ priv const WORDS_KO: Vec<(str, str)> = [
     ("Appointment", "일정"),
     ("Needs Show notifications", "\u{201C}알림 표시\u{201D}가 필요합니다"),
     ("Clear|Red|Blue|Green|Violet", "투명|빨강|파랑|초록|보라"),
+    ("Grok too", "Grok도 표시"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "이 PC의 Grok CLI 로그에서 한도를 읽습니다"),
 ]
 priv const WORDS_RU: Vec<(str, str)> = [
     ("General", "Общие"),
@@ -3794,6 +3806,8 @@ priv const WORDS_RU: Vec<(str, str)> = [
     ("Appointment", "Встреча"),
     ("Needs Show notifications", "Нужно включить Показывать уведомления"),
     ("Clear|Red|Blue|Green|Violet", "Прозрачное|Красное|Синее|Зелёное|Фиолетовое"),
+    ("Grok too", "Также Grok"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "Читает лимит из журнала Grok CLI на этом ПК"),
 ]
 // Begun by Velosand, github.com/Velosand.
 priv const WORDS_PL: Vec<(str, str)> = [
@@ -4337,6 +4351,8 @@ priv const WORDS_PL: Vec<(str, str)> = [
     ("Appointment", "Spotkanie"),
     ("Needs Show notifications", "Wymaga opcji Pokazuj powiadomienia"),
     ("Clear|Red|Blue|Green|Violet", "Przezroczyste|Czerwone|Niebieskie|Zielone|Fioletowe"),
+    ("Grok too", "Także Grok"),
+    ("Reads the limit from the log of the Grok CLI on this PC", "Odczytuje limit z dziennika Grok CLI na tym komputerze"),
 ]
 /// `text` in one of them, or as it is.
 priv fn word_in(at: u64, text: str) -> str {

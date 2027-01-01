@@ -99,6 +99,14 @@ if found:
     click(p[2] - 35, rows + 32 + 16, 1); say(f"the switch takes Gemini off the bar: {setting('x seat Gemini')}", setting("x seat Gemini") == "panel"); picture("limits-off")
     key(27); time.sleep(1); q = islands()[k - 1]; move(q[0] + 24, (q[1] + q[3]) // 2 - 1); move(q[0] + 24, (q[1] + q[3]) // 2); time.sleep(1.5); picture("limits-tip")
 
+print("---- grok")
+# What the Grok CLI writes at every prompt, among much else. First off, then on, then a newer line while the bar runs.
+logs = os.path.join(os.environ["USERPROFILE"], ".grok", "logs"); os.makedirs(logs, exist_ok=True); log = os.path.join(logs, "unified.jsonl")
+def grok(used): open(log, "a", encoding="utf-8").write(json.dumps({"ts": iso(0), "src": "shell", "pid": 1, "lvl": "info", "msg": "billing: fetched credits config", "ctx": {"config": {"creditUsagePercent": used, "currentPeriod": {"type": "USAGE_PERIOD_TYPE_WEEKLY", "start": iso(-300000), "end": iso(304800)}, "historyLen": 0}}}, separators=(",", ":")) + "\n" + json.dumps({"msg": "x" * 900}) * 1 + "\n")
+grok(64.0); begin(""); none_ = islands(); begin("x grok = on\n"); with_ = islands(); picture("grok"); far = lambda l: max(q[2] - q[0] for q in l[-2:]); print("    ", none_, with_)
+say(f"Grok is on the bar only when switched on: {far(none_)} -> {far(with_)}", far(with_) - far(none_) > 50)
+q = with_[-2]; click((q[0] + q[2]) // 2, (q[1] + q[3]) // 2, 1.8); picture("grok-panel"); p = panel(296); say(f"and in the panel: {p}", p is not None); key(27); grok(65.0); time.sleep(24); picture("grok-later")
+
 print("---- microphone")
 try:
     from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume
