@@ -21,8 +21,13 @@ if (-not $llvmBin) {
   if ($clang) { $llvmBin = Split-Path $clang.Source }
 }
 if (-not $llvmBin) { Write-Output 'clang was not found'; exit 1 }
-$bloodBin = Join-Path $env:USERPROFILE '.blood\bin'
-$env:PATH = "$bloodBin;E:\blood-tools\blood-0.0.28\x\bin;$llvmBin;$env:PATH"
+$bloodRoot = $null
+$pinned = Join-Path $env:USERPROFILE '.blood\toolchains\v0.0.28'
+if (Test-Path (Join-Path $pinned 'blood.exe')) { $bloodRoot = $pinned }
+elseif (Test-Path (Join-Path $pinned 'bin\blood.exe')) { $bloodRoot = Join-Path $pinned 'bin' }
+elseif (Test-Path 'E:\blood-tools\blood-0.0.28\x\bin\blood.exe') { $bloodRoot = 'E:\blood-tools\blood-0.0.28\x\bin' }
+if ($bloodRoot) { $env:PATH = "$bloodRoot;$env:PATH" }
+$env:PATH = "$llvmBin;$env:PATH"
 $env:BLOOD_CC = Join-Path $llvmBin 'clang.exe'
 Remove-Item env:BLOOD_STD_STORE -ErrorAction SilentlyContinue
 Set-Location $PSScriptRoot
@@ -60,7 +65,7 @@ if ($Words[0] -eq 'dist') {
   Remove-Item raw.exe
   if ($code -ne 0) { exit $code }
   # What is handed out must not need the shared runtime, nor any library that goes online.
-  $needs = & "$L\bin\llvm-readobj.exe" --coff-imports dist\bloodbar.exe | Select-String '^\s+Name: (\S+\.dll)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+  $needs = & (Join-Path $llvmBin 'llvm-readobj.exe') --coff-imports dist\bloodbar.exe | Select-String '^\s+Name: (\S+\.dll)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
   if (-not $needs) { Write-Output 'Could not read which libraries it needs'; exit 1 }
   $bad = $needs | Where-Object { $_ -match '^(vcruntime|msvcp|ucrtbase|api-ms-win-crt|ws2_32|winhttp|wininet|urlmon)' }
   if ($bad) { Write-Output "Not fit to hand out, it needs: $($bad -join ', ')"; exit 1 }

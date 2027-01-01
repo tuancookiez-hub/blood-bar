@@ -1,4 +1,5 @@
 # Install the Blood toolchain this repo pins. README asks for Blood 0.0.28.
+# blood.exe must stay beside std-store; a lone copy cannot load the standard library.
 $ErrorActionPreference = 'Stop'
 $ver = if ($env:BLOOD_VERSION) { $env:BLOOD_VERSION } else { '0.0.28' }
 $sha = '096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b'
@@ -13,9 +14,12 @@ New-Item -ItemType Directory -Force $dest | Out-Null
 Expand-Archive -Path $zip -DestinationPath $dest -Force
 $blood = Get-ChildItem -Path $dest -Recurse -Filter blood.exe | Select-Object -First 1
 if (-not $blood) { throw "blood.exe was not in the Blood $ver archive" }
-$bin = Join-Path $env:USERPROFILE '.blood\bin'
-New-Item -ItemType Directory -Force $bin | Out-Null
-Copy-Item $blood.FullName (Join-Path $bin 'blood.exe') -Force
-$env:PATH = "$bin;$($blood.DirectoryName);$env:PATH"
-& (Join-Path $bin 'blood.exe') --version
-if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $bin }
+$root = $blood.DirectoryName
+if (-not (Test-Path (Join-Path $root 'std-store'))) {
+  $parent = Split-Path $root
+  if (Test-Path (Join-Path $parent 'std-store')) { $root = $parent }
+}
+if (-not (Test-Path (Join-Path $root 'std-store'))) { throw "std-store was not beside blood.exe in the Blood $ver archive" }
+$env:PATH = "$root;$env:PATH"
+& (Join-Path $root 'blood.exe') --version
+if ($env:GITHUB_PATH) { Add-Content -Path $env:GITHUB_PATH -Value $root }
