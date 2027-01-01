@@ -25,6 +25,12 @@ static char tray_names[32][64];
 static int ntray;
 static char sni_items[32][160];
 static int nsni;
+static int menu_open;
+static int menu_ids[16];
+static char menu_labels[16][80];
+static int nmenu;
+static char menu_dest[128];
+static char menu_path[160];
 static char clip_now[4096];
 static char clip_offer[4096];
 static int clip_seq;
@@ -859,11 +865,171 @@ static DBusHandlerResult watcher_msg(DBusConnection *c, DBusMessage *m, void *u)
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
+static void plain_label(char *dst, size_t cap, const char *src) {
+    size_t n = 0;
+    if (!src) src = "";
+    for (; *src && n + 1 < cap; src++) {
+        if (*src == '_') continue;
+        dst[n++] = *src;
+    }
+    dst[n] = 0;
+}
+
+static int menu_prop_text(DBusMessageIter *props, const char *key, char *out, size_t cap) {
+    DBusMessageIter dict;
+    if (dbus_message_iter_get_arg_type(props) != DBUS_TYPE_ARRAY) return 0;
+    dbus_message_iter_recurse(props, &dict);
+    while (dbus_message_iter_get_arg_type(&dict) == DBUS_TYPE_DICT_ENTRY) {
+        DBusMessageIter entry, var;
+        const char *name = NULL;
+        dbus_message_iter_recurse(&dict, &entry);
+        if (dbus_message_iter_get_arg_type(&entry) == DBUS_TYPE_STRING) dbus_message_iter_get_basic(&entry, &name);
+        dbus_message_iter_next(&entry);
+        if (name && strcmp(name, key) == 0 && dbus_message_iter_get_arg_type(&entry) == DBUS_TYPE_VARIANT) {
+            dbus_message_iter_recurse(&entry, &var);
+            if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_STRING) {
+                const char *text = NULL;
+                dbus_message_iter_get_basic(&var, &text);
+                plain_label(out, cap, text);
+                return out[0] != 0;
+            }
+            if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_BOOLEAN) {
+                dbus_bool_t flag = 0;
+                dbus_message_iter_get_basic(&var, &flag);
+                return flag ? 1 : 0;
+            }
+        }
+        dbus_message_iter_next(&dict);
+    }
+    (void)cap;
+    return 0;
+}
+
+static int open_sni_menu(const char *dest, const char *item_path) {
+    DBusError err;
+    dbus_error_init(&err);
+    DBusMessage *get = dbus_message_new_method_call(dest, item_path, "org.freedesktop.DBus.Properties", "Get");
+    if (!get) return -1;
+    const char *iface = "org.kde.StatusNotifierItem";
+    const char *prop = "Menu";
+    dbus_message_append_args(get, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop, DBUS_TYPE_INVALID);
+    DBusMessage *rep = dbus_connection_send_with_reply_and_block(dbus, get, 400, &err);
+    dbus_message_unref(get);
+    if (!rep) {
+        if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        return -1;
+    }
+    const char *path = NULL;
+    DBusMessageIter it, var;
+    if (dbus_message_iter_init(rep, &it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_VARIANT) {
+        dbus_message_iter_recurse(&it, &var);
+        if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_OBJECT_PATH) dbus_message_iter_get_basic(&var, &path);
+    }
+    if (!path || !path[0] || strcmp(path, "/") == 0) {
+        dbus_message_unref(rep);
+        return -1;
+    }
+    snprintf(menu_dest, sizeof menu_dest, "%s", dest);
+    snprintf(menu_path, sizeof menu_path, "%s", path);
+    dbus_message_unref(rep);
+
+    DBusMessage *about = dbus_message_new_method_call(menu_dest, menu_path, "com.canonical.dbusmenu", "AboutToShow");
+    if (about) {
+        dbus_int32_t root = 0;
+        dbus_message_append_args(about, DBUS_TYPE_INT32, &root, DBUS_TYPE_INVALID);
+        DBusMessage *shown = dbus_connection_send_with_reply_and_block(dbus, about, 400, &err);
+        dbus_message_unref(about);
+        if (shown) dbus_message_unref(shown);
+        else if (dbus_error_is_set(&err)) dbus_error_free(&err);
+    }
+
+    DBusMessage *layout = dbus_message_new_method_call(menu_dest, menu_path, "com.canonical.dbusmenu", "GetLayout");
+    if (!layout) return -1;
+    dbus_int32_t parent = 0, depth = 1;
+    dbus_message_iter_init_append(layout, &it);
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &parent);
+    dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &depth);
+    DBusMessageIter names;
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY, "s", &names);
+    const char *want[] = { "label", "visible", "enabled", "type" };
+    for (int i = 0; i < 4; i++) dbus_message_iter_append_basic(&names, DBUS_TYPE_STRING, &want[i]);
+    dbus_message_iter_close_container(&it, &names);
+    rep = dbus_connection_send_with_reply_and_block(dbus, layout, 600, &err);
+    dbus_message_unref(layout);
+    if (!rep) {
+        if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        return -1;
+    }
+    nmenu = 0;
+    DBusMessageIter rev, node, props, kids;
+    if (dbus_message_iter_init(rep, &rev) && dbus_message_iter_next(&rev) &&
+        dbus_message_iter_get_arg_type(&rev) == DBUS_TYPE_STRUCT) {
+        dbus_message_iter_recurse(&rev, &node);
+        dbus_message_iter_next(&node); /* id */
+        if (dbus_message_iter_get_arg_type(&node) == DBUS_TYPE_ARRAY) {
+            dbus_message_iter_next(&node);
+        }
+        if (dbus_message_iter_get_arg_type(&node) == DBUS_TYPE_ARRAY) {
+            dbus_message_iter_recurse(&node, &kids);
+            while (dbus_message_iter_get_arg_type(&kids) == DBUS_TYPE_VARIANT && nmenu < 16) {
+                DBusMessageIter child, body, child_props;
+                dbus_message_iter_recurse(&kids, &child);
+                body = child;
+                if (dbus_message_iter_get_arg_type(&child) == DBUS_TYPE_STRUCT) dbus_message_iter_recurse(&child, &body);
+                dbus_int32_t id = 0;
+                if (dbus_message_iter_get_arg_type(&body) == DBUS_TYPE_INT32) dbus_message_iter_get_basic(&body, &id);
+                dbus_message_iter_next(&body);
+                child = body;
+                char label[80] = {0};
+                char type[32] = {0};
+                int visible = 1;
+                if (dbus_message_iter_get_arg_type(&child) == DBUS_TYPE_ARRAY) {
+                    child_props = child;
+                    menu_prop_text(&child_props, "label", label, sizeof label);
+                    if (menu_prop_text(&child_props, "type", type, sizeof type) && strcmp(type, "separator") == 0) label[0] = 0;
+                    /* visible defaults true when the property is absent */
+                    DBusMessageIter scan = child;
+                    int saw_visible = 0;
+                    DBusMessageIter dict;
+                    dbus_message_iter_recurse(&scan, &dict);
+                    while (dbus_message_iter_get_arg_type(&dict) == DBUS_TYPE_DICT_ENTRY) {
+                        DBusMessageIter entry;
+                        const char *name = NULL;
+                        dbus_message_iter_recurse(&dict, &entry);
+                        if (dbus_message_iter_get_arg_type(&entry) == DBUS_TYPE_STRING) dbus_message_iter_get_basic(&entry, &name);
+                        if (name && strcmp(name, "visible") == 0) { saw_visible = 1; visible = menu_prop_text(&child, "visible", type, sizeof type); }
+                        dbus_message_iter_next(&dict);
+                    }
+                    if (!saw_visible) visible = 1;
+                }
+                if (visible && label[0]) {
+                    menu_ids[nmenu] = id;
+                    snprintf(menu_labels[nmenu], sizeof menu_labels[0], "%s", label);
+                    nmenu++;
+                }
+                dbus_message_iter_next(&kids);
+            }
+        }
+    }
+    dbus_message_unref(rep);
+    menu_open = nmenu > 0;
+    return menu_open ? 0 : -1;
+}
+
 int bb_linux_tray(uint8_t *buf, uint64_t cap) {
     tray_scan_xembed();
     tray_scan_sni();
     if (!buf || cap < 2) return 0;
     int at = 0;
+    if (menu_open) {
+        for (int i = 0; i < nmenu; i++) {
+            char line[128];
+            snprintf(line, sizeof line, "%d\t%s\n", -1000 - i, menu_labels[i]);
+            at = append_line(buf, cap, at, line);
+        }
+        buf[at] = 0;
+        return at;
+    }
     for (int i = 0; i < ntray; i++) {
         char line[128];
         snprintf(line, sizeof line, "%d\t%s\n", (int32_t)tray_icons[i], tray_names[i]);
@@ -885,6 +1051,38 @@ int bb_linux_tray(uint8_t *buf, uint64_t cap) {
 
 int bb_linux_tray_click(int32_t id) {
     Display *dpy = bb_x_display();
+    if (id == -9999) {
+        menu_open = 0;
+        nmenu = 0;
+        return 0;
+    }
+    if (id <= -1000) {
+        int i = -1000 - id;
+        if (!dbus || !menu_open || i < 0 || i >= nmenu) return -1;
+        DBusMessage *ev = dbus_message_new_method_call(menu_dest, menu_path, "com.canonical.dbusmenu", "Event");
+        if (!ev) return -1;
+        dbus_int32_t item = menu_ids[i];
+        const char *kind = "clicked";
+        dbus_uint32_t stamp = 0;
+        DBusMessageIter it, var;
+        dbus_message_iter_init_append(ev, &it);
+        dbus_message_iter_append_basic(&it, DBUS_TYPE_INT32, &item);
+        dbus_message_iter_append_basic(&it, DBUS_TYPE_STRING, &kind);
+        dbus_message_iter_open_container(&it, DBUS_TYPE_VARIANT, "i", &var);
+        dbus_int32_t zero = 0;
+        dbus_message_iter_append_basic(&var, DBUS_TYPE_INT32, &zero);
+        dbus_message_iter_close_container(&it, &var);
+        dbus_message_iter_append_basic(&it, DBUS_TYPE_UINT32, &stamp);
+        DBusError err;
+        dbus_error_init(&err);
+        DBusMessage *rep = dbus_connection_send_with_reply_and_block(dbus, ev, 600, &err);
+        dbus_message_unref(ev);
+        if (rep) dbus_message_unref(rep);
+        else if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        menu_open = 0;
+        nmenu = 0;
+        return 0;
+    }
     if (id < 0) {
         int i = -id - 1;
         if (!dbus || i < 0 || i >= nsni) return -1;
@@ -902,10 +1100,17 @@ int bb_linux_tray_click(int32_t id) {
         if (!msg) return -1;
         dbus_int32_t z = 0;
         dbus_message_append_args(msg, DBUS_TYPE_INT32, &z, DBUS_TYPE_INT32, &z, DBUS_TYPE_INVALID);
-        dbus_connection_send(dbus, msg, NULL);
-        dbus_connection_flush(dbus);
+        DBusError err;
+        dbus_error_init(&err);
+        DBusMessage *rep = dbus_connection_send_with_reply_and_block(dbus, msg, 300, &err);
         dbus_message_unref(msg);
-        return 0;
+        if (rep) {
+            dbus_message_unref(rep);
+            return 0;
+        }
+        if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        /* Ayatana items such as nm-applet expose a menu and no Activate method. */
+        return open_sni_menu(dest, path);
     }
     if (!dpy || !id) return -1;
     XEvent ev;
@@ -953,8 +1158,9 @@ static int image_mostly_blank(const uint8_t *rgba, int w, int h) {
         if (p[0] > 12 || p[1] > 12 || p[2] > 12) lit++;
         if (abs(p[0] - r0) > 12 || abs(p[1] - g0) > 12 || abs(p[2] - b0) > 12) diff++;
     }
-    /* A failed capture is a flat sheet. A real window, even a white terminal, has edges and text. */
-    if (diff < 12) return 1;
+    /* A failed capture is a dark flat sheet. A light terminal stays mostly one
+       colour after the preview is scaled down, and that is still a real window. */
+    if (diff < 12 && r0 < 18 && g0 < 18 && b0 < 18) return 1;
     return lit * 40 < n;
 }
 
@@ -971,6 +1177,28 @@ static int scale_preview(XImage *im, int src_w, int src_h, uint8_t *out, int w, 
     return 0;
 }
 
+static int preview_from_root(Display *dpy, Window target, const XWindowAttributes *attr, uint8_t *out, int w, int h) {
+    if (attr->map_state != IsViewable) return -1;
+    Window root = DefaultRootWindow(dpy);
+    int rx = 0, ry = 0;
+    Window child;
+    if (!XTranslateCoordinates(dpy, target, root, 0, 0, &rx, &ry, &child)) return -1;
+    int sw = DisplayWidth(dpy, DefaultScreen(dpy));
+    int sh = DisplayHeight(dpy, DefaultScreen(dpy));
+    int x = rx, y = ry, cw = attr->width, ch = attr->height;
+    if (x < 0) { cw += x; x = 0; }
+    if (y < 0) { ch += y; y = 0; }
+    if (x + cw > sw) cw = sw - x;
+    if (y + ch > sh) ch = sh - y;
+    if (cw < 8 || ch < 8) return -1;
+    XImage *im = XGetImage(dpy, root, x, y, (unsigned)cw, (unsigned)ch, AllPlanes, ZPixmap);
+    if (!im) return -1;
+    int ok = scale_preview(im, cw, ch, out, w, h);
+    XDestroyImage(im);
+    if (ok == 0 && !image_mostly_blank(out, w, h)) return 0;
+    return -1;
+}
+
 int bb_linux_preview(int32_t wid, uint8_t *out, int w, int h) {
     Display *dpy = bb_x_display();
     if (!dpy || !out || w <= 0 || h <= 0) return -1;
@@ -985,9 +1213,10 @@ int bb_linux_preview(int32_t wid, uint8_t *out, int w, int h) {
         XDestroyImage(im);
         if (ok == 0 && !image_mostly_blank(out, w, h)) return 0;
     }
+    /* The scaled window can look flat when the text is thin. The root pixels still show it. */
+    if (preview_from_root(dpy, target, &attr, out, w, h) == 0) return 0;
     int ev = 0, err = 0;
     if (XCompositeQueryExtension(dpy, &ev, &err)) {
-        XCompositeRedirectWindow(dpy, target, CompositeRedirectAutomatic);
         Pixmap pm = XCompositeNameWindowPixmap(dpy, target);
         if (pm) {
             XImage *cim = XGetImage(dpy, pm, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);

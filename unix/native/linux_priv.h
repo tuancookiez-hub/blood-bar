@@ -41,6 +41,7 @@ int bb_linux_clip_seq(void);
 int bb_linux_clip_get(uint8_t *buf, uint64_t cap);
 int bb_linux_clip_set(const uint8_t *s, uint64_t n);
 int bb_linux_preview(int32_t wid, uint8_t *rgba, int w, int h);
+int bb_sway_class_for_pid(int32_t pid, char *cls, int cap);
 int bb_linux_volume_get(void);
 int bb_linux_volume_set(int32_t v);
 int bb_linux_bright_get(void);

@@ -11,6 +11,8 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <sys/wait.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -382,6 +384,7 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
             *kind = 3; *x = e.xbutton.x; *y = e.xbutton.y; return 1;
         }
         if (e.type == ButtonRelease && e.xbutton.button == 1) {
+            hold_down = 0;
             *kind = 4; *x = e.xbutton.x; *y = e.xbutton.y; return 1;
         }
         if (e.type == ButtonPress && (e.xbutton.button == 4 || e.xbutton.button == 5)) {
@@ -494,9 +497,18 @@ static int append_app(uint8_t *buf, uint64_t cap, int at, Window w, Window activ
     return at;
 }
 
+static int sway_session(void);
+static int sway_append_apps(uint8_t *buf, uint64_t cap, int at);
+static int sway_focus_pid(int32_t pid);
+
 int bb_apps(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 2) return 0;
     buf[0] = 0;
+    if (sway_session()) {
+        int at = sway_append_apps(buf, cap, 0);
+        buf[at] = 0;
+        if (at > 0) return at;
+    }
     if (ensure_display() != 0) return 0;
     if (!dpy) return 0;
     int at = 0;
@@ -523,6 +535,7 @@ int bb_apps(uint8_t *buf, uint64_t cap) {
 }
 
 int bb_activate(int32_t pid) {
+    if (sway_session() && sway_focus_pid(pid) == 0) return 0;
     if (ensure_display() != 0) return -1;
     Window root = DefaultRootWindow(dpy);
     Atom list = atom("_NET_CLIENT_LIST");
@@ -778,6 +791,105 @@ static int sway_append_windows(uint8_t *buf, uint64_t cap, int at) {
     return at;
 }
 
+static int sway_focus(int32_t id);
+
+int bb_sway_class_for_pid(int32_t pid, char *cls, int cap) {
+    if (!cls || cap < 2 || !getenv("SWAYSOCK")) return 0;
+    cls[0] = 0;
+    char *tree = sway_request(4, NULL);
+    if (!tree) return 0;
+    const char *p = tree;
+    int found = 0;
+    while ((p = strstr(p, "\"id\":")) != NULL) {
+        const char *next = strstr(p + 5, "\"id\":");
+        char slice[4096];
+        size_t n = next ? (size_t)(next - p) : strlen(p);
+        if (n >= sizeof slice) n = sizeof slice - 1;
+        memcpy(slice, p, n);
+        slice[n] = 0;
+        p += 5;
+        if (!strstr(slice, "xdg_shell") && !strstr(slice, "\"xwayland\"")) continue;
+        const char *pidp = strstr(slice, "\"pid\":");
+        long got = pidp ? strtol(pidp + 6, NULL, 10) : 0;
+        if (got != (long)pid) continue;
+        if (!json_string_after(slice, "\"app_id\":", cls, cap) || !cls[0])
+            json_string_after(slice, "\"window_properties\":", cls, cap);
+        if (!cls[0]) json_string_after(slice, "\"class\":", cls, cap);
+        found = cls[0] != 0;
+        break;
+    }
+    free(tree);
+    return found;
+}
+
+static int sway_append_apps(uint8_t *buf, uint64_t cap, int at) {
+    char *tree = sway_request(4, NULL);
+    if (!tree) return at;
+    const char *p = tree;
+    while ((p = strstr(p, "\"id\":")) != NULL) {
+        const char *next = strstr(p + 5, "\"id\":");
+        char slice[4096];
+        size_t n = next ? (size_t)(next - p) : strlen(p);
+        if (n >= sizeof slice) n = sizeof slice - 1;
+        memcpy(slice, p, n);
+        slice[n] = 0;
+        p += 5;
+        if (!strstr(slice, "xdg_shell") && !strstr(slice, "\"xwayland\"")) continue;
+        long id = strtol(slice + 5, NULL, 10);
+        long pid = 0;
+        const char *pidp = strstr(slice, "\"pid\":");
+        if (pidp) pid = strtol(pidp + 6, NULL, 10);
+        int front = (strstr(slice, "\"focused\":true") || strstr(slice, "\"focused\": true")) ? 1 : 0;
+        char title[256], app[128], path[512];
+        title[0] = 0;
+        app[0] = 0;
+        if (!json_string_after(slice, "\"name\":", title, (int)sizeof title) || !title[0])
+            json_string_after(slice, "\"app_id\":", title, (int)sizeof title);
+        if (!title[0]) snprintf(title, sizeof title, "window");
+        sanitize(title);
+        json_string_after(slice, "\"app_id\":", app, (int)sizeof app);
+        if (!app[0]) json_string_after(slice, "\"class\":", app, (int)sizeof app);
+        snprintf(path, sizeof path, "%s", app[0] ? app : title);
+        char desk[512], icon[128];
+        if (app[0] && bb_linux_desktop_for_class(app, desk, sizeof desk, icon, sizeof icon))
+            snprintf(path, sizeof path, "%s", desk);
+        char line[768];
+        int wrote = snprintf(line, sizeof line, "%ld\t%d\t%s\t%s\n", pid ? pid : id, front, title, path);
+        if (wrote > 0 && (uint64_t)at + (uint64_t)wrote + 1 < cap) {
+            memcpy(buf + at, line, (size_t)wrote);
+            at += wrote;
+        }
+    }
+    free(tree);
+    return at;
+}
+
+static int sway_focus_pid(int32_t pid) {
+    char *tree = sway_request(4, NULL);
+    if (!tree) return -1;
+    const char *p = tree;
+    int found = -1;
+    while ((p = strstr(p, "\"id\":")) != NULL) {
+        const char *next = strstr(p + 5, "\"id\":");
+        char slice[4096];
+        size_t n = next ? (size_t)(next - p) : strlen(p);
+        if (n >= sizeof slice) n = sizeof slice - 1;
+        memcpy(slice, p, n);
+        slice[n] = 0;
+        p += 5;
+        if (!strstr(slice, "xdg_shell") && !strstr(slice, "\"xwayland\"")) continue;
+        long id = strtol(slice + 5, NULL, 10);
+        const char *pidp = strstr(slice, "\"pid\":");
+        long got = pidp ? strtol(pidp + 6, NULL, 10) : 0;
+        if (got == (long)pid || id == (long)pid) {
+            found = sway_focus((int32_t)id);
+            break;
+        }
+    }
+    free(tree);
+    return found;
+}
+
 static int sway_focus(int32_t id) {
     char cmd[64];
     snprintf(cmd, sizeof cmd, "[con_id=%d] focus", id);
@@ -788,10 +900,95 @@ static int sway_focus(int32_t id) {
     return ok;
 }
 
+static int sway_session(void) {
+    return getenv("SWAYSOCK") && (use_wayland || getenv("WAYLAND_DISPLAY"));
+}
+
+static int json_int_after(const char *from, const char *key, int *out) {
+    const char *p = strstr(from, key);
+    if (!p) return 0;
+    p += strlen(key);
+    while (*p && *p != '-' && (*p < '0' || *p > '9')) p++;
+    if (!*p) return 0;
+    *out = atoi(p);
+    return 1;
+}
+
+/* Native Wayland windows have no X pixmap. Capture the Sway rectangle with grim. */
+static int sway_preview(int32_t wid, uint8_t *out, int w, int h) {
+    char *tree = sway_request(4, NULL);
+    if (!tree) return -1;
+    const char *p = tree;
+    int found = 0, x = 0, y = 0, cw = 0, ch = 0;
+    while ((p = strstr(p, "\"id\":")) != NULL) {
+        const char *next = strstr(p + 5, "\"id\":");
+        char slice[4096];
+        size_t n = next ? (size_t)(next - p) : strlen(p);
+        if (n >= sizeof slice) n = sizeof slice - 1;
+        memcpy(slice, p, n);
+        slice[n] = 0;
+        p += 5;
+        if (!strstr(slice, "xdg_shell") && !strstr(slice, "\"xwayland\"")) continue;
+        long id = strtol(slice + 5, NULL, 10);
+        if (id != (long)wid) continue;
+        const char *rect = strstr(slice, "\"rect\":");
+        if (!rect) break;
+        if (!json_int_after(rect, "\"x\":", &x) || !json_int_after(rect, "\"y\":", &y) ||
+            !json_int_after(rect, "\"width\":", &cw) || !json_int_after(rect, "\"height\":", &ch))
+            break;
+        found = 1;
+        break;
+    }
+    free(tree);
+    if (!found || cw < 8 || ch < 8) return -1;
+    if (access("/usr/bin/grim", X_OK) != 0) return -1;
+    char geom[64], path[128];
+    snprintf(geom, sizeof geom, "%d,%d %dx%d", x, y, cw, ch);
+    snprintf(path, sizeof path, "/tmp/bloodbar-preview-%d.png", (int)getpid());
+    pid_t child = fork();
+    if (child < 0) return -1;
+    if (child == 0) {
+        execl("/usr/bin/grim", "grim", "-g", geom, path, (char *)NULL);
+        _exit(127);
+    }
+    int status = 0;
+    if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+        unlink(path);
+        return -1;
+    }
+    GError *err = NULL;
+    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, w, h, FALSE, &err);
+    unlink(path);
+    if (!pb) {
+        if (err) g_error_free(err);
+        return -1;
+    }
+    int pw = gdk_pixbuf_get_width(pb), ph = gdk_pixbuf_get_height(pb);
+    int stride = gdk_pixbuf_get_rowstride(pb);
+    int chn = gdk_pixbuf_get_n_channels(pb);
+    const guchar *pix = gdk_pixbuf_get_pixels(pb);
+    if (pw != w || ph != h || chn < 3) {
+        g_object_unref(pb);
+        return -1;
+    }
+    for (int row = 0; row < h; row++) {
+        const guchar *src = pix + row * stride;
+        for (int col = 0; col < w; col++) {
+            uint8_t *d = out + ((size_t)row * (size_t)w + (size_t)col) * 4;
+            d[0] = src[col * chn];
+            d[1] = src[col * chn + 1];
+            d[2] = src[col * chn + 2];
+            d[3] = 255;
+        }
+    }
+    g_object_unref(pb);
+    return 0;
+}
+
 int bb_windows(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 2) return 0;
     buf[0] = 0;
-    if (getenv("SWAYSOCK")) {
+    if (sway_session()) {
         int at = sway_append_windows(buf, cap, 0);
         buf[at] = 0;
         if (at > 0) return at;
@@ -818,7 +1015,7 @@ int bb_windows(uint8_t *buf, uint64_t cap) {
 }
 
 int bb_activate_window(int32_t wid) {
-    if (getenv("SWAYSOCK") && sway_focus(wid) == 0) return 0;
+    if (sway_session() && sway_focus(wid) == 0) return 0;
     if (ensure_display() != 0) return -1;
     Window w = (Window)(uint32_t)wid;
     XEvent ev; memset(&ev, 0, sizeof ev);
@@ -851,7 +1048,9 @@ int bb_close_window(int32_t wid) {
 int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
     if (!rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;
     memset(rgba, 0, (size_t)w * (size_t)h * 4);
-    return bb_linux_preview(wid, rgba, w, h);
+    if (bb_linux_preview(wid, rgba, w, h) == 0) return 0;
+    if (sway_session() && sway_preview(wid, rgba, w, h) == 0) return 0;
+    return -1;
 }
 int bb_tray(uint8_t *buf, uint64_t cap) { return bb_linux_tray(buf, cap); }
 int bb_tray_click(int32_t id) { return bb_linux_tray_click(id); }

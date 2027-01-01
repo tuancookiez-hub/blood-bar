@@ -354,8 +354,16 @@ static const char *walk_icon(Display *dpy, Window w, int32_t pid) {
 
 static const char *icon_for_pid(int32_t pid) {
     Display *dpy = bb_x_display();
-    if (!dpy) return NULL;
-    return walk_icon(dpy, DefaultRootWindow(dpy), pid);
+    if (dpy) {
+        const char *name = walk_icon(dpy, DefaultRootWindow(dpy), pid);
+        if (name) return name;
+    }
+    static char sway_icon[128];
+    char cls[128], desk[512];
+    if (bb_sway_class_for_pid(pid, cls, (int)sizeof cls) &&
+        bb_linux_desktop_for_class(cls, desk, sizeof desk, sway_icon, sizeof sway_icon) && sway_icon[0])
+        return sway_icon;
+    return NULL;
 }
 
 int bb_linux_icon_rgba(int32_t pid, uint8_t *out, int size) {

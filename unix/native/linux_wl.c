@@ -116,6 +116,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
         ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
         /* A press and release can land in one 16 ms frame. Hold the down state so the click is still seen. */
         if (ptr_down) ptr_hold = 2;
+        else ptr_hold = 0;
         pending_kind = ptr_down ? 3 : 4;
         pending_x = ptr_x; pending_y = ptr_y;
     } else if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED) {

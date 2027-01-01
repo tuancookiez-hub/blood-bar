@@ -591,7 +591,9 @@ priv fn draw(mut b: Bar) needs { Host } {
                 Host.block(mut b.rgba, b.w, b.h, tx, ty, 160.0 * sc, 90.0 * sc, 6.0 * sc, 0x30ffffffu32)
                 write_at(mut b, (tx + 8.0 * sc).to_i32(), (ty + 36.0 * sc).to_i32(), if b.mac { "Needs Screen Recording" } else { "No preview" }, dim)
             }
-            write_at(mut b, tx.to_i32(), (ty + 98.0 * sc).to_i32(), b.wins[i].title, if i.to_i64() == b.pick { bone } else { dim })
+            let title = b.wins[i].title.clone()
+            let short = if title.len() > 16 { "${title[0..title.floor_char_boundary(15)]}…" } else { title }
+            write_at(mut b, tx.to_i32(), (ty + 98.0 * sc).to_i32(), short, if i.to_i64() == b.pick { bone } else { dim })
         }
     }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
@@ -948,12 +950,10 @@ priv fn click(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_CLIP {
         let p = panel_of(b)
-        let top = p.y - p.tall
-        if b.py >= top + 88.0 && b.py < top + 88.0 + 8.0 * 34.0 {
-            let row = ((b.py - top - 88.0) / 34.0).to_i64()
-            if row >= 0i64 && row.to_u64() < b.store.clips.len() && row < 8i64 {
-                let _ = Host.clip_set(bytes_of(b.store.clips[row.to_u64()]).view_of())
-            }
+        let top = p.y - p.tall + 16.0
+        let row = ((b.py - (top + 88.0)) / 34.0).to_i64()
+        if row >= 0i64 && row.to_u64() < b.store.clips.len() && row < 8i64 && b.py < top + 88.0 + row.to_f64() * 34.0 + 30.0 {
+            let _ = Host.clip_set(bytes_of(b.store.clips[row.to_u64()]).view_of())
         }
         return
     }
@@ -1102,14 +1102,22 @@ priv fn click(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_TRAY {
         let p = panel_of(b)
-        let top = p.y - p.tall
-        let row = ((b.py - top - 24.0) / 18.0).to_i64()
-        if row >= 0i64 && row.to_u64() < b.tray.len() { let _ = Host.tray_click(b.tray[row.to_u64()].id) }
+        let top = p.y - p.tall + 16.0
+        let row = ((b.py - (top + 24.0)) / 18.0).to_i64()
+        if row >= 0i64 && row.to_u64() < b.tray.len() && b.py < top + 24.0 + row.to_f64() * 18.0 + 18.0 {
+            let _ = Host.tray_click(b.tray[row.to_u64()].id)
+            b.tray = read_tray()
+        }
         return
     }
     if in_blob(b, 3, b.px, b.py) && b.px < b.goo.blobs[3].x - b.goo.blobs[3].half + 36.0 { b.panel = if was == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
     if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if was == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
-    if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 36.0 { b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
+    if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 36.0 {
+        let _ = Host.tray_click(-9999i32)
+        b.tray = read_tray()
+        b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }
+        return
+    }
     if in_blob(b, 7, b.px, b.py) { b.panel = if was == PANEL_QUICK { PANEL_NONE } else { PANEL_QUICK }; return }
     if in_blob(b, 4, b.px, b.py) { b.panel = if was == PANEL_MUSIC { PANEL_NONE } else { PANEL_MUSIC }; look_more(mut b); return }
     if in_blob(b, 6, b.px, b.py) { b.panel = if was == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
