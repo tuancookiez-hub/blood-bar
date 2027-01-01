@@ -223,6 +223,29 @@ void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double 
             p.lineWidth = 1.6;
             [p stroke];
             NSRectFill(NSMakeRect(x + size * 0.46, top + size * 0.12, size * 0.08, size * 0.34));
+        } else if (kind == 11) { /* Blood Bar drop, with the same drips as the old mark */
+            NSBezierPath *drop = [NSBezierPath bezierPath];
+            CGFloat cx = x + size * 0.50;
+            /* Bitmap y grows upward, so the tip sits at the large y. */
+            [drop moveToPoint:NSMakePoint(cx, top + size * 0.96)];
+            [drop curveToPoint:NSMakePoint(x + size * 0.16, top + size * 0.52)
+                 controlPoint1:NSMakePoint(cx, top + size * 0.78)
+                 controlPoint2:NSMakePoint(x + size * 0.16, top + size * 0.68)];
+            [drop curveToPoint:NSMakePoint(cx, top + size * 0.30)
+                 controlPoint1:NSMakePoint(x + size * 0.16, top + size * 0.36)
+                 controlPoint2:NSMakePoint(x + size * 0.32, top + size * 0.30)];
+            [drop curveToPoint:NSMakePoint(x + size * 0.84, top + size * 0.52)
+                 controlPoint1:NSMakePoint(x + size * 0.68, top + size * 0.30)
+                 controlPoint2:NSMakePoint(x + size * 0.84, top + size * 0.36)];
+            [drop curveToPoint:NSMakePoint(cx, top + size * 0.96)
+                 controlPoint1:NSMakePoint(x + size * 0.84, top + size * 0.68)
+                 controlPoint2:NSMakePoint(cx, top + size * 0.78)];
+            [drop closePath];
+            [drop fill];
+            /* Same three drips as the Windows mark: long, short, medium. */
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x + size * 0.14, top + size * 0.00, size * 0.12, size * 0.34) xRadius:size * 0.06 yRadius:size * 0.06] fill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x + size * 0.34, top + size * 0.08, size * 0.09, size * 0.24) xRadius:size * 0.045 yRadius:size * 0.045] fill];
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x + size * 0.72, top + size * 0.04, size * 0.11, size * 0.28) xRadius:size * 0.055 yRadius:size * 0.055] fill];
         }
     });
 }

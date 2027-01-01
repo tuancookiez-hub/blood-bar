@@ -1,0 +1,4 @@
+Fallback symbolic icons for Blood Bar on Linux.
+These drawings are original to this repository and are licensed under GPL-3.0,
+the same license as Blood Bar. They are used only when the user's icon theme
+does not provide the matching freedesktop symbolic name.

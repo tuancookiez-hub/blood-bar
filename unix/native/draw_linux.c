@@ -155,6 +155,14 @@ void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double 
         /* Gap at the top, stem down from the top, same mark as the macOS host. */
         arc(rgba, rn, w, h, x + size / 2.0, y + size * 0.54, size * 0.32, 200.0 * 3.14159265 / 180.0, 520.0 * 3.14159265 / 180.0, 1.6, color);
         bb_line(rgba, rn, w, h, x + size * 0.50, y + size * 0.12, x + size * 0.50, y + size * 0.48, 1.6, color);
+    } else if (kind == 11) { /* Blood Bar drop, with the same drips as the old mark */
+        fill_oval(rgba, rn, w, h, x + size * 0.16, y + size * 0.28, size * 0.68, size * 0.50, color);
+        bb_line(rgba, rn, w, h, x + size * 0.50, y + size * 0.04, x + size * 0.28, y + size * 0.42, size * 0.18, color);
+        bb_line(rgba, rn, w, h, x + size * 0.50, y + size * 0.04, x + size * 0.72, y + size * 0.42, size * 0.18, color);
+        /* Same three drips as the Windows mark: long, short, medium. */
+        bb_block(rgba, rn, w, h, x + size * 0.14, y + size * 0.70, size * 0.12, size * 0.30, size * 0.06, color);
+        bb_block(rgba, rn, w, h, x + size * 0.34, y + size * 0.72, size * 0.09, size * 0.20, size * 0.045, color);
+        bb_block(rgba, rn, w, h, x + size * 0.72, y + size * 0.70, size * 0.11, size * 0.26, size * 0.055, color);
     }
 }
 

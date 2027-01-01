@@ -161,7 +161,7 @@ Grant **Accessibility** for the switcher, **Screen Recording** for live previews
 You need Blood 0.0.28, Clang, and development headers for X11, D-Bus, GdkPixbuf, Wayland, FreeType, and Fontconfig. See [unix/LINUX.md](unix/LINUX.md) for X11, Sway, and labwc.
 
 ```sh
-sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev
+sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev librsvg2-common libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev
 cd blood-bar/unix
 export PATH="$HOME/.blood/bin:$PATH"
 blood check

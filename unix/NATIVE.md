@@ -11,12 +11,17 @@ The Windows bar draws `src/liquid/blood.hlsl`. The unix bar uses the same distan
 - The numbers are the 324 floats from `Goo.numbers`, laid out as `Bar` in the HLSL.
 - If the GPU path cannot start, `unix/native/paint.c` still draws a software picture. That fallback is not the Windows look.
 
-Marks use the Segoe Fluent Icons code points from Windows. `unix/native/signs.c` draws them from the bundled MIT font `unix/native/fonts/FluentSystemIcons-Regular.ttf`, on macOS and on Linux.
+The shared UI still names marks with the Windows code points, so the layout stays one file. The glyph itself is chosen by the host:
+
+- **macOS** `bb_sign` in `unix/native/signs_mac.m` draws the matching SF Symbol with `NSImage systemSymbolName`, at a size and weight that fit the bar. Text stays the Apple system font. macOS 26 does not vend the public `bluetooth` symbol, so that one mark is the Bluetooth rune when the symbol is missing.
+- **Linux** `bb_sign` in `unix/native/signs_linux.c` maps the same code to a freedesktop symbolic name, such as `network-wireless-symbolic`, `audio-volume-high-symbolic`, `battery-good-symbolic`, `bluetooth-active-symbolic`, `mail-unread-symbolic`, and `pan-down-symbolic`. It looks the name up in the user's icon theme, then `hicolor`. If no theme has it, it draws the bundled fallback in `unix/native/icons`. Those fallbacks are original GPL-3.0 drawings. gdk-pixbuf loads the SVG, so the Linux build needs the SVG pixbuf loader (`librsvg2-common` on Debian and Ubuntu).
+
+The Start mark on macOS and Linux is a blood drop with drips, drawn by `bb_mark` kind 11. The four-pane Windows logo stays only on Windows.
 
 Linux can keep `bb_paint` and feed it the same 324 numbers.
 
-- **macOS** implements them in `unix/native/mac.m`.
-- **Linux** implements the original window, apps, clock and paint calls in `unix/native/linux.c`. New calls have stubs there until a Linux agent fills them in. A stub returns `0`, `-1` or an empty list and must not crash.
+- **macOS** implements the host calls in `unix/native/mac.m`, `unix/native/more.m`, `unix/native/gpu.m`, and `unix/native/signs_mac.m`.
+- **Linux** implements the window, apps, clock, paint, and icon-theme calls in `unix/native/linux.c`, `unix/native/linux_apps.c`, `unix/native/draw_linux.c`, and `unix/native/signs_linux.c`. A missing icon draws nothing and must not crash.
 
 Text lists are UTF-8 lines, fields separated by tabs, written into a caller buffer. The return value is the byte count, or `-1` on failure.
 
