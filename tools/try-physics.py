@@ -90,7 +90,8 @@ for k in ("honey", "lava"):
     begin(f"x liquid = {k}\n"); q = small()[0]; x, y = (q[0] + q[2]) // 2, q[1]; move(300, 300); time.sleep(2); rest = grab(x, y); move(x, y + 24); time.sleep(.7)
     for up in range(0, 36, 3): move(x, y - up); time.sleep(.03)
     time.sleep(.3); one = grab(x, y); shots = [one]
-    for _ in range(5): time.sleep(.7); shots.append(grab(x, y))
+    # A computer without a graphics card draws so slowly that time in the bar goes slower as well.
+    for _ in range(6): time.sleep(2.5); shots.append(grab(x, y))
     strip(f"held-{k}", shots); box = (180, 90, 280, 122); a, b = differs(one, rest, box), differs(shots[-1], rest, box); say(f"{k}: what is held does not stand for ever: {a:.1f} -> {b:.1f}", still or b < a * .5)
 seen = {}
 for n in range(5):
