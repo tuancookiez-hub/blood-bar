@@ -24,6 +24,11 @@ static uint8_t *hit_rgba;
 static int hit_w, hit_h;
 static char permit_cache[256];
 static double permit_at;
+static int bar_shown;
+static int bar_placed;
+static int bt_seen = -2;
+static CBCentralManager *radio;
+static id radio_watch;
 
 @interface BBBarView : NSImageView
 @end
@@ -56,10 +61,68 @@ static int switch_held;
 }
 @end
 
+static void permit_forget(void) {
+    permit_cache[0] = 0;
+    permit_at = 0;
+}
+
+static int bluetooth_state(void);
+
+@interface BBRadioWatch : NSObject <CBCentralManagerDelegate>
+@end
+@implementation BBRadioWatch
+- (void)centralManagerDidUpdateState:(CBCentralManager *)central {
+    (void)central;
+    permit_forget();
+}
+@end
+
+static void bluetooth_listen(void) {
+    if (radio) return;
+    /* Creating a manager while authorization is still undecided pops the prompt.
+       Listen only after the user has already answered, or when the welcome asks. */
+    if (@available(macOS 10.15, *)) {
+        if (CBCentralManager.authorization == CBManagerAuthorizationNotDetermined) return;
+    }
+    radio_watch = [BBRadioWatch new];
+    radio = [[CBCentralManager alloc] initWithDelegate:radio_watch queue:nil];
+}
+
+static void bluetooth_ask(void) {
+    if (!radio) {
+        radio_watch = [BBRadioWatch new];
+        radio = [[CBCentralManager alloc] initWithDelegate:radio_watch queue:nil];
+    }
+    permit_forget();
+}
+
+static void bluetooth_poll(void) {
+    int now = bluetooth_state();
+    if (now != bt_seen) {
+        bt_seen = now;
+        permit_forget();
+    }
+}
+
+static void show_bar(void) {
+    if (!win || bar_shown || !bar_placed) return;
+    bar_shown = 1;
+    [win setAlphaValue:1];
+    [win makeKeyAndOrderFront:nil];
+}
+
 static void ensure_app(void) {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     [NSApp finishLaunching];
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidBecomeActiveNotification
+                                                      object:nil
+                                                       queue:nil
+                                                  usingBlock:^(NSNotification *note) {
+        (void)note;
+        permit_forget();
+        bluetooth_listen();
+    }];
 }
 
 static int copy_out(uint8_t *buf, uint64_t cap, NSString *s) {
@@ -147,8 +210,13 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     view = [[BBBarView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, 720)];
     [view setImageScaling:NSImageScaleAxesIndependently];
     [win setContentView:view];
+    /* Stay invisible until the Dock is hidden and the first real frame is drawn. */
+    [win setAlphaValue:0];
+    [win orderOut:nil];
+    bar_shown = 0;
+    bar_placed = 0;
     place_window();
-    [win makeKeyAndOrderFront:nil];
+    bluetooth_listen();
     status = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
     status.button.title = @"Blood";
     NSMenu *menu = [[NSMenu alloc] init];
@@ -166,6 +234,8 @@ void bb_close(void) {
     if (status) { [[NSStatusBar systemStatusBar] removeStatusItem:status]; status = nil; }
     [win close];
     win = nil;
+    bar_shown = 0;
+    bar_placed = 0;
 }
 
 static void point_of(NSEvent *e, double *x, double *y) {
@@ -181,12 +251,13 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     /* A permission sheet sits under this overlay. Let every click reach it. */
     [win setIgnoresMouseEvents:prompt_or_settings_up() ? YES : NO];
     dock_keep_hidden();
+    bluetooth_poll();
     if (level_dropped) {
         /* Accessory apps often never become inactive, so waiting for that
            left the welcome stuck behind Finder after Settings closed. */
         if (!prompt_or_settings_up() && bb_now() - dropped_at > 0.6) {
             [win setLevel:NSFloatingWindowLevel];
-            [win orderFrontRegardless];
+            if (bar_shown) [win orderFrontRegardless];
             level_dropped = 0;
             saw_inactive = 0;
         }
@@ -195,7 +266,7 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     if (!e) return 0;
     if (level_dropped && ([e type] == NSEventTypeLeftMouseDown || [e type] == NSEventTypeRightMouseDown)) {
         [win setLevel:NSFloatingWindowLevel];
-        [win makeKeyAndOrderFront:nil];
+        if (bar_shown) [win makeKeyAndOrderFront:nil];
         level_dropped = 0;
     }
     NSEventType t = [e type];
@@ -317,6 +388,7 @@ int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
         [view setImage:img];
         [view display];
         [win displayIfNeeded];
+        show_bar();
     }
     return 0;
 }
@@ -379,6 +451,7 @@ int bb_place(int32_t top, int32_t hide_dock) {
         bb_restore();
     }
     place_window();
+    bar_placed = 1;
     return 0;
 }
 
@@ -742,6 +815,8 @@ static int bluetooth_state(void) {
 
 int bb_permit(uint8_t *buf, uint64_t cap) {
     if (AXIsProcessTrusted() && !tap) install_tap();
+    bluetooth_poll();
+    bluetooth_listen();
     if (permit_cache[0] && bb_now() - permit_at < 0.4) return copy_out(buf, cap, [NSString stringWithUTF8String:permit_cache]);
     int access = AXIsProcessTrusted() ? 1 : 0;
     int screen = CGPreflightScreenCaptureAccess() ? 1 : 0;
@@ -789,11 +864,11 @@ static void drop_front(void) {
        permission sheet, so the sheet does not need the bar to step behind. */
     level_dropped = 0;
     [win setLevel:NSFloatingWindowLevel];
-    [win orderFrontRegardless];
+    if (bar_shown) [win orderFrontRegardless];
 }
 
 int bb_permit_ask(int32_t kind) {
-    permit_cache[0] = 0;
+    permit_forget();
     drop_front();
     /* The welcome steps aside on the frame just drawn. Show that frame before a
        permission call blocks the loop, or the sheet opens under the old panel. */
@@ -809,8 +884,12 @@ int bb_permit_ask(int32_t kind) {
     if (kind == 2) return CGRequestScreenCaptureAccess() ? 1 : 0;
     if (kind == 3) return events_state(1) > 0 ? 1 : 0;
     if (kind == 4) {
-        static CBCentralManager *radio;
-        if (!radio) radio = [[CBCentralManager alloc] initWithDelegate:nil queue:nil];
+        bluetooth_ask();
+        /* The prompt is asynchronous. Poll until the user answers or the sheet stays up. */
+        for (int i = 0; i < 40 && bluetooth_state() == 0; i++) {
+            [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+        }
+        permit_forget();
         return bluetooth_state() > 0 ? 1 : 0;
     }
     return 0;
@@ -827,7 +906,7 @@ int bb_relaunch(void) {
 }
 
 int bb_permit_open(int32_t kind) {
-    permit_cache[0] = 0;
+    permit_forget();
     drop_front();
     [view display];
     [win displayIfNeeded];

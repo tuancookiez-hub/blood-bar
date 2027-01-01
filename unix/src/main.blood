@@ -968,9 +968,14 @@ priv fn look_more(mut b: Bar) needs { Host } {
     layout(mut b)
 }
 
-priv fn open_app(a: UnixApp) needs { Host } {
+priv fn open_app(mut b: Bar, a: UnixApp) needs { Host } {
     if a.open && a.pid != 0i32 { let _ = Host.activate(a.pid) }
-    else if a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()) }
+    else if a.path != "" {
+        let _ = Host.launch(bytes_of(a.path).view_of())
+        // A newly opened app belongs on the bar as soon as it is running.
+        refresh(mut b)
+        b.listed = Host.now()
+    }
 }
 
 priv fn click(mut b: Bar) needs { Host } {
@@ -1009,7 +1014,7 @@ priv fn click(mut b: Bar) needs { Host } {
             let col = std.f64.clamp((b.px - left) / each, 0.0, 5.0).to_u64()
             let row = ((b.py - pin_top) / 96.0).to_u64()
             let i = row * 6 + col
-            if i < pinned.len() && i < 12 { open_app(pinned[i].clone()); b.panel = PANEL_NONE }
+            if i < pinned.len() && i < 12 { open_app(mut b, pinned[i].clone()); b.panel = PANEL_NONE }
             return
         }
         let all_top = pin_top + pin_rows * 96.0 + 30.0
@@ -1020,7 +1025,7 @@ priv fn click(mut b: Bar) needs { Host } {
             let shown: u64 = 0
             for a in b.installed {
                 if !fuzzy(a.name, b.query) { continue }
-                if shown == want { open_app(a); b.panel = PANEL_NONE; return }
+                if shown == want { open_app(mut b, a.clone()); b.panel = PANEL_NONE; return }
                 shown += 1
                 if shown >= 12 { break }
             }
@@ -1173,9 +1178,9 @@ priv fn click(mut b: Bar) needs { Host } {
         let a = b.apps[b.menu_app.to_u64()].clone()
         let p = panel_of(b)
         let row = ((b.py - (p.y - p.tall + 40.0)) / 24.0).to_i64()
-        if row == 0i64 { open_app(a) }
+        if row == 0i64 { open_app(mut b, a) }
         if row == 1i64 { if a.pinned { b.store.unpin(a.path) } else { b.store.pin(a.path) }; b.store.save(); refresh(mut b) }
-        if row == 2i64 && a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()) }
+        if row == 2i64 && a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()); refresh(mut b); b.listed = Host.now() }
         b.panel = PANEL_NONE
         return
     }
@@ -1255,7 +1260,7 @@ priv fn click(mut b: Bar) needs { Host } {
     }
     if b.hover >= 0i64 {
         let i = b.hover.to_u64()
-        if i < b.apps.len() { open_app(b.apps[i].clone()) }
+        if i < b.apps.len() { open_app(mut b, b.apps[i].clone()) }
         return
     }
     b.panel = PANEL_NONE
@@ -1401,7 +1406,7 @@ pub fn main() -> u8 {
             let now = Host.now()
             let dt = std.f64.clamp(now - b.last, 0.001, 0.05)
             b.last = now
-            if now - b.listed > 1.5 {
+            if now - b.listed > 0.4 {
                 refresh(mut b)
                 let _ = permit_text()
                 if b.store.welcomed && events_ok() { b.song = host_list("media"); layout(mut b) }
