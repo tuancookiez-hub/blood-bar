@@ -25,7 +25,7 @@ priv const PANEL_WELCOME: i32 = 13
 
 priv struct Bar {
     goo: Goo, fluid: Fluid, waves: Waves
-    apps: Vec<UnixApp>, installed: Vec<UnixApp>, wins: Vec<UnixWin>, tray: Vec<TrayItem>
+    apps: Vec<UnixApp>, installed: Vec<UnixApp>, wins: Vec<UnixWin>, tray: Vec<TrayItem>, tray_icons: Vec<TrayItem>
     store: Store
     w: i32, h: i32, scale: f64
     px: f64, py: f64, down: bool, right: bool
@@ -102,12 +102,34 @@ priv fn layout(mut b: Bar) {
 
 priv fn welcome_last(b: Bar) -> i64 { if b.mac { 4i64 } else { 3i64 } }
 
-priv fn panel_of(b: Bar) -> Panel {
+priv fn menu_wide(b: Bar) -> f64 needs { Host } {
+    if b.panel != PANEL_MENU || b.menu_app < 0i64 || b.menu_app.to_u64() >= b.apps.len() { return 220.0 }
+    let name = b.apps[b.menu_app.to_u64()].name
+    let tw = Host.text_width(bytes_of(name).view_of()).to_f64() + 48.0
+    std.f64.min(420.0, std.f64.max(220.0, tw))
+}
+
+priv fn tray_wide(b: Bar) -> f64 needs { Host } {
+    let wide = 220.0
+    for item in b.tray {
+        let tw = Host.text_width(bytes_of(item.name).view_of()).to_f64() + 48.0
+        if tw > wide { wide = tw }
+    }
+    std.f64.min(440.0, wide)
+}
+
+priv fn tray_tall(b: Bar) -> f64 {
+    let rows = if b.tray.len() == 0 { 1.0 } else { std.f64.min(b.tray.len().to_f64(), 12.0) }
+    56.0 + rows * 24.0
+}
+
+priv fn panel_of(b: Bar) -> Panel needs { Host } {
     if b.panel == PANEL_NONE { return Panel {} }
     let top = b.goo.y - HALF
     let welcome_tall = if b.mac && b.welcome_step == 1i64 { 480.0 } else { 250.0 }
-    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 640.0 } else if b.panel == PANEL_MENU { 220.0 } else if b.panel == PANEL_STATS { 240.0 } else { 400.0 }
-    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 188.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { welcome_tall } else if b.panel == PANEL_MENU { 148.0 } else if b.panel == PANEL_STATS { 140.0 } else { 280.0 }
+    let menu_w = menu_wide(b)
+    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 640.0 } else if b.panel == PANEL_MENU { menu_w } else if b.panel == PANEL_STATS { 240.0 } else if b.panel == PANEL_TRAY { tray_wide(b) } else { 400.0 }
+    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 188.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { welcome_tall } else if b.panel == PANEL_MENU { 148.0 } else if b.panel == PANEL_STATS { 140.0 } else if b.panel == PANEL_TRAY { tray_tall(b) } else { 280.0 }
     let screen = b.w.to_f64() / b.scale
     let menu_x = if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() { b.apps[b.menu_app.to_u64()].x } else { screen / 2.0 }
     let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else if b.panel == PANEL_MENU { std.f64.min(std.f64.max(menu_x, wide / 2.0 + 12.0), screen - wide / 2.0 - 12.0) } else { screen / 2.0 }
@@ -119,7 +141,7 @@ priv fn panel_ready(b: Bar) -> bool {
     b.panel == PANEL_NONE || b.panel == PANEL_WELCOME || b.goo.open.x >= 0.86
 }
 
-priv fn pack(b: Bar) -> Vec<f32> {
+priv fn pack(b: Bar) -> Vec<f32> needs { Host } {
     let g = Vec.filled<f32>(NUMBERS, 0.0f32)
     b.goo.numbers(mut g, panel_of(b))
     if !panel_ready(b) { g[5] = 0.0f32 }
@@ -158,6 +180,52 @@ priv fn write_at(mut b: Bar, x: i32, y: i32, text: str, color: u32) needs { Host
     let above = y.to_f64() < (b.goo.y - 28.0) * b.scale
     let fade = if above { panel_fade(b) } else { 1.0 }
     Host.text(mut b.rgba, b.w, b.h, x, y, bytes_of(text).view_of(), fade_ink(color, fade))
+}
+
+priv fn text_w(text: str) -> i32 needs { Host } { Host.text_width(bytes_of(text).view_of()) }
+
+priv fn ellipsize(text: str, max_w: i32) -> str needs { Host } {
+    if text_w(text) <= max_w { return text.clone() }
+    let n = text.len()
+    for _ in 0..text.len() {
+        if n == 0 { break }
+        n = text.floor_char_boundary(n - 1)
+        let piece = "${text[0..n]}…"
+        if text_w(piece) <= max_w { return piece }
+    }
+    "…"
+}
+
+// Two lines, breaking on a space when one is there. The second line is ellipsized if it still overflows.
+priv fn wrap_label(text: str, max_w: i32) -> str needs { Host } {
+    if text_w(text) <= max_w { return text.clone() }
+    let cut = 0u64
+    let last_space = 0u64
+    for i in 1..text.len() {
+        let at = text.floor_char_boundary(i)
+        if at == 0 { continue }
+        if text_w(text[0..at]) > max_w { break }
+        cut = at
+        if text[at - 1..at] == " " { last_space = at }
+    }
+    if last_space > 0 { cut = last_space }
+    if cut == 0 { return ellipsize(text, max_w) }
+    let first = text[0..cut].trim()
+    let rest = if cut < text.len() { text[cut..text.len()].trim() } else { "" }
+    if rest == "" { first } else { "$first\n${ellipsize(rest, max_w)}" }
+}
+
+priv fn write_wrapped(mut b: Bar, cx: f64, y: f64, text: str, max_w: i32, color: u32) needs { Host } {
+    let wrapped = wrap_label(text, max_w)
+    let lines = wrapped.split("\n")
+    let a = if lines.len() > 0 { lines[0].clone() } else { text.clone() }
+    let nw = text_w(a)
+    write_at(mut b, (cx - nw.to_f64() / 2.0).to_i32(), y.to_i32(), a, color)
+    if lines.len() > 1 {
+        let btxt = lines[1].clone()
+        let bw = text_w(btxt)
+        write_at(mut b, (cx - bw.to_f64() / 2.0).to_i32(), (y + 14.0 * b.scale).to_i32(), btxt, color)
+    }
 }
 
 priv fn draw_switch_row(mut b: Bar, x: f64, y: f64, right: f64, title: str, note: str, on: bool, bone: u32, dim: u32, red: u32) needs { Host } {
@@ -295,9 +363,16 @@ priv fn draw(mut b: Bar) needs { Host } {
     write_at(mut b, clock_x.to_i32(), ((y - 8.0) * s).to_i32(), read_clock(), bone)
     let tx = (b.goo.blobs[7].x - b.goo.blobs[7].half + 10.0) * s
     Host.sign(mut b.rgba, b.w, b.h, tx, (y - 8.0) * s, 14.0 * s, bone, 0xE70Eu32)
-    Host.sign(mut b.rgba, b.w, b.h, tx + 22.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE701u32)
-    Host.sign(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE767u32)
-    Host.sign(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE9E9u32)
+    if on_linux() && b.tray_icons.len() > 0 {
+        let shown_tray = std.num.min(b.tray_icons.len(), 3)
+        for i in 0..shown_tray {
+            Host.tray_icon(mut b.rgba, b.w, b.h, (tx + 20.0 * s + i.to_f64() * 22.0 * s).to_i32(), ((y - 10.0) * s).to_i32(), (18.0 * s).to_i32(), b.tray_icons[i].id)
+        }
+    } else {
+        Host.sign(mut b.rgba, b.w, b.h, tx + 22.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE701u32)
+        Host.sign(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE767u32)
+        Host.sign(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE9E9u32)
+    }
     // Draw the panel only once it can hold its contents, so an empty red square never appears.
     if !panel_ready(b) {
         let _ = Host.present(b.rgba.view_of(), b.w, b.h)
@@ -333,15 +408,13 @@ priv fn draw(mut b: Bar) needs { Host } {
             let col = shown % 6
             let row = shown / 6
             let tx = left + each * col.to_f64() * sc
-            let ty = top + (100.0 + row.to_f64() * 84.0) * sc
+            let ty = top + (100.0 + row.to_f64() * 96.0) * sc
             Host.icon_file(mut b.rgba, b.w, b.h, (tx + each * sc / 2.0 - 18.0 * sc).to_i32(), (ty + 8.0 * sc).to_i32(), (36.0 * sc).to_i32(), bytes_of(a.path).view_of())
-            let label = if a.name.len() > 10 { "${a.name[0..a.name.floor_char_boundary(9)]}…" } else { a.name.clone() }
-            let nw = Host.text_width(bytes_of(label).view_of())
-            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), label, bone)
+            write_wrapped(mut b, tx + each * sc / 2.0, ty + 50.0 * sc, a.name, (each * sc - 8.0 * sc).to_i32(), bone)
             shown += 1
         }
         let pin_rows = if shown == 0 { 0.0 } else { ((shown + 5) / 6).to_f64() }
-        let all_top = top + (100.0 + pin_rows * 84.0 + 8.0) * sc
+        let all_top = top + (100.0 + pin_rows * 96.0 + 8.0) * sc
         write_at(mut b, left.to_i32(), all_top.to_i32(), "All apps", bone)
         let all_shown: u64 = 0
         for a in b.installed {
@@ -350,11 +423,9 @@ priv fn draw(mut b: Bar) needs { Host } {
             let col = all_shown % 6
             let row = all_shown / 6
             let tx = left + each * col.to_f64() * sc
-            let ty = all_top + (22.0 + row.to_f64() * 84.0) * sc
+            let ty = all_top + (22.0 + row.to_f64() * 96.0) * sc
             Host.icon_file(mut b.rgba, b.w, b.h, (tx + each * sc / 2.0 - 18.0 * sc).to_i32(), (ty + 8.0 * sc).to_i32(), (36.0 * sc).to_i32(), bytes_of(a.path).view_of())
-            let label = if a.name.len() > 12 { "${a.name[0..a.name.floor_char_boundary(11)]}…" } else { a.name.clone() }
-            let nw = Host.text_width(bytes_of(label).view_of())
-            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), label, bone)
+            write_wrapped(mut b, tx + each * sc / 2.0, ty + 50.0 * sc, a.name, (each * sc - 8.0 * sc).to_i32(), bone)
             all_shown += 1
         }
         Host.sign(mut b.rgba, b.w, b.h, left, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, 0xE77Bu32)
@@ -602,7 +673,8 @@ priv fn draw(mut b: Bar) needs { Host } {
         let sc = b.scale
         let left = (p.x - p.half + 18.0) * sc
         let top = (p.y - p.tall + 16.0) * sc
-        write_at(mut b, left.to_i32(), top.to_i32(), a.name, bone)
+        let menu_label = ellipsize(a.name, ((p.half * 2.0 - 36.0) * sc).to_i32())
+        write_at(mut b, left.to_i32(), top.to_i32(), menu_label, bone)
         write_at(mut b, left.to_i32(), (top + 28.0 * sc).to_i32(), "Open", dim)
         write_at(mut b, left.to_i32(), (top + 52.0 * sc).to_i32(), if a.pinned { "Unpin" } else { "Pin" }, dim)
         write_at(mut b, left.to_i32(), (top + 76.0 * sc).to_i32(), "Show file", dim)
@@ -626,12 +698,14 @@ priv fn draw(mut b: Bar) needs { Host } {
         let sc = b.scale
         let left = (p.x - p.half + 18.0) * sc
         let top = (p.y - p.tall + 16.0) * sc
-        write_at(mut b, left.to_i32(), top.to_i32(), "Tray", bone)
+        let menu_up = b.tray.len() > 0 && b.tray[0].id <= -1000i32
+        let title = if menu_up && b.tray_icons.len() > 0 { b.tray_icons[0].name } else { "Tray" }
+        write_at(mut b, left.to_i32(), top.to_i32(), title, bone)
         if b.tray.len() == 0 {
             write_at(mut b, left.to_i32(), (top + 24.0 * sc).to_i32(), "No tray icons", dim)
         }
-        for i in 0..std.num.min(b.tray.len(), 8) {
-            write_at(mut b, left.to_i32(), (top + 24.0 * sc + i.to_f64() * 18.0 * sc).to_i32(), b.tray[i].name, dim)
+        for i in 0..std.num.min(b.tray.len(), 12) {
+            write_at(mut b, left.to_i32(), (top + 28.0 * sc + i.to_f64() * 22.0 * sc).to_i32(), b.tray[i].name, dim)
         }
     }
     if b.panel == PANEL_SET {
@@ -873,6 +947,7 @@ priv fn refresh(mut b: Bar) needs { Host } {
     b.apps = merge_bar(read_apps(), b.installed, b.store)
     b.wins = read_windows()
     b.tray = read_tray()
+    if b.tray.len() == 0 || b.tray[0].id > -1000i32 { b.tray_icons = b.tray.clone() }
     b.stats = read_stats()
     b.vol = Host.volume_get()
     b.bright = Host.bright_get()
@@ -926,17 +1001,17 @@ priv fn click(mut b: Bar) needs { Host } {
         }
         let pin_rows = if pinned.len() == 0 { 0.0 } else { ((std.num.min(pinned.len(), 12) + 5) / 6).to_f64() }
         let pin_top = p.y - p.tall + 100.0
-        if pinned.len() > 0 && b.py >= pin_top && b.py < pin_top + pin_rows * 84.0 {
+        if pinned.len() > 0 && b.py >= pin_top && b.py < pin_top + pin_rows * 96.0 {
             let col = std.f64.clamp((b.px - left) / each, 0.0, 5.0).to_u64()
-            let row = ((b.py - pin_top) / 84.0).to_u64()
+            let row = ((b.py - pin_top) / 96.0).to_u64()
             let i = row * 6 + col
             if i < pinned.len() && i < 12 { open_app(pinned[i].clone()); b.panel = PANEL_NONE }
             return
         }
-        let all_top = pin_top + pin_rows * 84.0 + 30.0
+        let all_top = pin_top + pin_rows * 96.0 + 30.0
         if b.py >= all_top {
             let col = std.f64.clamp((b.px - left) / each, 0.0, 5.0).to_u64()
-            let row = ((b.py - all_top) / 84.0).to_u64()
+            let row = ((b.py - all_top) / 96.0).to_u64()
             let want = row * 6 + col
             let shown: u64 = 0
             for a in b.installed {
@@ -1103,19 +1178,37 @@ priv fn click(mut b: Bar) needs { Host } {
     if b.panel == PANEL_TRAY {
         let p = panel_of(b)
         let top = p.y - p.tall + 16.0
-        let row = ((b.py - (top + 24.0)) / 18.0).to_i64()
-        if row >= 0i64 && row.to_u64() < b.tray.len() && b.py < top + 24.0 + row.to_f64() * 18.0 + 18.0 {
+        let row = ((b.py - (top + 28.0)) / 22.0).to_i64()
+        if row >= 0i64 && row.to_u64() < b.tray.len() && b.py < top + 28.0 + row.to_f64() * 22.0 + 22.0 {
             let _ = Host.tray_click(b.tray[row.to_u64()].id)
             b.tray = read_tray()
+            if b.tray.len() == 0 || b.tray[0].id > -1000i32 { b.panel = PANEL_NONE }
         }
         return
     }
     if in_blob(b, 3, b.px, b.py) && b.px < b.goo.blobs[3].x - b.goo.blobs[3].half + 36.0 { b.panel = if was == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
     if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if was == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
+    if in_blob(b, 7, b.px, b.py) && on_linux() && b.tray_icons.len() > 0 {
+        let left = b.goo.blobs[7].x - b.goo.blobs[7].half + 10.0
+        let slot = ((b.px - (left + 20.0)) / 22.0).to_i64()
+        if b.px < left + 18.0 || slot < 0i64 {
+            let _ = Host.tray_click(-9999i32)
+            b.tray = b.tray_icons.clone()
+            b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }
+            return
+        }
+        if slot.to_u64() < b.tray_icons.len() && slot < 3i64 {
+            let _ = Host.tray_click(b.tray_icons[slot.to_u64()].id)
+            b.tray = read_tray()
+            // A StatusNotifier menu is drawn in this panel. An empty tray list is not opened.
+            if b.tray.len() > 0 && b.tray[0].id <= -1000i32 { b.panel = PANEL_TRAY } else { b.panel = PANEL_NONE }
+            return
+        }
+    }
     if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 36.0 {
         let _ = Host.tray_click(-9999i32)
-        b.tray = read_tray()
-        b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }
+        b.tray = b.tray_icons.clone()
+        b.panel = if was == PANEL_TRAY { PANEL_NONE } else if b.tray_icons.len() > 0 { PANEL_TRAY } else { PANEL_QUICK }
         return
     }
     if in_blob(b, 7, b.px, b.py) { b.panel = if was == PANEL_QUICK { PANEL_NONE } else { PANEL_QUICK }; return }
@@ -1178,7 +1271,7 @@ pub fn main() -> u8 {
         let _ = Host.place(if store.top { 1i32 } else { 0i32 }, if store.hide_dock { 1i32 } else { 0i32 })
         let b = Bar {
             goo: Goo.new(h.to_f64() - 56.0), fluid: Fluid.new(w.to_f64() / 2.0, h.to_f64() - 80.0), waves: Waves.new()
-            apps: [], installed: [], wins: [], tray: [], store
+            apps: [], installed: [], wins: [], tray: [], tray_icons: [], store
             w, h, scale, px: -9.0, py: -9.0, down: false, right: false
             hover: -1i64, panel: PANEL_NONE, query: "", pick: 0i64, menu_app: -1i64, page: 0i64, welcome_step: 0i64, mac: true, leaving: false, welcome_away: false, screen_asked: false, pending_ask: 0i32, pending_open: 0i32
             rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], thumb: Vec.filled<u8>(220 * 124 * 4, 0u8)

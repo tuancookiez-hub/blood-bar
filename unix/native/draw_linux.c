@@ -155,14 +155,53 @@ void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double 
         /* Gap at the top, stem down from the top, same mark as the macOS host. */
         arc(rgba, rn, w, h, x + size / 2.0, y + size * 0.54, size * 0.32, 200.0 * 3.14159265 / 180.0, 520.0 * 3.14159265 / 180.0, 1.6, color);
         bb_line(rgba, rn, w, h, x + size * 0.50, y + size * 0.12, x + size * 0.50, y + size * 0.48, 1.6, color);
-    } else if (kind == 11) { /* Blood Bar drop, with the same drips as the old mark */
-        fill_oval(rgba, rn, w, h, x + size * 0.16, y + size * 0.28, size * 0.68, size * 0.50, color);
-        bb_line(rgba, rn, w, h, x + size * 0.50, y + size * 0.04, x + size * 0.28, y + size * 0.42, size * 0.18, color);
-        bb_line(rgba, rn, w, h, x + size * 0.50, y + size * 0.04, x + size * 0.72, y + size * 0.42, size * 0.18, color);
-        /* Same three drips as the Windows mark: long, short, medium. */
-        bb_block(rgba, rn, w, h, x + size * 0.14, y + size * 0.70, size * 0.12, size * 0.30, size * 0.06, color);
-        bb_block(rgba, rn, w, h, x + size * 0.34, y + size * 0.72, size * 0.09, size * 0.20, size * 0.045, color);
-        bb_block(rgba, rn, w, h, x + size * 0.72, y + size * 0.70, size * 0.11, size * 0.26, size * 0.055, color);
+    } else if (kind == 11) { /* Blood Bar drop, same outline and drips as the macOS mark */
+        /* macOS draws this in a y-up bitmap. Linux y grows downward, so the tip sits at the small y. */
+        double px[48], py[48];
+        int n = 0;
+        double cx = x + size * 0.50;
+        double tip = y + size * 0.04;
+        double bot = y + size * 0.70;
+        double left = x + size * 0.16;
+        double right = x + size * 0.84;
+        double mid = y + size * 0.48;
+        /* Sample the same four cubics as gpu.m, flipped into Linux coordinates. */
+        struct { double x0,y0,x1,y1,x2,y2,x3,y3; } curves[4] = {
+            { cx, tip, cx, y + size * 0.22, left, y + size * 0.32, left, mid },
+            { left, mid, left, y + size * 0.64, x + size * 0.32, bot, cx, bot },
+            { cx, bot, x + size * 0.68, bot, right, y + size * 0.64, right, mid },
+            { right, mid, right, y + size * 0.32, cx, y + size * 0.22, cx, tip },
+        };
+        for (int c = 0; c < 4; c++) {
+            for (int s = 0; s < 12; s++) {
+                double t = s / 12.0, u = 1.0 - t;
+                double bx = u*u*u*curves[c].x0 + 3*u*u*t*curves[c].x1 + 3*u*t*t*curves[c].x2 + t*t*t*curves[c].x3;
+                double by = u*u*u*curves[c].y0 + 3*u*u*t*curves[c].y1 + 3*u*t*t*curves[c].y2 + t*t*t*curves[c].y3;
+                if (n < 48) { px[n] = bx; py[n] = by; n++; }
+            }
+        }
+        int x0 = (int)floor(x) - 1, y0 = (int)floor(y) - 1;
+        int x1 = (int)ceil(x + size) + 1, y1 = (int)ceil(y + size) + 1;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > w) x1 = w;
+        if (y1 > h) y1 = h;
+        for (int iy = y0; iy < y1; iy++) {
+            for (int ix = x0; ix < x1; ix++) {
+                double qx = ix + 0.5, qy = iy + 0.5;
+                int inside = 0;
+                for (int i = 0, j = n - 1; i < n; j = i++) {
+                    if (((py[i] > qy) != (py[j] > qy)) &&
+                        (qx < (px[j] - px[i]) * (qy - py[i]) / (py[j] - py[i] + 1e-9) + px[i]))
+                        inside = !inside;
+                }
+                if (inside) blend(rgba, w, h, ix, iy, color, 1.f);
+            }
+        }
+        /* Same three drips as the macOS mark: long, short, medium. */
+        bb_block(rgba, rn, w, h, x + size * 0.14, y + size * 0.66, size * 0.12, size * 0.34, size * 0.06, color);
+        bb_block(rgba, rn, w, h, x + size * 0.34, y + size * 0.68, size * 0.09, size * 0.24, size * 0.045, color);
+        bb_block(rgba, rn, w, h, x + size * 0.72, y + size * 0.68, size * 0.11, size * 0.28, size * 0.055, color);
     }
 }
 
@@ -186,7 +225,12 @@ void bb_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_
     uint8_t *icon = malloc((size_t)size * (size_t)size * 4);
     if (!icon) return;
     if (bb_linux_icon_rgba(pid, icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
-    else bb_block(rgba, rn, w, h, x + 2, y + 2, size - 4, size - 4, 4.0, tint ? tint : 0xffc8262cu);
+    else if (bb_linux_icon_named("application-x-executable", icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
+    else {
+        /* Last resort: a simple app tile, never a blank square. */
+        bb_block(rgba, rn, w, h, x + 2, y + 2, size - 4, size - 4, 5.0, tint ? tint : 0xffc8262cu);
+        bb_block(rgba, rn, w, h, x + size * 0.28, y + size * 0.30, size * 0.44, size * 0.40, 2.0, 0xfff3e6d8u);
+    }
     free(icon);
 }
 
@@ -198,6 +242,19 @@ void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, i
     uint8_t *icon = malloc((size_t)size * (size_t)size * 4);
     if (!icon) return;
     if (bb_linux_icon_for_desktop(name, icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
-    else bb_block(rgba, rn, w, h, x + 2, y + 2, size - 4, size - 4, 6.0, 0xffc8262cu);
+    else if (bb_linux_icon_named("application-x-executable", icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
+    else {
+        bb_block(rgba, rn, w, h, x + 2, y + 2, size - 4, size - 4, 6.0, 0xff8a3030u);
+        bb_block(rgba, rn, w, h, x + size * 0.28, y + size * 0.30, size * 0.44, size * 0.40, 2.0, 0xfff3e6d8u);
+    }
+    free(icon);
+}
+
+void bb_tray_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, int32_t id) {
+    if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4 || size <= 0) return;
+    uint8_t *icon = malloc((size_t)size * (size_t)size * 4);
+    if (!icon) return;
+    if (bb_linux_tray_icon(id, icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
+    else if (bb_linux_icon_named("application-x-executable", icon, size) == 0) blit_icon(rgba, w, h, x, y, size, icon);
     free(icon);
 }

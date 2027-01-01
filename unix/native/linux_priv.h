@@ -21,6 +21,7 @@ int bb_linux_launch(const char *spec);
 int bb_linux_icon_rgba(int32_t pid, uint8_t *out, int size);
 int bb_linux_icon_named(const char *name, uint8_t *out, int size);
 int bb_linux_icon_for_desktop(const char *desktop, uint8_t *out, int size);
+int bb_linux_tray_icon(int32_t id, uint8_t *out, int size);
 int bb_linux_installed(uint8_t *buf, uint64_t cap);
 int bb_linux_pins_list(uint8_t *buf, uint64_t cap);
 int bb_linux_desktop_for_class(const char *cls, char *path, size_t cap, char *icon, size_t icap);

@@ -206,7 +206,7 @@ int bb_linux_launch(const char *spec) {
     return child > 0 ? 0 : -1;
 }
 
-static int try_png(const char *path, uint8_t *out, int size) {
+static int try_image(const char *path, uint8_t *out, int size) {
     GError *err = NULL;
     GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, size, size, TRUE, &err);
     if (!pb) {
@@ -231,72 +231,166 @@ static int try_png(const char *path, uint8_t *out, int size) {
     return 1;
 }
 
-static int find_icon_file(const char *name, char *out, size_t cap) {
-    if (!name || !name[0]) return 0;
-    if (name[0] == '/' && access(name, R_OK) == 0) {
-        snprintf(out, cap, "%s", name);
-        return 1;
-    }
-    char bare[256];
-    snprintf(bare, sizeof bare, "%s", name);
+static int readable_file(const char *path) {
+    return path && path[0] && access(path, R_OK) == 0;
+}
+
+static void strip_icon_ext(char *bare) {
     char *dot = strrchr(bare, '.');
-    if (dot && (strcmp(dot, ".png") == 0 || strcmp(dot, ".svg") == 0 || strcmp(dot, ".xpm") == 0)) *dot = 0;
-    const char *roots[] = { "/usr/share/icons", "/usr/local/share/icons", NULL };
-    const char *sizes[] = { "48x48", "48", "32x32", "32", "64x64", "64", "24x24", "24", "scalable", NULL };
-    const char *cats[] = { "apps", "applications", NULL };
-    const char *exts[] = { ".png", ".svg", ".xpm", NULL };
-    for (int r = 0; roots[r]; r++) {
-        DIR *d = opendir(roots[r]);
-        if (!d) continue;
-        struct dirent *de;
-        while ((de = readdir(d))) {
-            if (de->d_name[0] == '.') continue;
-            for (int s = 0; sizes[s]; s++) {
-                for (int c = 0; cats[c]; c++) {
-                    for (int e = 0; exts[e]; e++) {
-                        snprintf(out, cap, "%s/%s/%s/%s/%s%s", roots[r], de->d_name, sizes[s], cats[c], bare, exts[e]);
-                        if (access(out, R_OK) == 0) { closedir(d); return 1; }
-                        snprintf(out, cap, "%s/%s/%s/%s/%s%s", roots[r], de->d_name, cats[c], sizes[s], bare, exts[e]);
-                        if (access(out, R_OK) == 0) { closedir(d); return 1; }
-                    }
-                }
+    if (!dot) return;
+    if (strcmp(dot, ".png") == 0 || strcmp(dot, ".svg") == 0 || strcmp(dot, ".xpm") == 0 ||
+        strcmp(dot, ".svgz") == 0)
+        *dot = 0;
+}
+
+static int try_icon_path(const char *path, uint8_t *out, int size) {
+    return readable_file(path) && try_image(path, out, size);
+}
+
+static int try_icon_in_dir(const char *dir, const char *bare, uint8_t *out, int size) {
+    const char *exts[] = { ".png", ".svg", ".xpm", ".svgz", NULL };
+    char path[768];
+    for (int e = 0; exts[e]; e++) {
+        snprintf(path, sizeof path, "%s/%s%s", dir, bare, exts[e]);
+        if (try_icon_path(path, out, size)) return 1;
+    }
+    return 0;
+}
+
+static void gtk_icon_theme(char *out, size_t cap) {
+    const char *forced = getenv("BLOODBAR_ICON_THEME");
+    if (forced && forced[0]) { snprintf(out, cap, "%s", forced); return; }
+    const char *home = getenv("HOME");
+    const char *files[] = { "/.config/gtk-4.0/settings.ini", "/.config/gtk-3.0/settings.ini", NULL };
+    for (int i = 0; home && files[i]; i++) {
+        char path[640];
+        snprintf(path, sizeof path, "%s%s", home, files[i]);
+        FILE *f = fopen(path, "r");
+        if (!f) continue;
+        char line[256];
+        while (fgets(line, sizeof line, f)) {
+            char *eq = strstr(line, "gtk-icon-theme-name");
+            if (!eq) continue;
+            eq = strchr(line, '=');
+            if (!eq) continue;
+            eq++;
+            while (*eq == ' ' || *eq == '\t') eq++;
+            trim(eq);
+            if (eq[0]) { snprintf(out, cap, "%s", eq); fclose(f); return; }
+        }
+        fclose(f);
+    }
+    snprintf(out, cap, "Adwaita");
+}
+
+static int theme_inherits(const char *theme_dir, char *out, size_t cap) {
+    char path[768];
+    snprintf(path, sizeof path, "%s/index.theme", theme_dir);
+    FILE *f = fopen(path, "r");
+    if (!f) return 0;
+    char line[512];
+    int ok = 0;
+    while (fgets(line, sizeof line, f)) {
+        if (strncmp(line, "Inherits=", 9) != 0) continue;
+        snprintf(out, cap, "%s", line + 9);
+        trim(out);
+        char *comma = strchr(out, ',');
+        if (comma) *comma = 0;
+        trim(out);
+        ok = out[0] != 0;
+        break;
+    }
+    fclose(f);
+    return ok;
+}
+
+static int search_theme_dirs(const char *theme_dir, const char *bare, uint8_t *out, int size) {
+    char index[768];
+    snprintf(index, sizeof index, "%s/index.theme", theme_dir);
+    FILE *f = fopen(index, "r");
+    if (f) {
+        /* hicolor's Directories= line is longer than 4 KiB. A short buffer splits it
+           and the rest of the theme is never searched. */
+        char line[16384];
+        while (fgets(line, sizeof line, f)) {
+            size_t n = strlen(line);
+            if (n == sizeof line - 1 && line[n - 1] != '\n') {
+                int c;
+                while ((c = fgetc(f)) != EOF && c != '\n') {}
+            }
+            if (strncmp(line, "Directories=", 12) != 0) continue;
+            char *list = line + 12;
+            trim(list);
+            char *save = NULL;
+            for (char *dir = strtok_r(list, ",", &save); dir; dir = strtok_r(NULL, ",", &save)) {
+                while (*dir == ' ') dir++;
+                char full[768];
+                snprintf(full, sizeof full, "%s/%s", theme_dir, dir);
+                if (try_icon_in_dir(full, bare, out, size)) { fclose(f); return 1; }
             }
         }
-        closedir(d);
+        fclose(f);
     }
-    const char *pix_sizes[] = { "48x48", "32x32", "24x24", "16x16", NULL };
-    for (int s = 0; pix_sizes[s]; s++) {
-        snprintf(out, cap, "/usr/share/pixmaps/%s_%s.xpm", bare, pix_sizes[s]);
-        if (access(out, R_OK) == 0) return 1;
-        snprintf(out, cap, "/usr/share/pixmaps/%s_%s.png", bare, pix_sizes[s]);
-        if (access(out, R_OK) == 0) return 1;
-    }
-    snprintf(out, cap, "/usr/share/pixmaps/%s.png", bare);
-    if (access(out, R_OK) == 0) return 1;
-    snprintf(out, cap, "/usr/share/pixmaps/%s.svg", bare);
-    if (access(out, R_OK) == 0) return 1;
-    snprintf(out, cap, "/usr/share/pixmaps/%s.xpm", bare);
-    if (access(out, R_OK) == 0) return 1;
-    snprintf(out, cap, "/usr/share/pixmaps/%s", name);
-    if (access(out, R_OK) == 0) return 1;
-    snprintf(out, cap, "/usr/share/pixmaps/%s", bare);
-    if (access(out, R_OK) == 0) return 1;
-    char lower[256];
-    snprintf(lower, sizeof lower, "%s", bare);
-    for (char *p = lower; *p; p++) if (*p >= 'A' && *p <= 'Z') *p = (char)(*p - 'A' + 'a');
-    DIR *d = opendir("/usr/share/pixmaps");
-    if (!d) return 0;
-    struct dirent *de;
-    int found = 0;
-    while ((de = readdir(d))) {
-        if (strncasecmp(de->d_name, lower, strlen(lower)) == 0) {
-            snprintf(out, cap, "/usr/share/pixmaps/%s", de->d_name);
-            found = 1;
-            break;
+    const char *sizes[] = { "48x48", "32x32", "64x64", "24x24", "22x22", "16x16", "128x128", "256x256", "scalable", "symbolic", NULL };
+    const char *cats[] = { "apps", "applications", "devices", "status", "places", "categories", "mimetypes", "actions", NULL };
+    for (int s = 0; sizes[s]; s++) {
+        for (int c = 0; cats[c]; c++) {
+            char full[768];
+            snprintf(full, sizeof full, "%s/%s/%s", theme_dir, sizes[s], cats[c]);
+            if (try_icon_in_dir(full, bare, out, size)) return 1;
+            snprintf(full, sizeof full, "%s/%s/%s", theme_dir, cats[c], sizes[s]);
+            if (try_icon_in_dir(full, bare, out, size)) return 1;
         }
     }
-    closedir(d);
-    return found;
+    return 0;
+}
+
+static int search_theme_name(const char *theme, const char *bare, uint8_t *out, int size, int depth) {
+    if (!theme || !theme[0] || depth > 6) return 0;
+    const char *home = getenv("HOME");
+    char roots[8][512];
+    int nr = 0;
+    if (home) {
+        snprintf(roots[nr++], sizeof roots[0], "%s/.icons", home);
+        snprintf(roots[nr++], sizeof roots[0], "%s/.local/share/icons", home);
+    }
+    snprintf(roots[nr++], sizeof roots[0], "/usr/local/share/icons");
+    snprintf(roots[nr++], sizeof roots[0], "/usr/share/icons");
+    char inherit[128] = {0};
+    for (int i = 0; i < nr; i++) {
+        char theme_dir[640];
+        snprintf(theme_dir, sizeof theme_dir, "%s/%s", roots[i], theme);
+        if (search_theme_dirs(theme_dir, bare, out, size)) return 1;
+        if (!inherit[0]) theme_inherits(theme_dir, inherit, sizeof inherit);
+    }
+    if (inherit[0] && strcmp(inherit, theme) != 0)
+        return search_theme_name(inherit, bare, out, size, depth + 1);
+    return 0;
+}
+
+static int load_icon_name(const char *name, uint8_t *out, int size) {
+    if (!name || !name[0] || !out || size <= 0) return 0;
+    const char *spec = name;
+    if (strncmp(spec, "file://", 7) == 0) spec += 7;
+    if (spec[0] == '/' && try_icon_path(spec, out, size)) return 1;
+    char bare[256];
+    snprintf(bare, sizeof bare, "%s", spec);
+    const char *slash = strrchr(bare, '/');
+    if (slash && spec[0] != '/') snprintf(bare, sizeof bare, "%s", slash + 1);
+    strip_icon_ext(bare);
+    if (!bare[0]) return 0;
+    char theme[128];
+    gtk_icon_theme(theme, sizeof theme);
+    if (search_theme_name(theme, bare, out, size, 0)) return 1;
+    if (strcmp(theme, "hicolor") != 0 && search_theme_name("hicolor", bare, out, size, 0)) return 1;
+    const char *pix[] = { "/usr/share/pixmaps", "/usr/local/share/pixmaps", NULL };
+    for (int i = 0; pix[i]; i++) {
+        if (try_icon_in_dir(pix[i], bare, out, size)) return 1;
+        char path[768];
+        snprintf(path, sizeof path, "%s/%s", pix[i], spec);
+        if (try_icon_path(path, out, size)) return 1;
+    }
+    return 0;
 }
 
 static int window_pid_matches(Display *dpy, Window w, int32_t pid) {
@@ -369,14 +463,15 @@ static const char *icon_for_pid(int32_t pid) {
 int bb_linux_icon_rgba(int32_t pid, uint8_t *out, int size) {
     bb_linux_apps_init();
     const char *name = icon_for_pid(pid);
-    char path[640];
-    if (name && find_icon_file(name, path, sizeof path) && try_png(path, out, size)) return 0;
+    if (name && load_icon_name(name, out, size)) return 0;
+    if (load_icon_name("application-x-executable", out, size)) return 0;
     return -1;
 }
 
 int bb_linux_icon_named(const char *name, uint8_t *out, int size) {
-    char path[640];
-    if (find_icon_file(name, path, sizeof path) && try_png(path, out, size)) return 0;
+    if (load_icon_name(name, out, size)) return 0;
+    if (name && strcmp(name, "application-x-executable") != 0 &&
+        load_icon_name("application-x-executable", out, size)) return 0;
     return -1;
 }
 
@@ -385,10 +480,11 @@ int bb_linux_icon_for_desktop(const char *desktop, uint8_t *out, int size) {
     if (!desktop || !out || size <= 0) return -1;
     for (int i = 0; i < napps; i++) {
         if (strcmp(apps[i].path, desktop) == 0 || strcmp(apps[i].id, desktop) == 0)
-            return bb_linux_icon_named(apps[i].icon, out, size);
+            return bb_linux_icon_named(apps[i].icon[0] ? apps[i].icon : "application-x-executable", out, size);
     }
     DeskApp tmp;
-    if (read_desktop(desktop, &tmp)) return bb_linux_icon_named(tmp.icon, out, size);
+    if (read_desktop(desktop, &tmp))
+        return bb_linux_icon_named(tmp.icon[0] ? tmp.icon : "application-x-executable", out, size);
     return bb_linux_icon_named(desktop, out, size);
 }
 

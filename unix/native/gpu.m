@@ -301,6 +301,10 @@ void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, i
     });
 }
 
+void bb_tray_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, int32_t id) {
+    (void)rgba; (void)rn; (void)w; (void)h; (void)x; (void)y; (void)size; (void)id;
+}
+
 void bb_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, int32_t pid, uint32_t tint) {
     (void)tint;
     if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4 || size <= 0) return;

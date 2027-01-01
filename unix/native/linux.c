@@ -957,7 +957,7 @@ static int sway_preview(int32_t wid, uint8_t *out, int w, int h) {
         return -1;
     }
     GError *err = NULL;
-    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, w, h, FALSE, &err);
+    GdkPixbuf *pb = gdk_pixbuf_new_from_file(path, &err);
     unlink(path);
     if (!pb) {
         if (err) g_error_free(err);
@@ -967,17 +967,29 @@ static int sway_preview(int32_t wid, uint8_t *out, int w, int h) {
     int stride = gdk_pixbuf_get_rowstride(pb);
     int chn = gdk_pixbuf_get_n_channels(pb);
     const guchar *pix = gdk_pixbuf_get_pixels(pb);
-    if (pw != w || ph != h || chn < 3) {
+    if (pw < 2 || ph < 2 || chn < 3) {
         g_object_unref(pb);
         return -1;
     }
+    /* Cover the preview box and keep the window aspect. */
+    double scale = (double)w / pw;
+    if ((double)h / ph > scale) scale = (double)h / ph;
+    double ox = (pw * scale - w) * 0.5;
+    double oy = (ph * scale - h) * 0.5;
+    memset(out, 0, (size_t)w * (size_t)h * 4);
     for (int row = 0; row < h; row++) {
-        const guchar *src = pix + row * stride;
+        int sy = (int)((row + oy) / scale);
+        if (sy < 0) sy = 0;
+        if (sy >= ph) sy = ph - 1;
+        const guchar *src = pix + sy * stride;
         for (int col = 0; col < w; col++) {
+            int sx = (int)((col + ox) / scale);
+            if (sx < 0) sx = 0;
+            if (sx >= pw) sx = pw - 1;
             uint8_t *d = out + ((size_t)row * (size_t)w + (size_t)col) * 4;
-            d[0] = src[col * chn];
-            d[1] = src[col * chn + 1];
-            d[2] = src[col * chn + 2];
+            d[0] = src[sx * chn];
+            d[1] = src[sx * chn + 1];
+            d[2] = src[sx * chn + 2];
             d[3] = 255;
         }
     }
@@ -1048,8 +1060,9 @@ int bb_close_window(int32_t wid) {
 int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
     if (!rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;
     memset(rgba, 0, (size_t)w * (size_t)h * 4);
-    if (bb_linux_preview(wid, rgba, w, h) == 0) return 0;
+    /* Sway ids are compositor ids. An X window with the same number is a different window. */
     if (sway_session() && sway_preview(wid, rgba, w, h) == 0) return 0;
+    if (bb_linux_preview(wid, rgba, w, h) == 0) return 0;
     return -1;
 }
 int bb_tray(uint8_t *buf, uint64_t cap) { return bb_linux_tray(buf, cap); }

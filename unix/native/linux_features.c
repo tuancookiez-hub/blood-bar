@@ -1016,6 +1016,208 @@ static int open_sni_menu(const char *dest, const char *item_path) {
     return menu_open ? 0 : -1;
 }
 
+static int sni_split(const char *item, char *dest, size_t dcap, char *path, size_t pcap) {
+    if (!item || !item[0]) return 0;
+    const char *slash = strchr(item, '/');
+    if (slash) {
+        snprintf(dest, dcap, "%.*s", (int)(slash - item), item);
+        snprintf(path, pcap, "%s", slash);
+    } else {
+        snprintf(dest, dcap, "%s", item);
+        snprintf(path, pcap, "/StatusNotifierItem");
+    }
+    return dest[0] != 0;
+}
+
+static int sni_prop_string(const char *dest, const char *path, const char *prop, char *out, size_t cap) {
+    if (!dbus || !out || cap < 2) return 0;
+    out[0] = 0;
+    DBusError err;
+    dbus_error_init(&err);
+    DBusMessage *get = dbus_message_new_method_call(dest, path, "org.freedesktop.DBus.Properties", "Get");
+    if (!get) return 0;
+    const char *iface = "org.kde.StatusNotifierItem";
+    dbus_message_append_args(get, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop, DBUS_TYPE_INVALID);
+    DBusMessage *rep = dbus_connection_send_with_reply_and_block(dbus, get, 250, &err);
+    dbus_message_unref(get);
+    if (!rep) {
+        if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        return 0;
+    }
+    DBusMessageIter it, var;
+    int ok = 0;
+    if (dbus_message_iter_init(rep, &it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_VARIANT) {
+        dbus_message_iter_recurse(&it, &var);
+        int type = dbus_message_iter_get_arg_type(&var);
+        if (type == DBUS_TYPE_STRING || type == DBUS_TYPE_OBJECT_PATH) {
+            const char *text = NULL;
+            dbus_message_iter_get_basic(&var, &text);
+            if (text && text[0]) { snprintf(out, cap, "%s", text); ok = 1; }
+        } else if (type == DBUS_TYPE_BOOLEAN) {
+            dbus_bool_t flag = 0;
+            dbus_message_iter_get_basic(&var, &flag);
+            ok = flag ? 1 : 0;
+        }
+    }
+    dbus_message_unref(rep);
+    return ok;
+}
+
+static int scale_rgba_cover(const uint8_t *src, int sw, int sh, uint8_t *out, int size) {
+    if (!src || sw <= 0 || sh <= 0 || !out || size <= 0) return 0;
+    memset(out, 0, (size_t)size * (size_t)size * 4);
+    double scale = (double)size / sw;
+    if ((double)size / sh > scale) scale = (double)size / sh;
+    double ox = (sw * scale - size) * 0.5;
+    double oy = (sh * scale - size) * 0.5;
+    for (int y = 0; y < size; y++) {
+        int sy = (int)((y + oy) / scale);
+        if (sy < 0) sy = 0;
+        if (sy >= sh) sy = sh - 1;
+        for (int x = 0; x < size; x++) {
+            int sx = (int)((x + ox) / scale);
+            if (sx < 0) sx = 0;
+            if (sx >= sw) sx = sw - 1;
+            memcpy(out + ((size_t)y * (size_t)size + (size_t)x) * 4,
+                   src + ((size_t)sy * (size_t)sw + (size_t)sx) * 4, 4);
+        }
+    }
+    return 1;
+}
+
+static int sni_icon_pixmap(const char *dest, const char *path, uint8_t *out, int size) {
+    if (!dbus) return 0;
+    DBusError err;
+    dbus_error_init(&err);
+    DBusMessage *get = dbus_message_new_method_call(dest, path, "org.freedesktop.DBus.Properties", "Get");
+    if (!get) return 0;
+    const char *iface = "org.kde.StatusNotifierItem";
+    const char *prop = "IconPixmap";
+    dbus_message_append_args(get, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop, DBUS_TYPE_INVALID);
+    DBusMessage *rep = dbus_connection_send_with_reply_and_block(dbus, get, 300, &err);
+    dbus_message_unref(get);
+    if (!rep) {
+        if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        return 0;
+    }
+    int best_w = 0, best_h = 0;
+    uint8_t *best = NULL;
+    DBusMessageIter it, var, arr;
+    if (dbus_message_iter_init(rep, &it) && dbus_message_iter_get_arg_type(&it) == DBUS_TYPE_VARIANT) {
+        dbus_message_iter_recurse(&it, &var);
+        if (dbus_message_iter_get_arg_type(&var) == DBUS_TYPE_ARRAY) {
+            dbus_message_iter_recurse(&var, &arr);
+            while (dbus_message_iter_get_arg_type(&arr) == DBUS_TYPE_STRUCT) {
+                DBusMessageIter st, bytes;
+                dbus_message_iter_recurse(&arr, &st);
+                dbus_int32_t iw = 0, ih = 0;
+                if (dbus_message_iter_get_arg_type(&st) == DBUS_TYPE_INT32) dbus_message_iter_get_basic(&st, &iw);
+                dbus_message_iter_next(&st);
+                if (dbus_message_iter_get_arg_type(&st) == DBUS_TYPE_INT32) dbus_message_iter_get_basic(&st, &ih);
+                dbus_message_iter_next(&st);
+                if (iw > 0 && ih > 0 && iw <= 512 && ih <= 512 &&
+                    dbus_message_iter_get_arg_type(&st) == DBUS_TYPE_ARRAY) {
+                    dbus_message_iter_recurse(&st, &bytes);
+                    int nbytes = 0;
+                    const uint8_t *raw = NULL;
+                    dbus_message_iter_get_fixed_array(&bytes, &raw, &nbytes);
+                    if (raw && nbytes >= iw * ih * 4) {
+                        int score = abs(iw - size);
+                        int best_score = best ? abs(best_w - size) : 9999;
+                        if (!best || score < best_score) {
+                            uint8_t *next = realloc(best, (size_t)iw * (size_t)ih * 4);
+                            if (next) {
+                                best = next;
+                                best_w = iw;
+                                best_h = ih;
+                                for (int i = 0; i < iw * ih; i++) {
+                                    /* IconPixmap is ARGB32 in network byte order. */
+                                    best[i * 4 + 0] = raw[i * 4 + 1];
+                                    best[i * 4 + 1] = raw[i * 4 + 2];
+                                    best[i * 4 + 2] = raw[i * 4 + 3];
+                                    best[i * 4 + 3] = raw[i * 4 + 0];
+                                }
+                            }
+                        }
+                    }
+                }
+                dbus_message_iter_next(&arr);
+            }
+        }
+    }
+    dbus_message_unref(rep);
+    int ok = best && scale_rgba_cover(best, best_w, best_h, out, size);
+    free(best);
+    return ok;
+}
+
+static int xembed_icon(Window icon, uint8_t *out, int size) {
+    Display *dpy = bb_x_display();
+    if (!dpy || !icon) return 0;
+    XWindowAttributes attr;
+    if (XGetWindowAttributes(dpy, icon, &attr) && attr.width > 1 && attr.height > 1) {
+        XImage *im = XGetImage(dpy, icon, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
+        if (im) {
+            uint8_t *tmp = malloc((size_t)attr.width * (size_t)attr.height * 4);
+            if (tmp) {
+                for (int y = 0; y < attr.height; y++) {
+                    for (int x = 0; x < attr.width; x++) {
+                        unsigned long pix = XGetPixel(im, x, y);
+                        uint8_t *d = tmp + ((size_t)y * (size_t)attr.width + (size_t)x) * 4;
+                        d[0] = (uint8_t)((pix >> 16) & 255);
+                        d[1] = (uint8_t)((pix >> 8) & 255);
+                        d[2] = (uint8_t)(pix & 255);
+                        d[3] = 255;
+                    }
+                }
+                int ok = scale_rgba_cover(tmp, attr.width, attr.height, out, size);
+                free(tmp);
+                XDestroyImage(im);
+                if (ok) return 1;
+            } else {
+                XDestroyImage(im);
+            }
+        }
+    }
+    return 0;
+}
+
+int bb_linux_tray_icon(int32_t id, uint8_t *out, int size) {
+    if (!out || size <= 0) return -1;
+    if (id > 0) return xembed_icon((Window)(uint32_t)id, out, size) ? 0 : -1;
+    if (id >= 0 || id <= -1000) return -1;
+    int i = -id - 1;
+    if (i < 0 || i >= nsni) return -1;
+    char dest[128], path[160], icon[256], theme[512];
+    if (!sni_split(sni_items[i], dest, sizeof dest, path, sizeof path)) return -1;
+    if (sni_prop_string(dest, path, "IconName", icon, sizeof icon)) {
+        if (sni_prop_string(dest, path, "IconThemePath", theme, sizeof theme) && theme[0] && icon[0] != '/') {
+            char guess[768];
+            snprintf(guess, sizeof guess, "%s/%s.png", theme, icon);
+            if (bb_linux_icon_named(guess, out, size) == 0) return 0;
+            snprintf(guess, sizeof guess, "%s/%s.svg", theme, icon);
+            if (bb_linux_icon_named(guess, out, size) == 0) return 0;
+        }
+        if (bb_linux_icon_named(icon, out, size) == 0) return 0;
+    }
+    if (sni_icon_pixmap(dest, path, out, size)) return 0;
+    if (bb_linux_icon_named("network-wireless", out, size) == 0 &&
+        (strstr(sni_items[i], "nm") || strstr(sni_items[i], "Network")))
+        return 0;
+    return -1;
+}
+
+static void pointer_root(int *rx, int *ry) {
+    *rx = 0;
+    *ry = 0;
+    Display *dpy = bb_x_display();
+    if (!dpy) return;
+    Window root, child;
+    int wx, wy;
+    unsigned mask;
+    XQueryPointer(dpy, DefaultRootWindow(dpy), &root, &child, rx, ry, &wx, &wy, &mask);
+}
+
 int bb_linux_tray(uint8_t *buf, uint64_t cap) {
     tray_scan_xembed();
     tray_scan_sni();
@@ -1041,7 +1243,14 @@ int bb_linux_tray(uint8_t *buf, uint64_t cap) {
         const char *label = sni_items[i];
         const char *slash = strrchr(label, '/');
         if (slash && slash[1]) label = slash + 1;
-        if (strcmp(label, "nm_applet") == 0 || strcmp(label, "nm-applet") == 0) label = "Network";
+        char title[80] = {0};
+        char dest[128], path[160];
+        if (sni_split(sni_items[i], dest, sizeof dest, path, sizeof path)) {
+            if (!sni_prop_string(dest, path, "Title", title, sizeof title))
+                sni_prop_string(dest, path, "Id", title, sizeof title);
+        }
+        if (title[0]) label = title;
+        else if (strcmp(label, "nm_applet") == 0 || strcmp(label, "nm-applet") == 0) label = "Network";
         snprintf(line, sizeof line, "%d\t%s\n", -(i + 1), label);
         at = append_line(buf, cap, at, line);
     }
@@ -1096,10 +1305,20 @@ int bb_linux_tray_click(int32_t id) {
             snprintf(dest, sizeof dest, "%s", item);
             snprintf(path, sizeof path, "/StatusNotifierItem");
         }
+        /* Prefer the item menu. Activate on nm-applet opens its own menu away from the bar. */
+        char menu_path_prop[160] = {0};
+        int item_is_menu = sni_prop_string(dest, path, "ItemIsMenu", menu_path_prop, sizeof menu_path_prop);
+        int has_menu = sni_prop_string(dest, path, "Menu", menu_path_prop, sizeof menu_path_prop) &&
+                       menu_path_prop[0] && strcmp(menu_path_prop, "/") != 0;
+        if (item_is_menu || has_menu) {
+            if (open_sni_menu(dest, path) == 0) return 0;
+        }
+        int rx = 0, ry = 0;
+        pointer_root(&rx, &ry);
         DBusMessage *msg = dbus_message_new_method_call(dest, path, "org.kde.StatusNotifierItem", "Activate");
         if (!msg) return -1;
-        dbus_int32_t z = 0;
-        dbus_message_append_args(msg, DBUS_TYPE_INT32, &z, DBUS_TYPE_INT32, &z, DBUS_TYPE_INVALID);
+        dbus_int32_t px = rx, py = ry;
+        dbus_message_append_args(msg, DBUS_TYPE_INT32, &px, DBUS_TYPE_INT32, &py, DBUS_TYPE_INVALID);
         DBusError err;
         dbus_error_init(&err);
         DBusMessage *rep = dbus_connection_send_with_reply_and_block(dbus, msg, 300, &err);
@@ -1109,16 +1328,31 @@ int bb_linux_tray_click(int32_t id) {
             return 0;
         }
         if (dbus_error_is_set(&err)) dbus_error_free(&err);
-        /* Ayatana items such as nm-applet expose a menu and no Activate method. */
+        /* If Activate is missing, ask the item to show its menu at the pointer. */
+        DBusMessage *ctx = dbus_message_new_method_call(dest, path, "org.kde.StatusNotifierItem", "ContextMenu");
+        if (ctx) {
+            dbus_message_append_args(ctx, DBUS_TYPE_INT32, &px, DBUS_TYPE_INT32, &py, DBUS_TYPE_INVALID);
+            DBusMessage *crep = dbus_connection_send_with_reply_and_block(dbus, ctx, 300, &err);
+            dbus_message_unref(ctx);
+            if (crep) { dbus_message_unref(crep); return 0; }
+            if (dbus_error_is_set(&err)) dbus_error_free(&err);
+        }
         return open_sni_menu(dest, path);
     }
     if (!dpy || !id) return -1;
+    int rx = 0, ry = 0;
+    pointer_root(&rx, &ry);
     XEvent ev;
     memset(&ev, 0, sizeof ev);
     ev.xbutton.type = ButtonPress;
     ev.xbutton.window = (Window)id;
+    ev.xbutton.root = DefaultRootWindow(dpy);
     ev.xbutton.button = 1;
     ev.xbutton.same_screen = True;
+    ev.xbutton.x_root = rx;
+    ev.xbutton.y_root = ry;
+    ev.xbutton.x = 8;
+    ev.xbutton.y = 8;
     XSendEvent(dpy, (Window)id, True, ButtonPressMask, &ev);
     ev.xbutton.type = ButtonRelease;
     XSendEvent(dpy, (Window)id, True, ButtonReleaseMask, &ev);
@@ -1165,12 +1399,21 @@ static int image_mostly_blank(const uint8_t *rgba, int w, int h) {
 }
 
 static int scale_preview(XImage *im, int src_w, int src_h, uint8_t *out, int w, int h) {
-    if (!im || src_w <= 0 || src_h <= 0) return -1;
+    if (!im || src_w <= 0 || src_h <= 0 || w <= 0 || h <= 0) return -1;
     memset(out, 0, (size_t)w * (size_t)h * 4);
+    /* Cover the preview box. Keep the window aspect so a tall window is not squashed into a strip. */
+    double scale = (double)w / src_w;
+    if ((double)h / src_h > scale) scale = (double)h / src_h;
+    double ox = (src_w * scale - w) * 0.5;
+    double oy = (src_h * scale - h) * 0.5;
     for (int y = 0; y < h; y++) {
-        int sy = y * src_h / h;
+        int sy = (int)((y + oy) / scale);
+        if (sy < 0) sy = 0;
+        if (sy >= src_h) sy = src_h - 1;
         for (int x = 0; x < w; x++) {
-            int sx = x * src_w / w;
+            int sx = (int)((x + ox) / scale);
+            if (sx < 0) sx = 0;
+            if (sx >= src_w) sx = src_w - 1;
             put_preview_pixel(im, XGetPixel(im, sx, sy), out + ((size_t)y * (size_t)w + (size_t)x) * 4);
         }
     }
