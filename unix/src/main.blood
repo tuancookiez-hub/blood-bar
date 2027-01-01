@@ -112,11 +112,11 @@ priv fn menu_wide(b: Bar) -> f64 needs { Host } {
 priv fn tray_wide(b: Bar) -> f64 needs { Host } {
     let wide = 240.0
     for item in b.tray {
-        let tw = Host.text_width(bytes_of(item.name).view_of()).to_f64() + 56.0
+        let tw = Host.text_width(bytes_of(item.name).view_of()).to_f64() + 72.0
         if tw > wide { wide = tw }
     }
     let title = if b.tray_icons.len() > 0 { b.tray_icons[0].name } else { "Tray" }
-    let title_w = Host.text_width(bytes_of(title).view_of()).to_f64() + 56.0
+    let title_w = Host.text_width(bytes_of(title).view_of()).to_f64() + 72.0
     if title_w > wide { wide = title_w }
     std.f64.min(480.0, wide)
 }
@@ -132,10 +132,10 @@ priv fn panel_of(b: Bar) -> Panel needs { Host } {
     let welcome_tall = if b.mac && b.welcome_step == 1i64 { 480.0 } else { 250.0 }
     let menu_w = menu_wide(b)
     let wide = if b.panel == PANEL_START { 780.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 640.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 640.0 } else if b.panel == PANEL_MENU { menu_w } else if b.panel == PANEL_STATS { 240.0 } else if b.panel == PANEL_TRAY { tray_wide(b) } else { 400.0 }
-    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 188.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { welcome_tall } else if b.panel == PANEL_MENU { 148.0 } else if b.panel == PANEL_STATS { 140.0 } else if b.panel == PANEL_TRAY { tray_tall(b) } else { 280.0 }
+    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 214.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { welcome_tall } else if b.panel == PANEL_MENU { 148.0 } else if b.panel == PANEL_STATS { 140.0 } else if b.panel == PANEL_TRAY { tray_tall(b) } else { 280.0 }
     let screen = b.w.to_f64() / b.scale
     let menu_x = if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() { b.apps[b.menu_app.to_u64()].x } else { screen / 2.0 }
-    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else if b.panel == PANEL_MENU { std.f64.min(std.f64.max(menu_x, wide / 2.0 + 12.0), screen - wide / 2.0 - 12.0) } else { screen / 2.0 }
+    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { std.f64.min(std.f64.max(b.goo.blobs[7].x, wide / 2.0 + 12.0), screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_MENU { std.f64.min(std.f64.max(menu_x, wide / 2.0 + 12.0), screen - wide / 2.0 - 12.0) } else { screen / 2.0 }
     Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
 }
 
@@ -665,8 +665,7 @@ priv fn draw(mut b: Bar) needs { Host } {
                 Host.block(mut b.rgba, b.w, b.h, tx, ty, 160.0 * sc, 90.0 * sc, 6.0 * sc, 0x30ffffffu32)
                 write_at(mut b, (tx + 8.0 * sc).to_i32(), (ty + 36.0 * sc).to_i32(), if b.mac { "Needs Screen Recording" } else { "No preview" }, dim)
             }
-            let title = ellipsize(b.wins[i].title, (148.0 * sc).to_i32())
-            write_at(mut b, tx.to_i32(), (ty + 98.0 * sc).to_i32(), title, if i.to_i64() == b.pick { bone } else { dim })
+            write_wrapped(mut b, tx + 74.0 * sc, ty + 98.0 * sc, b.wins[i].title, (148.0 * sc).to_i32(), if i.to_i64() == b.pick { bone } else { dim })
         }
     }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
@@ -1041,7 +1040,7 @@ priv fn click(mut b: Bar) needs { Host } {
         let p = panel_of(b)
         let need_access = b.mac && permit_of(permit_text(), "accessibility") != "yes"
         let ty = p.y - p.tall + if need_access { 64.0 } else { 44.0 }
-        if b.py >= ty && b.py < ty + 110.0 {
+        if b.py >= ty && b.py < ty + 128.0 {
             let i = ((b.px - (p.x - p.half + 18.0)) / 152.0).to_i64()
             if i >= 0i64 && i.to_u64() < b.wins.len() && i < 4i64 {
                 let _ = Host.activate_window(b.wins[i.to_u64()].id)
