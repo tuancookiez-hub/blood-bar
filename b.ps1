@@ -1,12 +1,29 @@
 # Runs Blood 0.0.28 with this PC's compiler tools: powershell -File b.ps1 check | test | dist
 $Words = $args
-$vs = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = $null
+if (Test-Path $vswhere) {
+  $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+}
+if (-not $vs) { $vs = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools' }
+if (-not $vs) { $vs = 'C:\Program Files\Microsoft Visual Studio\2022\Enterprise' }
 cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul 2>&1 && set" | ForEach-Object {
   if ($_ -match '^(PATH|INCLUDE|LIB|LIBPATH|WindowsSdkDir|WindowsSDKVersion|VCToolsInstallDir)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] }
 }
-$L = (Get-ChildItem 'E:\blood-tools\llvm' -Directory | Select-Object -First 1).FullName
-$env:PATH = "E:\blood-tools\blood-0.0.28\x\bin;$L\bin;$env:PATH"
-$env:BLOOD_CC = "$L\bin\clang.exe"
+$llvmBin = $null
+if (Test-Path 'E:\blood-tools\llvm') {
+  $L = (Get-ChildItem 'E:\blood-tools\llvm' -Directory | Select-Object -First 1).FullName
+  if ($L) { $llvmBin = Join-Path $L 'bin' }
+}
+if (-not $llvmBin -and (Test-Path 'C:\Program Files\LLVM\bin\clang.exe')) { $llvmBin = 'C:\Program Files\LLVM\bin' }
+if (-not $llvmBin) {
+  $clang = Get-Command clang -ErrorAction SilentlyContinue
+  if ($clang) { $llvmBin = Split-Path $clang.Source }
+}
+if (-not $llvmBin) { Write-Output 'clang was not found'; exit 1 }
+$bloodBin = Join-Path $env:USERPROFILE '.blood\bin'
+$env:PATH = "$bloodBin;E:\blood-tools\blood-0.0.28\x\bin;$llvmBin;$env:PATH"
+$env:BLOOD_CC = Join-Path $llvmBin 'clang.exe'
 Remove-Item env:BLOOD_STD_STORE -ErrorAction SilentlyContinue
 Set-Location $PSScriptRoot
 # The program that runs on the graphics card is compiled ahead and kept in src\liquid\shaders.blood.

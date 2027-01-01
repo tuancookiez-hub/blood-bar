@@ -1,0 +1,111 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.28
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File tools/install-blood.ps1
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files\LLVM\bin\clang.exe')) {
+            choco install llvm -y --no-progress
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\LLVM\bin'
+      - name: Build
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File b.ps1 dist
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item dist\bloodbar.exe dist\bloodbar.exe -Force
+          Compress-Archive -Path dist\bloodbar.exe -DestinationPath dist\BloodBar-windows-x64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/BloodBar-windows-x64.zip
+            dist/bloodbar.exe
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.28
+        run: sh tools/install-blood.sh
+      - name: Build BloodBar.app
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          sh unix/macos/bundle.sh "$PWD/dist/BloodBar.app"
+          codesign --force --deep --sign - dist/BloodBar.app
+      - name: Package dmg
+        run: |
+          rm -rf dist/dmg
+          mkdir -p dist/dmg
+          cp -R dist/BloodBar.app dist/dmg/
+          ln -s /Applications dist/dmg/Applications
+          hdiutil create -volname 'Blood Bar' -srcfolder dist/dmg -ov -format UDZO dist/BloodBar-macos.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/BloodBar-macos.dmg
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev clang dpkg-dev
+      - name: Install Blood 0.0.28
+        run: sh tools/install-blood.sh
+      - name: Package AppImage and deb
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          ver="${GITHUB_REF_NAME#v}"
+          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
+            ver="$(sed -n 's/^[[:space:]]*version:[[:space:]]*"\([^"]*\)".*/\1/p' unix/package.blood | head -1)"
+          fi
+          BLOODBAR_VERSION="$ver" sh unix/linux/package.sh "$PWD/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/BloodBar-linux-x86_64.AppImage
+            dist/BloodBar-linux-amd64.deb
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Upload release files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes --title "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" \
+            artifacts/BloodBar-windows-x64.zip \
+            artifacts/bloodbar.exe \
+            artifacts/BloodBar-macos.dmg \
+            artifacts/BloodBar-linux-x86_64.AppImage \
+            artifacts/BloodBar-linux-amd64.deb \
+            --clobber

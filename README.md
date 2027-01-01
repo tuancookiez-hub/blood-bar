@@ -11,7 +11,14 @@
   <img src="https://img.shields.io/badge/written%20in-Blood-8B1A1A" alt="Written in Blood">
   <img src="https://img.shields.io/github/v/release/tuancookiez-hub/blood-bar?color=8B1A1A" alt="Latest release">
   <img src="https://img.shields.io/github/last-commit/tuancookiez-hub/blood-bar?color=8B1A1A" alt="Last commit">
+  <a href="https://github.com/tuancookiez-hub/blood-bar/actions/workflows/ci.yml"><img src="https://github.com/tuancookiez-hub/blood-bar/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
 </p>
+
+## Download
+
+- **Windows:** [BloodBar-windows-x64.zip](https://github.com/tuancookiez-hub/blood-bar/releases/latest/download/BloodBar-windows-x64.zip). Unzip it and run `bloodbar.exe`. `bloodbar.exe --install` copies it to your programs.
+- **macOS:** [BloodBar-macos.dmg](https://github.com/tuancookiez-hub/blood-bar/releases/latest/download/BloodBar-macos.dmg). Drag `BloodBar.app` to Applications. The first time, right-click the app and choose **Open**, because the build is ad-hoc signed.
+- **Linux:** [BloodBar-linux-x86_64.AppImage](https://github.com/tuancookiez-hub/blood-bar/releases/latest/download/BloodBar-linux-x86_64.AppImage) or [BloodBar-linux-amd64.deb](https://github.com/tuancookiez-hub/blood-bar/releases/latest/download/BloodBar-linux-amd64.deb). `chmod +x` the AppImage and run it, or install the `.deb` with `sudo apt install ./BloodBar-linux-amd64.deb`.
 
 **Blood Bar is a taskbar made of liquid blood.** On Windows 11 it sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. macOS and Linux have a dock-style bar with the same liquid, open apps, Start, and the clock.
@@ -19,7 +26,7 @@ Not a fan of blood? On Windows, make it ink, mercury, honey, lava, water or clea
 
 One file of 3.3 MB. Free, open source, and it only goes online if you switch on the weather or the lyrics.
 
-[Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
+[Download](#download) · [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 
 <img src="docs/assets/stretch.webp" width="100%" alt="The pointer pulls a strand of blood out of the bar until it snaps back.">
 
@@ -121,7 +128,7 @@ It is written in [Blood](https://blood-lang.org), all but the shader that draws 
 
 ### Windows
 
-You need Windows 11, Blood 0.0.28, LLVM 21, the Visual Studio 2022 build tools and the Windows SDK. `b.ps1` holds the folders of the author's PC; change them to yours.
+You need Windows 11, Blood 0.0.28, LLVM, the Visual Studio 2022 build tools and the Windows SDK. `b.ps1` uses Blood on `PATH` or under `%USERPROFILE%\.blood`, and finds Visual Studio and LLVM. The author's PC folders are kept as a fallback.
 
 ```powershell
 git clone https://github.com/tuancookiez-hub/blood-bar

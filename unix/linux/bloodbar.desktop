@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Blood Bar
+Comment=A taskbar made of liquid blood
+Exec=bloodbar
+Icon=bloodbar
+Terminal=false
+Categories=Utility;
+StartupNotify=false

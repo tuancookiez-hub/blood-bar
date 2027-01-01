@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.28
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File tools/install-blood.ps1
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          if (-not (Test-Path 'C:\Program Files\LLVM\bin\clang.exe')) {
+            choco install llvm -y --no-progress
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value 'C:\Program Files\LLVM\bin'
+      - name: Check and test
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File b.ps1 check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          powershell -ExecutionPolicy Bypass -File b.ps1 test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.28
+        run: sh tools/install-blood.sh
+      - name: Check and test
+        working-directory: unix
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood check
+          blood test --all-reaching
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev clang
+      - name: Install Blood 0.0.28
+        run: sh tools/install-blood.sh
+      - name: Check and test
+        working-directory: unix
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood check
+          blood test --all-reaching
