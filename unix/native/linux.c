@@ -1,9 +1,12 @@
-/* Linux host: an X11 dock with EWMH hints. Wayland compositors that offer XWayland
-   can run this through DISPLAY. Native layer-shell is noted in unix/LINUX.md. */
+/* Linux host: an X11 dock with EWMH hints, or native Wayland layer-shell.
+   Extra desktop features live in linux_apps.c, linux_features.c, and linux_wl.c. */
 #include "host.h"
+#include "linux_priv.h"
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
+#include <X11/keysym.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,12 +17,51 @@ static Display *dpy;
 static Window win;
 static GC gc;
 static XImage *img;
+static Colormap cmap;
+static Visual *visual;
+static int depth;
 static int win_w, win_h, screen_w, screen_h;
+static int use_argb;
 static struct timespec t0;
 static char *pixbuf;
 static int hold_down;
+static int use_wayland;
+static int bar_top;
+static int strut_on = 1;
 
 static Atom atom(const char *n) { return XInternAtom(dpy, n, False); }
+
+Display *bb_x_display(void) { return dpy; }
+Window bb_x_window(void) { return win; }
+int bb_x_width(void) { return win_w; }
+int bb_x_height(void) { return win_h; }
+int bb_x_screen_w(void) { return screen_w; }
+int bb_x_screen_h(void) { return screen_h; }
+int bb_x_argb(void) { return use_argb; }
+int bb_x_top(void) { return bar_top; }
+Atom bb_x_atom(const char *name) { return dpy ? atom(name) : None; }
+
+static int compositor_present(int scr) {
+    char sel[32];
+    snprintf(sel, sizeof sel, "_NET_WM_CM_S%d", scr);
+    return XGetSelectionOwner(dpy, XInternAtom(dpy, sel, True)) != None;
+}
+
+static int pick_argb_visual(int scr, XVisualInfo *out) {
+    XVisualInfo tmpl;
+    int n = 0;
+    tmpl.screen = scr;
+    tmpl.depth = 32;
+    tmpl.class = TrueColor;
+    XVisualInfo *list = XGetVisualInfo(dpy, VisualScreenMask | VisualDepthMask | VisualClassMask, &tmpl, &n);
+    if (!list || n <= 0) {
+        if (list) XFree(list);
+        return 0;
+    }
+    *out = list[0];
+    XFree(list);
+    return 1;
+}
 
 static int x_error(Display *d, XErrorEvent *e) {
     (void)d;
@@ -27,11 +69,11 @@ static int x_error(Display *d, XErrorEvent *e) {
     return 0;
 }
 
-static int ensure_display(void) {
+static int ensure_display_ex(int quiet) {
     if (dpy) return 0;
     dpy = XOpenDisplay(NULL);
     if (!dpy) {
-        fprintf(stderr, "Blood Bar needs an X11 display. On Wayland, start it with XWayland (DISPLAY set).\n");
+        if (!quiet) fprintf(stderr, "Blood Bar needs an X11 display. On Wayland, start it with XWayland (DISPLAY set).\n");
         return 1;
     }
     XSetErrorHandler(x_error);
@@ -41,6 +83,8 @@ static int ensure_display(void) {
     screen_h = DisplayHeight(dpy, scr);
     return 0;
 }
+
+static int ensure_display(void) { return ensure_display_ex(0); }
 
 static void sanitize(char *s) {
     for (; *s; s++) {
@@ -150,14 +194,42 @@ static void window_label(Window w, char *out, int cap) {
 }
 
 int bb_open(int32_t *w, int32_t *h, double *scale) {
+    const char *force_x11 = getenv("BLOODBAR_X11");
+    if (!force_x11 && bb_wl_available() && bb_wl_open(w, h, scale) == 0) {
+        use_wayland = 1;
+        /* XWayland, when present, still supplies the client list, tray, and clipboard. */
+        ensure_display_ex(1);
+        bb_linux_apps_init();
+        bb_linux_features_init();
+        return 0;
+    }
     if (ensure_display() != 0) return 1;
     int scr = DefaultScreen(dpy);
     screen_w = DisplayWidth(dpy, scr);
     screen_h = DisplayHeight(dpy, scr);
     win_w = screen_w;
-    win_h = screen_h < 240 ? screen_h : 240;
-    int y = screen_h - win_h;
-    win = XCreateSimpleWindow(dpy, RootWindow(dpy, scr), 0, y, (unsigned)win_w, (unsigned)win_h, 0, 0, 0);
+    /* Shared panels draw above the liquid and need the same tall surface as macOS. */
+    win_h = screen_h < 560 ? screen_h : 560;
+    int y = bar_top ? 0 : screen_h - win_h;
+    visual = DefaultVisual(dpy, scr);
+    depth = DefaultDepth(dpy, scr);
+    cmap = DefaultColormap(dpy, scr);
+    use_argb = 0;
+    XVisualInfo argb;
+    if (compositor_present(scr) && pick_argb_visual(scr, &argb)) {
+        visual = argb.visual;
+        depth = argb.depth;
+        cmap = XCreateColormap(dpy, RootWindow(dpy, scr), visual, AllocNone);
+        use_argb = 1;
+    }
+    XSetWindowAttributes attr;
+    memset(&attr, 0, sizeof attr);
+    attr.colormap = cmap;
+    attr.background_pixel = 0;
+    attr.border_pixel = 0;
+    attr.event_mask = ExposureMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | LeaveWindowMask | KeyPressMask | StructureNotifyMask;
+    win = XCreateWindow(dpy, RootWindow(dpy, scr), 0, y, (unsigned)win_w, (unsigned)win_h, 0,
+                        depth, InputOutput, visual, CWColormap | CWBackPixel | CWBorderPixel | CWEventMask, &attr);
     XSelectInput(dpy, win, ExposureMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | LeaveWindowMask | KeyPressMask | StructureNotifyMask);
     Atom type = atom("_NET_WM_WINDOW_TYPE");
     Atom dock = atom("_NET_WM_WINDOW_TYPE_DOCK");
@@ -174,9 +246,15 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     long mwm[5] = { 2, 0, 0, 0, 0 }; /* flags = decorations, decorations = none */
     XChangeProperty(dpy, win, motif, motif, 32, PropModeReplace, (unsigned char *)mwm, 5);
     long strut[12] = {0};
-    strut[3] = win_h; /* bottom */
-    strut[10] = 0;
-    strut[11] = screen_w - 1;
+    if (bar_top) {
+        strut[2] = win_h;
+        strut[8] = 0;
+        strut[9] = screen_w - 1;
+    } else {
+        strut[3] = win_h; /* bottom */
+        strut[10] = 0;
+        strut[11] = screen_w - 1;
+    }
     XChangeProperty(dpy, win, atom("_NET_WM_STRUT_PARTIAL"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)strut, 12);
     XChangeProperty(dpy, win, atom("_NET_WM_STRUT"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)strut, 4);
     long pid = (long)getpid();
@@ -218,44 +296,73 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     }
     gc = XCreateGC(dpy, win, 0, NULL);
     pixbuf = calloc((size_t)win_w * (size_t)win_h, 4);
-    img = XCreateImage(dpy, DefaultVisual(dpy, scr), (unsigned)DefaultDepth(dpy, scr), ZPixmap, 0, pixbuf, (unsigned)win_w, (unsigned)win_h, 32, 0);
+    img = XCreateImage(dpy, visual, (unsigned)depth, ZPixmap, 0, pixbuf, (unsigned)win_w, (unsigned)win_h, 32, 0);
     if (!pixbuf || !img) {
         fprintf(stderr, "Blood Bar could not allocate the X11 image.\n");
         return 1;
     }
     *w = win_w; *h = win_h; *scale = 1.0;
+    bb_linux_apps_init();
+    bb_linux_features_init();
     XFlush(dpy);
     return 0;
 }
 
 void bb_close(void) {
+    bb_linux_features_shutdown();
+    bb_linux_apps_shutdown();
+    if (use_wayland) { bb_wl_close(); use_wayland = 0; return; }
     if (!dpy) return;
     if (img) { img->data = NULL; XDestroyImage(img); img = NULL; }
     free(pixbuf); pixbuf = NULL;
     if (win) { XDestroyWindow(dpy, win); win = 0; }
+    if (use_argb && cmap) { XFreeColormap(dpy, cmap); cmap = 0; }
     XCloseDisplay(dpy);
     dpy = NULL;
 }
 
 int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     *kind = 0; *key = 0;
+    if (use_wayland) {
+        bb_linux_features_tick();
+        if (bb_linux_take_event(kind, key)) return 1;
+        if (bb_wl_poll(kind, x, y, key)) return 1;
+        return bb_linux_take_event(kind, key);
+    }
     if (!dpy) return 0;
+    bb_linux_features_tick();
+    if (bb_linux_take_event(kind, key)) return 1;
+    if (bb_linux_take_event(kind, key)) return 1;
     while (XPending(dpy)) {
         XEvent e;
         XNextEvent(dpy, &e);
+        bb_linux_features_poll(&e);
+        if (bb_linux_take_event(kind, key)) return 1;
+        if (e.type == SelectionRequest || e.type == SelectionNotify || e.type == KeyRelease) continue;
+        if (e.type == ClientMessage && e.xclient.message_type == atom("_NET_SYSTEM_TRAY_OPCODE")) continue;
         if (e.type == MotionNotify) { *kind = 1; *x = e.xmotion.x; *y = e.xmotion.y; return 1; }
         if (e.type == LeaveNotify) { *kind = 2; return 1; }
         if (e.type == ButtonPress && e.xbutton.button == 1) {
             hold_down = 3; /* so a short click is still seen by the 16 ms frame loop */
             *kind = 3; *x = e.xbutton.x; *y = e.xbutton.y; return 1;
         }
-        if (e.type == ButtonRelease && e.xbutton.button == 1) { *kind = 4; *x = e.xbutton.x; *y = e.xbutton.y; return 1; }
+        if (e.type == ButtonRelease && e.xbutton.button == 1) {
+            *kind = 4; *x = e.xbutton.x; *y = e.xbutton.y; return 1;
+        }
+        if (e.type == ButtonPress && (e.xbutton.button == 4 || e.xbutton.button == 5)) {
+            *kind = 11; *key = e.xbutton.button == 4 ? 1 : -1; *x = e.xbutton.x; *y = e.xbutton.y; return 1;
+        }
         if (e.type == ButtonPress && e.xbutton.button == 3) { *kind = 17; *x = e.xbutton.x; *y = e.xbutton.y; return 1; }
         if (e.type == KeyPress) {
+            if (bb_linux_features_key(&e.xkey)) {
+                if (bb_linux_take_event(kind, key)) return 1;
+                return 0;
+            }
             *kind = 13; *key = (int)e.xkey.keycode;
             char buf[8] = {0};
             KeySym ks;
             XLookupString(&e.xkey, buf, sizeof buf, &ks, NULL);
+            if (ks == XK_BackSpace) *key = 51; /* shared Start panel uses the macOS backspace code */
             if (buf[0] == 'q') *kind = 6;
             return 1;
         }
@@ -270,6 +377,7 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
 
 void bb_pointer(double *x, double *y, int32_t *down) {
     *x = -9; *y = -9; *down = 0;
+    if (use_wayland) { bb_wl_pointer(x, y, down); return; }
     if (!dpy || !win) return;
     Window root, child; int rx, ry, wx, wy; unsigned mask;
     if (XQueryPointer(dpy, win, &root, &child, &rx, &ry, &wx, &wy, &mask)) {
@@ -329,9 +437,20 @@ static int append_app(uint8_t *buf, uint64_t cap, int at, Window w, Window activ
     char label[256];
     window_label(w, label, (int)sizeof label);
     unsigned long pid = prop_cardinal(w, atom("_NET_WM_PID"));
-    char line[512];
+    char path[512];
+    snprintf(path, sizeof path, "%s", label);
+    XClassHint hint = {0};
+    if (XGetClassHint(dpy, w, &hint)) {
+        const char *cls = hint.res_class ? hint.res_class : hint.res_name;
+        char desk[512], icon[128];
+        if (cls && bb_linux_desktop_for_class(cls, desk, sizeof desk, icon, sizeof icon))
+            snprintf(path, sizeof path, "%s", desk);
+        if (hint.res_name) XFree(hint.res_name);
+        if (hint.res_class) XFree(hint.res_class);
+    }
+    char line[768];
     int front = w == active ? 1 : 0;
-    int wrote = snprintf(line, sizeof line, "%lu\t%d\t%s\t%s\n", pid ? pid : (unsigned long)w, front, label, label);
+    int wrote = snprintf(line, sizeof line, "%lu\t%d\t%s\t%s\n", pid ? pid : (unsigned long)w, front, label, path);
     if (wrote > 0 && (uint64_t)at + (uint64_t)wrote + 1 < cap) {
         memcpy(buf + at, line, (size_t)wrote);
         at += wrote;
@@ -409,13 +528,7 @@ int bb_launch(const uint8_t *path, uint64_t n) {
     if (!path || n == 0 || n > 1000) return -1;
     char cmd[1100];
     memcpy(cmd, path, n); cmd[n] = 0;
-    pid_t child = fork();
-    if (child == 0) {
-        setsid();
-        execlp(cmd, cmd, (char *)NULL);
-        _exit(127);
-    }
-    return child > 0 ? 0 : -1;
+    return bb_linux_launch(cmd);
 }
 
 static int fill_time(uint8_t *buf, uint64_t cap, const char *fmt) {
@@ -431,9 +544,19 @@ static int fill_time(uint8_t *buf, uint64_t cap, const char *fmt) {
 int bb_clock(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%H:%M"); }
 int bb_date(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%a %d %b"); }
 
-static void put_pixel32(int x, int y, uint8_t r, uint8_t g, uint8_t b) {
+static void put_pixel32(int x, int y, uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
     unsigned char *row = (unsigned char *)img->data + (size_t)y * (size_t)img->bytes_per_line;
     unsigned char *p = row + (size_t)x * 4;
+    if (use_argb) {
+        /* Premultiply so a compositor can blend the dock over the desktop. */
+        uint8_t pr = (uint8_t)((r * a) / 255), pg = (uint8_t)((g * a) / 255), pb = (uint8_t)((b * a) / 255);
+        if (img->byte_order == LSBFirst) {
+            p[0] = pb; p[1] = pg; p[2] = pr; p[3] = a;
+        } else {
+            p[0] = a; p[1] = pr; p[2] = pg; p[3] = pb;
+        }
+        return;
+    }
     if (img->byte_order == LSBFirst) {
         p[0] = b; p[1] = g; p[2] = r; p[3] = 0;
     } else {
@@ -442,47 +565,165 @@ static void put_pixel32(int x, int y, uint8_t r, uint8_t g, uint8_t b) {
 }
 
 int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
+    if (use_wayland) return bb_wl_present(rgba, n, w, h);
     if (!dpy || !img || !rgba || n < (uint64_t)w * (uint64_t)h * 4) return -1;
-    int depth = DefaultDepth(dpy, DefaultScreen(dpy));
-    int fast = img->bits_per_pixel == 32 && depth >= 24 &&
+    uint8_t *copy = malloc((size_t)w * (size_t)h * 4);
+    const uint8_t *src = rgba;
+    if (copy) {
+        memcpy(copy, rgba, (size_t)w * (size_t)h * 4);
+        bb_linux_overlay_icons(copy, w, h);
+        src = copy;
+    }
+    int fast = img->bits_per_pixel == 32 &&
                img->red_mask == 0xff0000 && img->green_mask == 0xff00 && img->blue_mask == 0xff;
     for (int y = 0; y < h && y < win_h; y++) {
         for (int x = 0; x < w && x < win_w; x++) {
-            const uint8_t *p = rgba + ((size_t)y * (size_t)w + (size_t)x) * 4;
+            const uint8_t *p = src + ((size_t)y * (size_t)w + (size_t)x) * 4;
+            uint8_t r = p[0], g = p[1], b = p[2], a = p[3];
+            if (!use_argb && a < 16) { r = g = b = 0; }
             if (fast) {
-                put_pixel32(x, y, p[0], p[1], p[2]);
+                put_pixel32(x, y, r, g, b, use_argb ? a : 255);
             } else {
                 unsigned long pixel;
-                if (depth >= 24) pixel = ((unsigned long)p[0] << 16) | ((unsigned long)p[1] << 8) | p[2];
-                else pixel = p[0];
+                if (depth >= 24) pixel = ((unsigned long)r << 16) | ((unsigned long)g << 8) | b;
+                else pixel = r;
                 XPutPixel(img, x, y, pixel);
             }
         }
     }
+    free(copy);
     XPutImage(dpy, win, gc, img, 0, 0, 0, 0, (unsigned)win_w, (unsigned)win_h);
     XFlush(dpy);
     return 0;
 }
 
-/* Stubs for the shared native interface. A Linux agent can replace these. */
-int bb_place(int32_t top, int32_t hide_dock) { (void)top; (void)hide_dock; return 0; }
-void bb_restore(void) {}
-int bb_installed(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_windows(uint8_t *buf, uint64_t cap) { return bb_apps(buf, cap); }
-int bb_activate_window(int32_t wid) { return bb_activate(wid); }
-int bb_close_window(int32_t wid) { (void)wid; return -1; }
-int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
-    (void)wid; if (rgba && w > 0 && h > 0 && rn >= (uint64_t)w * (uint64_t)h * 4) memset(rgba, 0, (size_t)w * (size_t)h * 4); return -1;
+static void apply_struts(void) {
+    if (!dpy || !win) return;
+    long strut[12] = {0};
+    if (strut_on) {
+        if (bar_top) { strut[2] = win_h; strut[8] = 0; strut[9] = screen_w - 1; }
+        else { strut[3] = win_h; strut[10] = 0; strut[11] = screen_w - 1; }
+    }
+    XChangeProperty(dpy, win, atom("_NET_WM_STRUT_PARTIAL"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)strut, 12);
+    XChangeProperty(dpy, win, atom("_NET_WM_STRUT"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)strut, 4);
+    int y = bar_top ? 0 : screen_h - win_h;
+    XMoveResizeWindow(dpy, win, 0, y, (unsigned)win_w, (unsigned)win_h);
+    XFlush(dpy);
 }
-int bb_tray(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_tray_click(int32_t id) { (void)id; return -1; }
-int bb_clip_seq(void) { return 0; }
-int bb_clip_get(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_clip_set(const uint8_t *s, uint64_t n) { (void)s; (void)n; return -1; }
+
+int bb_place(int32_t top, int32_t hide_dock) {
+    (void)hide_dock; /* Linux has no Dock to hide; the strut is the work-area reservation. */
+    bar_top = top ? 1 : 0;
+    strut_on = 1;
+    if (use_wayland) return bb_wl_place(bar_top);
+    apply_struts();
+    return 0;
+}
+
+void bb_restore(void) {
+    strut_on = 0;
+    if (!use_wayland) apply_struts();
+}
+
+int bb_installed(uint8_t *buf, uint64_t cap) { return bb_linux_installed(buf, cap); }
+
+static int append_window(uint8_t *buf, uint64_t cap, int at, Window w, Window active) {
+    if (skip_window(w)) return at;
+    char label[256];
+    window_label(w, label, (int)sizeof label);
+    unsigned long pid = prop_cardinal(w, atom("_NET_WM_PID"));
+    int mini = has_atom(w, atom("_NET_WM_STATE"), atom("_NET_WM_STATE_HIDDEN")) ? 1 : 0;
+    char line[512];
+    int wrote = snprintf(line, sizeof line, "%d\t%lu\t%d\t%d\t%s\n",
+                         (int32_t)w, pid ? pid : (unsigned long)w, w == active ? 1 : 0, mini, label);
+    if (wrote > 0 && (uint64_t)at + (uint64_t)wrote + 1 < cap) {
+        memcpy(buf + at, line, (size_t)wrote);
+        at += wrote;
+    }
+    return at;
+}
+
+int bb_windows(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    buf[0] = 0;
+    if (ensure_display() != 0) return 0;
+    int at = 0;
+    Window root = DefaultRootWindow(dpy);
+    Window active = 0;
+    prop_window(root, atom("_NET_ACTIVE_WINDOW"), &active);
+    Atom actual; int fmt; unsigned long n = 0, after; unsigned char *data = NULL;
+    if (XGetWindowProperty(dpy, root, atom("_NET_CLIENT_LIST"), 0, 4096, False, XA_WINDOW, &actual, &fmt, &n, &after, &data) == Success && data) {
+        Window *wins = (Window *)data;
+        for (unsigned long i = 0; i < n; i++) at = append_window(buf, cap, at, wins[i], active);
+        XFree(data);
+    } else {
+        if (data) XFree(data);
+        Window wins[256];
+        unsigned count = 0;
+        walk_clients(root, wins, &count, 256);
+        for (unsigned i = 0; i < count; i++) at = append_window(buf, cap, at, wins[i], active);
+    }
+    buf[at] = 0;
+    return at;
+}
+
+int bb_activate_window(int32_t wid) {
+    if (ensure_display() != 0) return -1;
+    Window w = (Window)(uint32_t)wid;
+    XEvent ev; memset(&ev, 0, sizeof ev);
+    ev.xclient.type = ClientMessage;
+    ev.xclient.window = w;
+    ev.xclient.message_type = atom("_NET_ACTIVE_WINDOW");
+    ev.xclient.format = 32;
+    ev.xclient.data.l[0] = 2;
+    ev.xclient.data.l[1] = CurrentTime;
+    XSendEvent(dpy, DefaultRootWindow(dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &ev);
+    XMapRaised(dpy, w);
+    XFlush(dpy);
+    return 0;
+}
+
+int bb_close_window(int32_t wid) {
+    if (ensure_display() != 0) return -1;
+    XEvent ev; memset(&ev, 0, sizeof ev);
+    ev.xclient.type = ClientMessage;
+    ev.xclient.window = (Window)(uint32_t)wid;
+    ev.xclient.message_type = atom("_NET_CLOSE_WINDOW");
+    ev.xclient.format = 32;
+    ev.xclient.data.l[0] = CurrentTime;
+    ev.xclient.data.l[1] = 2;
+    XSendEvent(dpy, DefaultRootWindow(dpy), False, SubstructureRedirectMask | SubstructureNotifyMask, &ev);
+    XFlush(dpy);
+    return 0;
+}
+
+int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
+    if (!rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;
+    memset(rgba, 0, (size_t)w * (size_t)h * 4);
+    return bb_linux_preview(wid, rgba, w, h);
+}
+int bb_tray(uint8_t *buf, uint64_t cap) { return bb_linux_tray(buf, cap); }
+int bb_tray_click(int32_t id) { return bb_linux_tray_click(id); }
+int bb_clip_seq(void) { return bb_linux_clip_seq(); }
+int bb_clip_get(uint8_t *buf, uint64_t cap) { return bb_linux_clip_get(buf, cap); }
+int bb_clip_set(const uint8_t *s, uint64_t n) { return bb_linux_clip_set(s, n); }
+
+static void mkdir_p(const char *path) {
+    char tmp[1024];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') { *p = 0; mkdir(tmp, 0755); *p = '/'; }
+    }
+    mkdir(tmp, 0755);
+}
+
 int bb_home(uint8_t *buf, uint64_t cap) {
+    const char *xdg = getenv("XDG_DATA_HOME");
     const char *h = getenv("HOME");
     if (!buf || cap < 2) return 0;
-    snprintf((char *)buf, cap, "%s/.local/share/BloodBar", h ? h : "/tmp");
+    if (xdg && xdg[0]) snprintf((char *)buf, cap, "%s/BloodBar", xdg);
+    else snprintf((char *)buf, cap, "%s/.local/share/BloodBar", h ? h : "/tmp");
+    mkdir_p((char *)buf);
     return (int)strlen((char *)buf);
 }
 int bb_read(const uint8_t *path, uint64_t n, uint8_t *buf, uint64_t cap) {
@@ -495,32 +736,33 @@ int bb_read(const uint8_t *path, uint64_t n, uint8_t *buf, uint64_t cap) {
 int bb_write(const uint8_t *path, uint64_t n, const uint8_t *buf, uint64_t cap) {
     if (!path || n >= 1024) return -1;
     char name[1024]; memcpy(name, path, n); name[n] = 0;
+    char dir[1024];
+    snprintf(dir, sizeof dir, "%s", name);
+    char *slash = strrchr(dir, '/');
+    if (slash) { *slash = 0; mkdir_p(dir); }
     FILE *f = fopen(name, "wb"); if (!f) return -1;
-    fwrite(buf, 1, cap, f); fclose(f); return 0;
+    if (buf && cap) fwrite(buf, 1, cap, f);
+    fclose(f); return 0;
 }
-int bb_volume_get(void) { return 50; }
-int bb_volume_set(int32_t v) { (void)v; return -1; }
-int bb_bright_get(void) { return 50; }
-int bb_bright_set(int32_t v) { (void)v; return -1; }
-int bb_wifi(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_wifi_power(int32_t on) { (void)on; return -1; }
-int bb_bt(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_bt_power(int32_t on) { (void)on; return -1; }
-int bb_dark_get(void) { return 1; }
-int bb_dark_set(int32_t on) { (void)on; return -1; }
-int bb_stats(uint8_t *buf, uint64_t cap) {
-    if (!buf || cap < 16) return 0;
-    snprintf((char *)buf, cap, "0\t0\t0\t-1\t0\t0\n");
-    return (int)strlen((char *)buf);
-}
-int bb_power(int32_t op) { (void)op; return -1; }
-int bb_media(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_media_cmd(int32_t op) { (void)op; return -1; }
-int bb_fetch(const uint8_t *url, uint64_t n, const uint8_t *path, uint64_t pn) { (void)url; (void)n; (void)path; (void)pn; return -1; }
-int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap) { (void)q; (void)n; if (buf && cap) buf[0] = 0; return 0; }
-int bb_notes(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_mail(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
-int bb_limits(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_volume_get(void) { return bb_linux_volume_get(); }
+int bb_volume_set(int32_t v) { return bb_linux_volume_set(v); }
+int bb_bright_get(void) { return bb_linux_bright_get(); }
+int bb_bright_set(int32_t v) { return bb_linux_bright_set(v); }
+int bb_wifi(uint8_t *buf, uint64_t cap) { return bb_linux_wifi(buf, cap); }
+int bb_wifi_power(int32_t on) { return bb_linux_wifi_power(on); }
+int bb_bt(uint8_t *buf, uint64_t cap) { return bb_linux_bt(buf, cap); }
+int bb_bt_power(int32_t on) { return bb_linux_bt_power(on); }
+int bb_dark_get(void) { return bb_linux_dark_get(); }
+int bb_dark_set(int32_t on) { return bb_linux_dark_set(on); }
+int bb_stats(uint8_t *buf, uint64_t cap) { return bb_linux_stats(buf, cap); }
+int bb_power(int32_t op) { return bb_linux_power(op); }
+int bb_media(uint8_t *buf, uint64_t cap) { return bb_linux_media(buf, cap); }
+int bb_media_cmd(int32_t op) { return bb_linux_media_cmd(op); }
+int bb_fetch(const uint8_t *url, uint64_t n, const uint8_t *path, uint64_t pn) { return bb_linux_fetch(url, n, path, pn); }
+int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap) { return bb_linux_search(q, n, buf, cap); }
+int bb_notes(uint8_t *buf, uint64_t cap) { return bb_linux_notes(buf, cap); }
+int bb_mail(uint8_t *buf, uint64_t cap) { return bb_linux_mail(buf, cap); }
+int bb_limits(uint8_t *buf, uint64_t cap) { return bb_linux_limits(buf, cap); }
 void bb_block(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double bw, double bh, double round, uint32_t color) { (void)rgba; (void)rn; (void)w; (void)h; (void)x; (void)y; (void)bw; (void)bh; (void)round; (void)color; }
 void bb_line(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x0, double y0, double x1, double y1, double thick, uint32_t color) { (void)rgba; (void)rn; (void)w; (void)h; (void)x0; (void)y0; (void)x1; (void)y1; (void)thick; (void)color; }
 void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double size, uint32_t color, int32_t kind) { (void)rgba; (void)rn; (void)w; (void)h; (void)x; (void)y; (void)size; (void)color; (void)kind; }
