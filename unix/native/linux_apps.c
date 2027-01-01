@@ -573,9 +573,8 @@ int bb_linux_icon_rgba(int32_t pid, uint8_t *out, int size) {
 }
 
 int bb_linux_icon_named(const char *name, uint8_t *out, int size) {
+    /* Callers decide the fallback. A missing tray or app icon must not look like a successful load. */
     if (load_icon_name(name, out, size)) return 0;
-    if (name && strcmp(name, "application-x-executable") != 0 &&
-        load_icon_name("application-x-executable", out, size)) return 0;
     return -1;
 }
 

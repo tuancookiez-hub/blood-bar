@@ -1151,40 +1151,78 @@ static int sni_icon_pixmap(const char *dest, const char *path, uint8_t *out, int
     return ok;
 }
 
+static void put_preview_pixel(XImage *im, unsigned long pix, uint8_t *d);
+
+static int icon_has_picture(const uint8_t *rgba, int size) {
+    int lit = 0, diff = 0, n = size * size;
+    int r0 = rgba[0], g0 = rgba[1], b0 = rgba[2];
+    for (int i = 0; i < n; i++) {
+        const uint8_t *p = rgba + (size_t)i * 4;
+        if (p[3] < 16) continue;
+        if (p[0] > 18 || p[1] > 18 || p[2] > 18) lit++;
+        if (abs(p[0] - r0) > 18 || abs(p[1] - g0) > 18 || abs(p[2] - b0) > 18) diff++;
+    }
+    return lit > 4 && diff > 4;
+}
+
+static int xembed_theme_icon(Window icon, uint8_t *out, int size) {
+    Display *dpy = bb_x_display();
+    if (!dpy || !icon) return 0;
+    XClassHint hint = {0};
+    if (!XGetClassHint(dpy, icon, &hint)) return 0;
+    const char *cls = hint.res_class && hint.res_class[0] ? hint.res_class : hint.res_name;
+    char desk[512], named[256];
+    int ok = 0;
+    if (cls && bb_linux_desktop_for_class(cls, desk, sizeof desk, named, sizeof named) && named[0])
+        ok = bb_linux_icon_named(named, out, size) == 0;
+    if (!ok && cls && cls[0]) ok = bb_linux_icon_named(cls, out, size) == 0;
+    if (!ok && hint.res_name && hint.res_name[0]) ok = bb_linux_icon_named(hint.res_name, out, size) == 0;
+    /* nm-applet's desktop icon is the generic wireless mark. The live state icon is better when the theme has it. */
+    if (!ok && cls && strcasestr(cls, "nm-applet")) {
+        ok = bb_linux_icon_named("nm-no-connection", out, size) == 0 ||
+             bb_linux_icon_named("nm-device-wireless", out, size) == 0 ||
+             bb_linux_icon_named("network-wireless", out, size) == 0;
+    }
+    if (hint.res_name) XFree(hint.res_name);
+    if (hint.res_class) XFree(hint.res_class);
+    return ok;
+}
+
 static int xembed_icon(Window icon, uint8_t *out, int size) {
     Display *dpy = bb_x_display();
     if (!dpy || !icon) return 0;
     XWindowAttributes attr;
-    if (XGetWindowAttributes(dpy, icon, &attr) && attr.width > 1 && attr.height > 1) {
-        XImage *im = XGetImage(dpy, icon, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
-        if (im) {
-            uint8_t *tmp = malloc((size_t)attr.width * (size_t)attr.height * 4);
-            if (tmp) {
-                for (int y = 0; y < attr.height; y++) {
-                    for (int x = 0; x < attr.width; x++) {
-                        unsigned long pix = XGetPixel(im, x, y);
-                        uint8_t *d = tmp + ((size_t)y * (size_t)attr.width + (size_t)x) * 4;
-                        d[0] = (uint8_t)((pix >> 16) & 255);
-                        d[1] = (uint8_t)((pix >> 8) & 255);
-                        d[2] = (uint8_t)(pix & 255);
-                        d[3] = 255;
-                    }
-                }
-                int ok = scale_rgba_cover(tmp, attr.width, attr.height, out, size);
-                free(tmp);
-                XDestroyImage(im);
-                if (ok) return 1;
-            } else {
-                XDestroyImage(im);
-            }
+    if (!XGetWindowAttributes(dpy, icon, &attr) || attr.width <= 1 || attr.height <= 1) return 0;
+    /* An unmapped tray window returns BadMatch or a flat sheet. The theme icon is the real picture. */
+    if (attr.map_state != IsViewable) return 0;
+    XImage *im = XGetImage(dpy, icon, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
+    if (!im) return 0;
+    uint8_t *tmp = malloc((size_t)attr.width * (size_t)attr.height * 4);
+    if (!tmp) {
+        XDestroyImage(im);
+        return 0;
+    }
+    for (int y = 0; y < attr.height; y++) {
+        for (int x = 0; x < attr.width; x++) {
+            unsigned long pix = XGetPixel(im, x, y);
+            uint8_t *d = tmp + ((size_t)y * (size_t)attr.width + (size_t)x) * 4;
+            put_preview_pixel(im, pix, d);
         }
     }
-    return 0;
+    XDestroyImage(im);
+    int ok = scale_rgba_cover(tmp, attr.width, attr.height, out, size) && icon_has_picture(out, size);
+    free(tmp);
+    return ok;
 }
 
 int bb_linux_tray_icon(int32_t id, uint8_t *out, int size) {
     if (!out || size <= 0) return -1;
-    if (id > 0) return xembed_icon((Window)(uint32_t)id, out, size) ? 0 : -1;
+    if (id > 0) {
+        Window icon = (Window)(uint32_t)id;
+        if (xembed_theme_icon(icon, out, size)) return 0;
+        if (xembed_icon(icon, out, size)) return 0;
+        return -1;
+    }
     if (id >= 0 || id <= -1000) return -1;
     int i = -id - 1;
     if (i < 0 || i >= nsni) return -1;
@@ -1233,6 +1271,20 @@ int bb_linux_tray(uint8_t *buf, uint64_t cap) {
         return at;
     }
     for (int i = 0; i < ntray; i++) {
+        /* nm-applet registers both an XEmbed window and a StatusNotifier item. Show the item once. */
+        int dup = 0;
+        for (int s = 0; s < nsni && !dup; s++) {
+            char dest[128], path[160], ident[80] = {0};
+            if (!sni_split(sni_items[s], dest, sizeof dest, path, sizeof path)) continue;
+            if (!sni_prop_string(dest, path, "Id", ident, sizeof ident)) {
+                const char *slash = strrchr(sni_items[s], '/');
+                snprintf(ident, sizeof ident, "%s", slash && slash[1] ? slash + 1 : sni_items[s]);
+            }
+            if (tray_names[i][0] && ident[0] &&
+                (strcasecmp(tray_names[i], ident) == 0 || strcasestr(ident, tray_names[i]) || strcasestr(tray_names[i], ident)))
+                dup = 1;
+        }
+        if (dup) continue;
         char line[128];
         snprintf(line, sizeof line, "%d\t%s\n", (int32_t)tray_icons[i], tray_names[i]);
         at = append_line(buf, cap, at, line);
