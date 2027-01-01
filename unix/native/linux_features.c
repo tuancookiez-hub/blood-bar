@@ -497,7 +497,9 @@ int bb_linux_stats(uint8_t *buf, uint64_t cap) {
     if (prev_net && netb > prev_net) net = (int)((netb - prev_net) / 1024);
     prev_net = netb;
     char out[128];
-    snprintf(out, sizeof out, "%d\t%d\t%d\t%d\t%d\t%d\n", cpu, mem, disk, battery, charging, net);
+    int free_gb = 0;
+    if (statvfs("/", &st) == 0) free_gb = (int)((unsigned long long)st.f_bavail * st.f_frsize / 1000000000ull);
+    snprintf(out, sizeof out, "%d\t%d\t%d\t%d\t%d\t%d\t%d\n", cpu, mem, disk, battery, charging, net, free_gb);
     return copy_out(buf, cap, out);
 }
 
@@ -915,35 +917,79 @@ int bb_linux_tray_click(int32_t id) {
     return 0;
 }
 
+static int mask_shift(unsigned long mask) {
+    int s = 0;
+    if (!mask) return 0;
+    while ((mask & 1ul) == 0) { mask >>= 1; s++; }
+    return s;
+}
+
+static unsigned long mask_bits(unsigned long mask) {
+    unsigned long bits = 0;
+    while (mask) { bits += mask & 1ul; mask >>= 1; }
+    return bits ? ((1ul << bits) - 1ul) : 255ul;
+}
+
+static void put_preview_pixel(XImage *im, unsigned long pix, uint8_t *d) {
+    unsigned long rm = mask_bits(im->red_mask), gm = mask_bits(im->green_mask), bm = mask_bits(im->blue_mask);
+    unsigned long r = (pix & im->red_mask) >> mask_shift(im->red_mask);
+    unsigned long g = (pix & im->green_mask) >> mask_shift(im->green_mask);
+    unsigned long b = (pix & im->blue_mask) >> mask_shift(im->blue_mask);
+    d[0] = (uint8_t)(rm ? r * 255ul / rm : 0);
+    d[1] = (uint8_t)(gm ? g * 255ul / gm : 0);
+    d[2] = (uint8_t)(bm ? b * 255ul / bm : 0);
+    d[3] = 255;
+}
+
+static int image_mostly_blank(const uint8_t *rgba, int w, int h) {
+    int lit = 0, n = w * h;
+    for (int i = 0; i < n; i++) {
+        const uint8_t *p = rgba + (size_t)i * 4;
+        if (p[0] > 12 || p[1] > 12 || p[2] > 12) lit++;
+    }
+    return lit * 40 < n;
+}
+
+static int scale_preview(XImage *im, int src_w, int src_h, uint8_t *out, int w, int h) {
+    if (!im || src_w <= 0 || src_h <= 0) return -1;
+    memset(out, 0, (size_t)w * (size_t)h * 4);
+    for (int y = 0; y < h; y++) {
+        int sy = y * src_h / h;
+        for (int x = 0; x < w; x++) {
+            int sx = x * src_w / w;
+            put_preview_pixel(im, XGetPixel(im, sx, sy), out + ((size_t)y * (size_t)w + (size_t)x) * 4);
+        }
+    }
+    return 0;
+}
+
 int bb_linux_preview(int32_t wid, uint8_t *out, int w, int h) {
     Display *dpy = bb_x_display();
     if (!dpy || !out || w <= 0 || h <= 0) return -1;
-    int ev = 0, err = 0;
-    if (!XCompositeQueryExtension(dpy, &ev, &err)) return -1;
     Window target = (Window)(uint32_t)wid;
     XWindowAttributes attr;
     if (!XGetWindowAttributes(dpy, target, &attr) || attr.width <= 0 || attr.height <= 0) return -1;
-    XCompositeRedirectWindow(dpy, target, CompositeRedirectAutomatic);
-    Pixmap pm = XCompositeNameWindowPixmap(dpy, target);
-    if (!pm) return -1;
-    XImage *im = XGetImage(dpy, pm, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
-    XFreePixmap(dpy, pm);
-    if (!im) return -1;
     memset(out, 0, (size_t)w * (size_t)h * 4);
-    for (int y = 0; y < h; y++) {
-        int sy = y * attr.height / h;
-        for (int x = 0; x < w; x++) {
-            int sx = x * attr.width / w;
-            unsigned long pix = XGetPixel(im, sx, sy);
-            uint8_t *d = out + ((size_t)y * (size_t)w + (size_t)x) * 4;
-            d[0] = (pix >> 16) & 255;
-            d[1] = (pix >> 8) & 255;
-            d[2] = pix & 255;
-            d[3] = 255;
+    int ev = 0, err = 0;
+    if (XCompositeQueryExtension(dpy, &ev, &err)) {
+        XCompositeRedirectWindow(dpy, target, CompositeRedirectAutomatic);
+        Pixmap pm = XCompositeNameWindowPixmap(dpy, target);
+        if (pm) {
+            XImage *im = XGetImage(dpy, pm, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
+            XFreePixmap(dpy, pm);
+            if (im) {
+                int ok = scale_preview(im, attr.width, attr.height, out, w, h);
+                XDestroyImage(im);
+                if (ok == 0 && !image_mostly_blank(out, w, h)) return 0;
+            }
         }
     }
+    /* Without a compositor the named pixmap is often empty. Read the window itself. */
+    XImage *im = XGetImage(dpy, target, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
+    if (!im) return -1;
+    int ok = scale_preview(im, attr.width, attr.height, out, w, h);
     XDestroyImage(im);
-    return 0;
+    return ok;
 }
 
 static void grab_one(Display *dpy, KeySym sym, unsigned mods) {

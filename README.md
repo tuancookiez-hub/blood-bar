@@ -151,10 +151,10 @@ Grant **Accessibility** for the switcher, **Screen Recording** for live previews
 
 ### Linux
 
-You need Blood 0.0.28, Clang, and development headers for X11, D-Bus, GdkPixbuf, and Wayland. See [unix/LINUX.md](unix/LINUX.md) for X11, Sway, and labwc.
+You need Blood 0.0.28, Clang, and development headers for X11, D-Bus, GdkPixbuf, Wayland, FreeType, and Fontconfig. See [unix/LINUX.md](unix/LINUX.md) for X11, Sway, and labwc.
 
 ```sh
-sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev
+sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev
 cd blood-bar/unix
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
@@ -174,7 +174,7 @@ On Sway, labwc, and other compositors with `zwlr_layer_shell_v1`, the bar uses a
 | Open apps and windows | yes | yes | yes, EWMH client list |
 | Switch or launch an app | yes | yes | yes, `.desktop` Exec |
 | Clock and date | yes | yes | yes |
-| Start / app list | yes, with search | apps, Spotlight files, and settings | installed apps, file search |
+| Start / app list | yes, with search | apps, Spotlight files, and settings | installed apps, file search, theme icons |
 | Tray / menu bar | Windows tray icons | own status item, accessory apps listed | StatusNotifier and XEmbed |
 | Replace the system bar | yes, with a guard | setting hides the Dock and restores it on quit | X11 dock and strut, or layer-shell exclusive zone |
 | Pins | yes | yes, kept in Application Support | yes, kept under the host home folder |

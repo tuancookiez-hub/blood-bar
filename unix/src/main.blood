@@ -80,7 +80,7 @@ priv fn panel_of(b: Bar) -> Panel {
     let top = b.goo.y - HALF
     let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 360.0 } else if b.panel == PANEL_SWITCH { 520.0 } else { 360.0 }
     let tall = if b.panel == PANEL_START { 520.0 } else if b.panel == PANEL_QUICK { 430.0 } else if b.panel == PANEL_SWITCH { 280.0 } else { 240.0 }
-    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { b.goo.blobs[6].x } else { wide / 2.0 + 24.0 }
+    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { b.goo.blobs[6].x } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else { b.w.to_f64() / b.scale / 2.0 }
     Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
 }
 
@@ -133,9 +133,6 @@ priv fn draw(mut b: Bar) needs { Host } {
     if !b.goo.pulled { b.goo.ty.x = b.goo.y }
     b.g = pack(b)
     Host.paint(mut b.rgba, b.w, b.h, b.g.view_of())
-    if b.hover >= 0i64 && b.store.previews {
-        Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, 240i32, 280i32)
-    }
     let bone = 0xffefe6dcu32
     let dim = 0xffb9a7a0u32
     let red = 0xffc8262cu32
@@ -246,8 +243,9 @@ priv fn draw(mut b: Bar) needs { Host } {
             let tx = left + each * col.to_f64() * sc
             let ty = top + (100.0 + row.to_f64() * 84.0) * sc
             Host.icon_file(mut b.rgba, b.w, b.h, (tx + each * sc / 2.0 - 18.0 * sc).to_i32(), (ty + 8.0 * sc).to_i32(), (36.0 * sc).to_i32(), bytes_of(a.path).view_of())
-            let nw = Host.text_width(bytes_of(a.name).view_of())
-            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), a.name, bone)
+            let label = if a.name.len() > 10 { "${a.name[0..a.name.floor_char_boundary(9)]}…" } else { a.name.clone() }
+            let nw = Host.text_width(bytes_of(label).view_of())
+            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), label, bone)
             shown += 1
         }
         write_at(mut b, left.to_i32(), (top + 276.0 * sc).to_i32(), "All apps", bone)
@@ -256,14 +254,17 @@ priv fn draw(mut b: Bar) needs { Host } {
         Host.mark(mut b.rgba, b.w, b.h, (p.x + p.half - 36.0) * sc, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, 10i32)
     }
     if b.panel == PANEL_CLOCK {
-        draw_panel_back(mut b, b.goo.blobs[4].x - 140.0, top, 200.0, 160.0)
-        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 8i32, read_date(), bone)
-        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 28i32, "Calendar", dim)
-        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 48i32, "Timer  Stopwatch", dim)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 16.0) * sc
+        write_at(mut b, left.to_i32(), top.to_i32(), read_date(), bone)
+        write_at(mut b, left.to_i32(), (top + 22.0 * sc).to_i32(), "Calendar", dim)
+        write_at(mut b, left.to_i32(), (top + 44.0 * sc).to_i32(), "Timer  Stopwatch", dim)
         let bat = if st.len() > 3 { st[3].clone() } else { "-1" }
-        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 68i32, "Battery $bat", dim)
-        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 88i32, if b.weather == "" { "Weather off" } else { b.weather }, dim)
-        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 108i32, "Mail  Notices  Limits", dim)
+        write_at(mut b, left.to_i32(), (top + 66.0 * sc).to_i32(), "Battery $bat", dim)
+        write_at(mut b, left.to_i32(), (top + 88.0 * sc).to_i32(), if b.weather == "" { "Weather off" } else { b.weather }, dim)
+        write_at(mut b, left.to_i32(), (top + 110.0 * sc).to_i32(), "Mail  Notices  Limits", dim)
     }
     if b.panel == PANEL_MUSIC {
         draw_panel_back(mut b, b.w.to_f64() / 2.0 - 160.0, top, 320.0, 90.0)
@@ -327,11 +328,15 @@ priv fn draw(mut b: Bar) needs { Host } {
     if b.panel == PANEL_CLIP {
         let p = panel_of(b)
         let sc = b.scale
-        write_at(mut b, ((p.x - p.half + 18.0) * sc).to_i32(), ((p.y - p.tall + 16.0) * sc).to_i32(), "Clipboard", bone)
+        let left = (p.x - p.half + 18.0) * sc
+        write_at(mut b, left.to_i32(), ((p.y - p.tall + 16.0) * sc).to_i32(), "Clipboard", bone)
+        if b.store.clips.len() == 0 {
+            write_at(mut b, left.to_i32(), ((p.y - p.tall + 44.0) * sc).to_i32(), "Nothing copied yet", dim)
+        }
         for i in 0..std.num.min(b.store.clips.len(), 8) {
             let line = b.store.clips[i].clone()
             let short = if line.len() > 36 { line[0..line.floor_char_boundary(36)].clone() } else { line }
-            write_at(mut b, ((p.x - p.half + 18.0) * sc).to_i32(), ((p.y - p.tall + 44.0 + i.to_f64() * 22.0) * sc).to_i32(), short, dim)
+            write_at(mut b, left.to_i32(), ((p.y - p.tall + 44.0 + i.to_f64() * 22.0) * sc).to_i32(), short, dim)
         }
     }
     if b.panel == PANEL_SWITCH {
@@ -359,10 +364,16 @@ priv fn draw(mut b: Bar) needs { Host } {
         write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 28i32, b.stats, dim)
     }
     if b.panel == PANEL_TRAY {
-        draw_panel_back(mut b, b.goo.blobs[3].x - 80.0, top, 200.0, 160.0)
-        write_at(mut b, (b.goo.blobs[3].x - 68.0).to_i32(), top.to_i32() + 8i32, "Menu bar", bone)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 16.0) * sc
+        write_at(mut b, left.to_i32(), top.to_i32(), "Tray", bone)
+        if b.tray.len() == 0 {
+            write_at(mut b, left.to_i32(), (top + 24.0 * sc).to_i32(), "No tray icons", dim)
+        }
         for i in 0..std.num.min(b.tray.len(), 8) {
-            write_at(mut b, (b.goo.blobs[3].x - 68.0).to_i32(), top.to_i32() + 28i32 + (i * 16).to_i32(), b.tray[i].name, dim)
+            write_at(mut b, left.to_i32(), (top + 24.0 * sc + i.to_f64() * 18.0 * sc).to_i32(), b.tray[i].name, dim)
         }
     }
     if b.panel == PANEL_SET {
@@ -509,7 +520,7 @@ pub fn main() -> u8 {
             for w in wins { std.sys.Stdio.eprintln("win\t${w.id}\t${w.title}") }
             return 0u8
         }
-        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings", "--music", "--mail", "--notes", "--weather", "--preview", "--stretch"]
+        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings", "--music", "--mail", "--notes", "--weather", "--preview", "--stretch", "--clock", "--tray"]
         for a in args { if !known.contains(a) && !a.starts_with("--shot=") && !a.starts_with("--frames=") { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
         let w: i32 = 0
         let h: i32 = 0
@@ -541,6 +552,8 @@ pub fn main() -> u8 {
         if shot != "" && frames_max == 0 { frames_max = 45 }
         if args.contains("--start") { b.panel = PANEL_START }
         if args.contains("--quick") { b.panel = PANEL_QUICK; b.wifi = read_wifi(); b.bt = read_bt() }
+        if args.contains("--clock") { b.panel = PANEL_CLOCK }
+        if args.contains("--tray") { b.panel = PANEL_TRAY }
         if args.contains("--clip") { b.panel = PANEL_CLIP }
         if args.contains("--switch") { b.panel = PANEL_SWITCH; b.wins = read_windows() }
         if args.contains("--settings") { b.panel = PANEL_SET }

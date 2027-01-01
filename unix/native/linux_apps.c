@@ -372,6 +372,18 @@ int bb_linux_icon_named(const char *name, uint8_t *out, int size) {
     return -1;
 }
 
+int bb_linux_icon_for_desktop(const char *desktop, uint8_t *out, int size) {
+    bb_linux_apps_init();
+    if (!desktop || !out || size <= 0) return -1;
+    for (int i = 0; i < napps; i++) {
+        if (strcmp(apps[i].path, desktop) == 0 || strcmp(apps[i].id, desktop) == 0)
+            return bb_linux_icon_named(apps[i].icon, out, size);
+    }
+    DeskApp tmp;
+    if (read_desktop(desktop, &tmp)) return bb_linux_icon_named(tmp.icon, out, size);
+    return bb_linux_icon_named(desktop, out, size);
+}
+
 static int append_line(uint8_t *buf, uint64_t cap, int at, const char *line) {
     int n = (int)strlen(line);
     if ((uint64_t)at + (uint64_t)n + 1 >= cap) return at;

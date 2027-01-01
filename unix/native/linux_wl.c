@@ -209,7 +209,7 @@ int bb_wl_open(int32_t *w, int32_t *h, double *scale) {
     }
     if (seat) wl_seat_add_listener(seat, &seat_listener, NULL);
     buf_w = out_w > 0 ? out_w : 1280;
-    buf_h = 560;
+    buf_h = 720;
     surface = wl_compositor_create_surface(compositor);
     layer = zwlr_layer_shell_v1_get_layer_surface(layer_shell, surface, NULL,
                                                   ZWLR_LAYER_SHELL_V1_LAYER_TOP, "bloodbar");
@@ -283,7 +283,7 @@ int bb_wl_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     const uint8_t *src = rgba;
     if (copy) {
         memcpy(copy, rgba, (size_t)w * (size_t)h * 4);
-        bb_linux_overlay_icons(copy, w, h);
+        /* Shared UI draws theme icons through bb_icon. */
         src = copy;
     }
     int cw = w < buf_w ? w : buf_w;

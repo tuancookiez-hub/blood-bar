@@ -6,10 +6,10 @@ The shared Blood UI in `unix/src` draws the panels. This backend fills the calls
 
 ## Build
 
-You need Blood 0.0.28, Clang, and development headers for X11, Xcomposite, Xfixes, D-Bus, GdkPixbuf, and Wayland.
+You need Blood 0.0.28, Clang, and development headers for X11, Xcomposite, Xfixes, D-Bus, GdkPixbuf, Wayland, EGL, FreeType, and Fontconfig.
 
 ```sh
-sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev
+sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev
 curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 cd unix
@@ -37,7 +37,7 @@ Tried on Ubuntu 24.04 with Blood 0.0.28.
 - Hovering an app asks XComposite for the window pixmap and shows a thumbnail.
 - Clipboard text is tracked with XFixes. Super+V opens the history. The shared store keeps `clips.txt`.
 - Quick settings read PulseAudio/PipeWire volume, backlight or logind brightness, NetworkManager, and BlueZ. This VM has a PulseAudio null sink, no backlight, no Wi-Fi device, and no Bluetooth controller.
-- The dock surface is 560 px tall so the shared panels fit above the liquid. The strut reserves that height.
+- The dock surface is 720 px tall, the same as the macOS bar, so the shared Start and quick-settings panels fit above the liquid. The strut reserves that height.
 
 ### Wayland
 
@@ -49,7 +49,9 @@ Tried on Ubuntu 24.04 with Blood 0.0.28.
 
 ## Look
 
-Linux compiles `unix/native/blood.vert` and `blood.frag` with OpenGL and reads the picture back, the same distance field and lighting as the Windows shader. If OpenGL cannot start, `paint.c` draws the software fallback. The unix UI still uses its own layout and the bitmap font in `paint.c`, so panels and type are not yet the Windows bar pixel for pixel. The GLSL needed a few Linux compile fixes: constructor casts, a `main` entry, and vector lanes that Mesa accepts.
+Linux compiles `unix/native/blood.vert` and `blood.frag` with OpenGL and reads the picture back, the same distance field and lighting as the Windows shader. If OpenGL cannot start, `paint.c` draws the software fallback. The GLSL needed a few Linux compile fixes: constructor casts, a `main` entry, and vector lanes that Mesa accepts.
+
+The shared unix UI draws the Windows measures: the four-pane Start mark with drips, the memory stick, the CPU sparkline, the tray marks, and the battery and mail marks. Text is FreeType with Fontconfig at 13 px demibold. It asks for Segoe UI, then Segoe UI Variable Text, Inter, and Noto Sans. Theme icons come from the desktop files.
 
 ## What Linux cannot do the same way
 

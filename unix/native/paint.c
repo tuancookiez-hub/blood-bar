@@ -156,7 +156,7 @@ static void put(uint8_t *rgba, int w, int h, int x, int y, uint32_t c) {
     p[3] = (uint8_t)fminf(255.f, a + p[3] * ia);
 }
 
-#ifndef __APPLE__
+#if !defined(__APPLE__) && !defined(__linux__)
 void bb_text(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, const uint8_t *s, uint64_t n, uint32_t color) {
     if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4) return;
     int cx = x;
