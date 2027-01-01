@@ -132,3 +132,35 @@ pub fn fuzzy(name: str, q: str) -> bool {
     if q == "" { return true }
     name.lower().contains(q.lower())
 }
+
+// Pins keep their places. An open app that is not pinned still gets a slot so it can be pinned.
+pub fn bar_visible(pinned: Vec<bool>, open: Vec<bool>, fit: u64) -> Vec<bool> {
+    let n = pinned.len()
+    let out = Vec.filled<bool>(n, false)
+    if n == 0 || fit == 0 || open.len() != n { return out }
+    let pin_idx: Vec<u64> = []
+    let extra_idx: Vec<u64> = []
+    for i in 0..n {
+        if pinned[i] { pin_idx.push(i) } else { extra_idx.push(i) }
+    }
+    if pin_idx.len() <= fit {
+        for p in pin_idx { out[p] = true }
+    } else {
+        let keep_old = fit - 1
+        for i in 0..keep_old { out[pin_idx[i]] = true }
+        out[pin_idx[pin_idx.len() - 1]] = true
+    }
+    let shown_pins = std.num.min(pin_idx.len(), fit)
+    let spare = fit - shown_pins
+    let placed: u64 = 0
+    for e in extra_idx {
+        if placed >= spare { break }
+        out[e] = true
+        placed += 1
+    }
+    // A full pin row still leaves the open app visible, so it can be pinned. The bar narrows the icons instead of dropping the pin.
+    for e in extra_idx {
+        if open[e] { out[e] = true }
+    }
+    out
+}

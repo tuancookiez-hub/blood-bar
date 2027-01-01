@@ -23,3 +23,27 @@ test "pins stay in front of running apps" {
     assert bar[0].name == "Safari" && bar[0].pinned && !bar[0].open
     assert bar[1].name == "Finder"
 }
+
+test "a closed pin stays on the bar when other apps are open" {
+    let pinned: Vec<bool> = [true, true, true, true, true, true, true, true, true, false, false]
+    let open: Vec<bool> = [false, false, false, false, false, false, false, false, false, true, true]
+    let vis = bar_visible(pinned, open, 9)
+    assert vis.len() == 11
+    for i in 0..9 { assert vis[i] }
+    assert vis[9] && vis[10]
+}
+
+test "an open app still gets a place when pins fill the bar" {
+    let pinned: Vec<bool> = [true, true, true, false]
+    let open: Vec<bool> = [false, false, true, true]
+    let vis = bar_visible(pinned, open, 3)
+    assert vis[0] && vis[1] && vis[2] && vis[3]
+}
+
+test "a newly pinned app stays visible when pins overflow" {
+    let pinned: Vec<bool> = [true, true, true, true]
+    let open: Vec<bool> = [false, false, false, false]
+    let vis = bar_visible(pinned, open, 3)
+    assert vis[0] && vis[1] && vis[3]
+    assert !vis[2]
+}

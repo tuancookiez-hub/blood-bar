@@ -59,8 +59,18 @@ priv fn layout(mut b: Bar) {
     let gaps = (if music_w > 0.0 { 1.0 } else { 0.0 }) + (if limit_w > 0.0 { 1.0 } else { 0.0 }) + 5.0
     let room = wide - 24.0 - disk_w - mem_w - cpu_w - music_w - limit_w - clock_w - tray_w - gap * gaps
     let fit = std.f64.max(2.0, std.f64.floor((room - 10.0 - start_w) / app))
-    let shown = std.f64.min(b.apps.len().to_f64(), fit)
-    let apps_w = shown * app + 10.0 + start_w
+    let pinned_flags: Vec<bool> = []
+    let open_flags: Vec<bool> = []
+    for a in b.apps {
+        pinned_flags.push(a.pinned)
+        open_flags.push(a.open)
+    }
+    let visible = bar_visible(pinned_flags, open_flags, fit.to_u64())
+    let shown_n: u64 = 0
+    for v in visible { if v { shown_n += 1 } }
+    let shown = shown_n.to_f64()
+    let step = if shown > fit { std.f64.max(28.0, (fit * app) / shown) } else { app }
+    let apps_w = shown * step + 10.0 + start_w
     let all = disk_w + mem_w + cpu_w + apps_w + music_w + limit_w + clock_w + tray_w + gap * gaps
     let x = std.f64.max(12.0, std.f64.floor((wide - all) / 2.0))
     let tall = b.h.to_f64() / b.scale
@@ -78,25 +88,14 @@ priv fn layout(mut b: Bar) {
     if b.apps.len() == 0 { return }
     let apps = b.goo.blobs[3]
     let left = apps.x - apps.half + 5.0 + start_w
-    let shown_n = shown.to_u64()
-    for i in 0..b.apps.len() { b.apps[i].x = if i < shown_n { left + app * (i.to_f64() + 0.5) } else { -9999.0 } }
-    // Pins can fill the bar. A newly opened app still needs a place, or it cannot be pinned.
-    for i in shown_n..b.apps.len() {
-        if !b.apps[i].open { continue }
-        let slot = b.apps.len()
-        for j in 0..shown_n {
-            let k = shown_n - 1 - j
-            if b.apps[k].x >= 0.0 && !b.apps[k].open { slot = k; break }
+    let slot: u64 = 0
+    for i in 0..b.apps.len() {
+        if i < visible.len() && visible[i] {
+            b.apps[i].x = left + step * (slot.to_f64() + 0.5)
+            slot += 1
+        } else {
+            b.apps[i].x = -9999.0
         }
-        if slot >= b.apps.len() {
-            for j in 0..shown_n {
-                let k = shown_n - 1 - j
-                if b.apps[k].x >= 0.0 { slot = k; break }
-            }
-        }
-        if slot >= b.apps.len() { break }
-        b.apps[i].x = b.apps[slot].x
-        b.apps[slot].x = -9999.0
     }
 }
 
