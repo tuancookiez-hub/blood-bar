@@ -120,6 +120,124 @@ int bb_text_width(const uint8_t *s, uint64_t n) {
     return (int)ceil([text sizeWithAttributes:attrs].width);
 }
 
+static void with_bitmap(uint8_t *rgba, int w, int h, void (^draw)(void)) {
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:&rgba pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
+    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [NSGraphicsContext saveGraphicsState];
+    [NSGraphicsContext setCurrentContext:gc];
+    draw();
+    [NSGraphicsContext restoreGraphicsState];
+}
+
+static NSColor *rgba_color(uint32_t color) {
+    return [NSColor colorWithCalibratedRed:((color >> 16) & 255) / 255.0 green:((color >> 8) & 255) / 255.0 blue:(color & 255) / 255.0 alpha:((color >> 24) & 255) / 255.0];
+}
+
+void bb_block(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double bw, double bh, double round, uint32_t color) {
+    if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4) return;
+    with_bitmap(rgba, w, h, ^{
+        [rgba_color(color) setFill];
+        NSRect r = NSMakeRect(x, h - y - bh, bw, bh);
+        [[NSBezierPath bezierPathWithRoundedRect:r xRadius:round yRadius:round] fill];
+    });
+}
+
+void bb_line(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x0, double y0, double x1, double y1, double thick, uint32_t color) {
+    if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4) return;
+    with_bitmap(rgba, w, h, ^{
+        NSBezierPath *p = [NSBezierPath bezierPath];
+        [p moveToPoint:NSMakePoint(x0, h - y0)];
+        [p lineToPoint:NSMakePoint(x1, h - y1)];
+        p.lineWidth = thick;
+        p.lineCapStyle = NSLineCapStyleRound;
+        [rgba_color(color) setStroke];
+        [p stroke];
+    });
+}
+
+void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double size, uint32_t color, int32_t kind) {
+    if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4) return;
+    with_bitmap(rgba, w, h, ^{
+        NSColor *c = rgba_color(color);
+        [c setStroke];
+        [c setFill];
+        CGFloat top = h - y - size;
+        NSRect box = NSMakeRect(x, top, size, size);
+        if (kind == 1) { /* disk */
+            [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(box, size * 0.12, size * 0.22) xRadius:2 yRadius:2] stroke];
+            NSRectFill(NSMakeRect(x + size * 0.28, top + size * 0.38, size * 0.18, size * 0.18));
+        } else if (kind == 2) { /* cpu */
+            [[NSBezierPath bezierPathWithRoundedRect:NSInsetRect(box, size * 0.22, size * 0.22) xRadius:1.5 yRadius:1.5] stroke];
+            for (int i = 0; i < 3; i++) {
+                CGFloat o = size * (0.32 + i * 0.18);
+                NSRectFill(NSMakeRect(x + o, top + size * 0.08, size * 0.08, size * 0.14));
+                NSRectFill(NSMakeRect(x + o, top + size * 0.78, size * 0.08, size * 0.14));
+            }
+        } else if (kind == 3) { /* battery */
+            [[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(x, top + size * 0.28, size * 0.78, size * 0.44) xRadius:2 yRadius:2] stroke];
+            NSRectFill(NSMakeRect(x + size * 0.80, top + size * 0.40, size * 0.12, size * 0.20));
+            NSRectFill(NSMakeRect(x + size * 0.08, top + size * 0.36, size * 0.50, size * 0.28));
+        } else if (kind == 4) { /* mail */
+            NSBezierPath *p = [NSBezierPath bezierPathWithRect:NSMakeRect(x + 1, top + size * 0.28, size - 2, size * 0.48)];
+            [p stroke];
+            [p moveToPoint:NSMakePoint(x + 1, top + size * 0.28)];
+            [p lineToPoint:NSMakePoint(x + size / 2, top + size * 0.52)];
+            [p lineToPoint:NSMakePoint(x + size - 1, top + size * 0.28)];
+            [p stroke];
+        } else if (kind == 5) { /* wifi */
+            for (int i = 1; i <= 3; i++) {
+                NSBezierPath *p = [NSBezierPath bezierPath];
+                [p appendBezierPathWithArcWithCenter:NSMakePoint(x + size / 2, top + size * 0.72) radius:size * 0.16 * i startAngle:40 endAngle:140];
+                p.lineWidth = 1.4;
+                [p stroke];
+            }
+        } else if (kind == 6) { /* speaker */
+            NSBezierPath *p = [NSBezierPath bezierPath];
+            [p moveToPoint:NSMakePoint(x + size * 0.18, top + size * 0.38)];
+            [p lineToPoint:NSMakePoint(x + size * 0.38, top + size * 0.38)];
+            [p lineToPoint:NSMakePoint(x + size * 0.58, top + size * 0.22)];
+            [p lineToPoint:NSMakePoint(x + size * 0.58, top + size * 0.78)];
+            [p lineToPoint:NSMakePoint(x + size * 0.38, top + size * 0.62)];
+            [p lineToPoint:NSMakePoint(x + size * 0.18, top + size * 0.62)];
+            [p closePath];
+            [p fill];
+        } else if (kind == 7) { /* sliders */
+            for (int i = 0; i < 3; i++) {
+                CGFloat yy = top + size * (0.28 + i * 0.22);
+                NSRectFill(NSMakeRect(x + size * 0.15, yy, size * 0.70, 1.4));
+                NSRectFill(NSMakeRect(x + size * (0.28 + i * 0.16), yy - 2.2, 3.2, 6));
+            }
+        } else if (kind == 8) { /* chevron up */
+            NSBezierPath *p = [NSBezierPath bezierPath];
+            [p moveToPoint:NSMakePoint(x + size * 0.28, top + size * 0.58)];
+            [p lineToPoint:NSMakePoint(x + size * 0.50, top + size * 0.36)];
+            [p lineToPoint:NSMakePoint(x + size * 0.72, top + size * 0.58)];
+            p.lineWidth = 1.6;
+            [p stroke];
+        } else if (kind == 9) { /* search */
+            [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x + size * 0.18, top + size * 0.18, size * 0.46, size * 0.46)] stroke];
+            bb_line(rgba, rn, w, h, x + size * 0.58, y + size * 0.58, x + size * 0.82, y + size * 0.82, 1.6, color);
+        } else if (kind == 10) { /* power */
+            NSBezierPath *p = [NSBezierPath bezierPath];
+            [p appendBezierPathWithArcWithCenter:NSMakePoint(x + size / 2, top + size / 2) radius:size * 0.32 startAngle:40 endAngle:320];
+            p.lineWidth = 1.6;
+            [p stroke];
+            NSRectFill(NSMakeRect(x + size * 0.46, top + size * 0.12, size * 0.08, size * 0.34));
+        }
+    });
+}
+
+void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, const uint8_t *path, uint64_t n) {
+    if (!rgba || !path || rn < (uint64_t)w * (uint64_t)h * 4 || n >= 1024) return;
+    char name[1024];
+    memcpy(name, path, n); name[n] = 0;
+    NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:[NSString stringWithUTF8String:name]];
+    if (!icon) return;
+    with_bitmap(rgba, w, h, ^{
+        [icon drawInRect:NSMakeRect(x, h - y - size, size, size) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+    });
+}
+
 void bb_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, int32_t pid, uint32_t tint) {
     (void)tint;
     if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4 || size <= 0) return;

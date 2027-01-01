@@ -233,7 +233,7 @@ static int fill_time(uint8_t *buf, uint64_t cap, const char *fmt) {
     return copy_out(buf, cap, [NSString stringWithUTF8String:tmp]);
 }
 int bb_clock(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%H:%M"); }
-int bb_date(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%a %d %b"); }
+int bb_date(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%a %d"); }
 
 int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     if (!view || !rgba || n < (uint64_t)w * (uint64_t)h * 4) return -1;
@@ -539,7 +539,9 @@ int bb_stats(uint8_t *buf, uint64_t cap) {
     if (list) CFRelease(list);
     if (blob) CFRelease(blob);
     char line[128];
-    snprintf(line, sizeof line, "%d\t%d\t%d\t%d\t%d\t0\n", cpu_pct, mem_pct, disk_pct, battery, charging);
+    int free_gb = 0;
+    if (statfs("/", &st) == 0) free_gb = (int)((uint64_t)st.f_bavail * st.f_bsize / 1000000000ull);
+    snprintf(line, sizeof line, "%d\t%d\t%d\t%d\t%d\t0\t%d\n", cpu_pct, mem_pct, disk_pct, battery, charging, free_gb);
     return copy_out(buf, cap, [NSString stringWithUTF8String:line]);
 }
 

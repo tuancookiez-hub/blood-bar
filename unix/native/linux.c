@@ -521,3 +521,7 @@ int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap) { (void)
 int bb_notes(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
 int bb_mail(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
 int bb_limits(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+void bb_block(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double bw, double bh, double round, uint32_t color) { (void)rgba; (void)rn; (void)w; (void)h; (void)x; (void)y; (void)bw; (void)bh; (void)round; (void)color; }
+void bb_line(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x0, double y0, double x1, double y1, double thick, uint32_t color) { (void)rgba; (void)rn; (void)w; (void)h; (void)x0; (void)y0; (void)x1; (void)y1; (void)thick; (void)color; }
+void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double size, uint32_t color, int32_t kind) { (void)rgba; (void)rn; (void)w; (void)h; (void)x; (void)y; (void)size; (void)color; (void)kind; }
+void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, const uint8_t *path, uint64_t n) { (void)rgba; (void)rn; (void)w; (void)h; (void)x; (void)y; (void)size; (void)path; (void)n; }
