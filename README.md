@@ -8,7 +8,7 @@
 **Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
 Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it ink, mercury, honey, lava, water or clear glass.
 
-One file of 3.2 MB. Free, open source, and it only goes online if you switch on the weather or the lyrics.
+One file of 3.3 MB. Free, open source, and it only goes online if you switch on the weather or the lyrics.
 
 [Get it](#get-it) · [What it does](#what-it-does) · [Make it yours](#make-it-yours) · [Your taskbar comes back](#your-taskbar-comes-back) · [Local only](#local-only) · [Numbers](#numbers) · [Build it](#build-it) · [Not done yet](#not-done-yet) · [Credits](#credits)
 

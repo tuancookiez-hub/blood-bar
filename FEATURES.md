@@ -178,7 +178,8 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 | Done | Feature |
 |---|---|
 | [~] | Nine languages (English, Chinese, Spanish, Portuguese, German, French, Japanese, Korean, Russian) for onboarding, settings, taskbar menus, quick settings, system and usage panels, Start search, clipboard history, weather and timers |
-| [~] | Seven themes: blood, ink, mercury, honey, lava, water and glass. Each liquid moves at its own pace |
+| [~] | Seven themes: blood, ink, mercury, honey, lava, water and glass. Each liquid has a behaviour of its own: waves on water, a crust on lava, beads of mercury, threads of honey, wisps of ink |
+| [~] | Glass in five tints |
 | [~] | Graphics card: how busy it is, its memory and the apps that use it most; off at first |
 | [~] | Stopwatch with laps, beside the clock |
 | [~] | Lyrics of the song from lrclib.net, off at first |

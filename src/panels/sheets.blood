@@ -53,7 +53,7 @@ priv fn show_sheet(mut b: Bar, move s: Sheet) needs { Os, Com, Shell, std.Unsafe
     b.stale = true
     arrange(mut b)
 }
-priv fn shut(mut b: Bar) needs { Os, Com, std.Unsafe } { thumbs_hide(mut b); b.goo.open.to = 0.0; if b.sheet.which is .Switch { b.goo.open.put(0.0); b.goo.open.to = 0.0; b.s.open_up(false) }; if b.goo.flesh { b.goo.open.w = 20.0 }; b.goo.side.to = 0.0; b.goo.side.w = 16.0; b.hover = .None; b.stale = true; arrange(mut b) }
+priv fn shut(mut b: Bar) needs { Os, Com, std.Unsafe } { thumbs_hide(mut b); b.lang_open = false; b.goo.open.to = 0.0; if b.sheet.which is .Switch { b.goo.open.put(0.0); b.goo.open.to = 0.0; b.s.open_up(false) }; if b.goo.flesh { b.goo.open.w = 20.0 }; b.goo.side.to = 0.0; b.goo.side.w = 16.0; b.hover = .None; b.stale = true; arrange(mut b) }
 
 /// Where the second panel lies, beside the first one, and where it grows from.
 priv fn side_place(b: Bar) -> Growth {
