@@ -5,6 +5,17 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/release.yml'
+      - '.github/workflows/ci.yml'
+      - 'unix/linux/**'
+      - 'unix/macos/**'
+      - 'tools/install-blood.sh'
+      - 'tools/install-blood.ps1'
+      - 'b.ps1'
+      - 'package.blood'
+      - 'unix/package.blood'
 
 permissions:
   contents: write
@@ -31,7 +42,6 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item dist\bloodbar.exe dist\bloodbar.exe -Force
           Compress-Archive -Path dist\bloodbar.exe -DestinationPath dist\BloodBar-windows-x64.zip -Force
       - uses: actions/upload-artifact@v4
         with:

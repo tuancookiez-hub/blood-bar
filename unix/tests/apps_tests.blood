@@ -15,7 +15,7 @@ test "installed apps and fuzzy search" {
 }
 
 test "pins stay in front of running apps" {
-    let store = Store { home: "", pins: ["/Applications/Safari.app"], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true }
+    let store = Store { home: "", pins: ["/Applications/Safari.app"], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true, welcomed: true }
     let running = parse_apps("9\t1\tFinder\t/System/Library/CoreServices/Finder.app\n")
     let installed = parse_installed("Safari\t/Applications/Safari.app\n")
     let bar = merge_bar(running, installed, store)
