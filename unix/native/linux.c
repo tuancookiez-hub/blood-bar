@@ -514,3 +514,10 @@ int bb_stats(uint8_t *buf, uint64_t cap) {
     return (int)strlen((char *)buf);
 }
 int bb_power(int32_t op) { (void)op; return -1; }
+int bb_media(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_media_cmd(int32_t op) { (void)op; return -1; }
+int bb_fetch(const uint8_t *url, uint64_t n, const uint8_t *path, uint64_t pn) { (void)url; (void)n; (void)path; (void)pn; return -1; }
+int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap) { (void)q; (void)n; if (buf && cap) buf[0] = 0; return 0; }
+int bb_notes(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_mail(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_limits(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }

@@ -6,10 +6,10 @@ Package {
     ffi: Ffi {
         symbols: ["bb_*"]
         macos: Link {
-            c_sources: ["native/mac.m", "native/paint.c"]
+            c_sources: ["native/mac.m", "native/more.m", "native/paint.c"]
             include_dirs: ["native"]
             c_flags: ["-fobjc-arc", "-O2", "-std=gnu11"]
-            frameworks: ["Cocoa", "AppKit", "CoreGraphics", "CoreAudio", "CoreWLAN", "IOKit"]
+            frameworks: ["Cocoa", "AppKit", "CoreGraphics", "CoreAudio", "CoreWLAN", "IOKit", "IOBluetooth", "ScreenCaptureKit", "UserNotifications"]
         }
         linux: Link {
             c_sources: ["native/linux.c", "native/paint.c"]

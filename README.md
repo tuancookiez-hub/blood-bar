@@ -145,9 +145,9 @@ blood build --release -o ../dist/bloodbar
 ../dist/bloodbar
 ```
 
-The bar sits above the Dock. Start lists installed apps, icons pin and launch, hover can show a window preview, the clock opens the date, Tray lists menu-bar apps, and the stats island shows processor and memory. Right-click opens settings, including hiding the Dock. `Cmd+Tab` is the window switcher when Accessibility is granted. `Cmd+Shift+V` opens the clipboard. `--shot FILE` draws a few frames and writes a PPM.
+The bar sits above the Dock. Start lists installed apps and, when you type, Spotlight files and System Settings. Icons pin and launch. Hover shows a window preview. The clock opens the date, weather, mail, notifications and AI limits. Music reads Music or Spotify. Tray lists menu-bar apps, and the stats island shows processor and memory. Right-click opens settings, including hiding the Dock. `Cmd+Tab` is the window switcher when Accessibility is granted. `Cmd+Shift+V` opens the clipboard. `--shot FILE` draws a few frames and writes a PPM. `unix/macos/bundle.sh` builds `BloodBar.app` with the Bluetooth, Screen Recording and Apple Events usage strings.
 
-Grant **Accessibility** for the switcher, and **Screen Recording** for live previews. The native calls are listed in [unix/NATIVE.md](unix/NATIVE.md).
+Grant **Accessibility** for the switcher, **Screen Recording** for live previews, **Bluetooth** for device names, and allow Apple Events for Music, Spotify and Mail. The native calls are listed in [unix/NATIVE.md](unix/NATIVE.md).
 
 ### Linux
 
@@ -174,16 +174,19 @@ On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in
 | Open apps and windows | yes | yes | yes, EWMH client list |
 | Switch or launch an app | yes | yes | switch yes; launch is a path only |
 | Clock and date | yes | yes | yes |
-| Start / app list | yes, with search | installed apps, type to filter | stub until Linux fills `bb_installed` |
+| Start / app list | yes, with search | apps, Spotlight files, and settings | stub until Linux fills `bb_installed` |
 | Tray / menu bar | Windows tray icons | own status item, accessory apps listed | stub |
 | Replace the system bar | yes, with a guard | setting hides the Dock and restores it on quit | X11 dock and strut |
 | Pins | yes | yes, kept in Application Support | stub files ready |
-| Live window previews | yes | yes, needs Screen Recording | stub |
+| Live window previews | yes | yes, Screen Recording or `screencapture -l` | stub |
 | Window switcher | Alt+Tab | Cmd+Tab, needs Accessibility | stub |
 | Clipboard history | yes | text history and paste | stub |
-| Quick settings | volume, brightness, Wi-Fi, Bluetooth, dark | volume, brightness, Wi-Fi power and name, dark mode | stub |
+| Quick settings | volume, brightness, Wi-Fi, Bluetooth, dark | volume, brightness, Wi-Fi, Bluetooth, dark mode | stub |
 | System stats | yes | processor, memory, disk, battery | stub |
-| Music, weather, mail, AI limits | yes | not yet | not yet |
+| Music | Windows media session | Music and Spotify, play/pause/next/prev | stub |
+| Weather | Open-Meteo, off until wanted | Open-Meteo via curl, off until wanted | stub |
+| Mail and notifications | Windows notification list | Mail unread count; notification store if readable | stub |
+| AI limits | Claude `~/.claude.json`, Codex, `limits.json` | Claude `~/.claude.json` | stub |
 | Direct3D liquid shader | yes | software picture of the same field | software picture of the same field |
 
 | Where | What |

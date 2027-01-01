@@ -336,23 +336,7 @@ int bb_close_window(int32_t wid) {
     return bb_activate_window(wid);
 }
 
-int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
-    if (!rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;
-    memset(rgba, 0, (size_t)w * (size_t)h * 4);
-    typedef CGImageRef (*WinImageFn)(CGRect, uint32_t, uint32_t, uint32_t);
-    WinImageFn grab = (WinImageFn)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
-    CGImageRef img = grab ? grab(CGRectNull, 1u << 3, (uint32_t)wid, 1u) : NULL;
-    if (!img) return -1;
-    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
-    CGContextRef ctx = CGBitmapContextCreate(rgba, w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
-    if (ctx) {
-        CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), img);
-        CGContextRelease(ctx);
-    }
-    CGColorSpaceRelease(cs);
-    CGImageRelease(img);
-    return 0;
-}
+/* bb_preview lives in more.m */
 
 int bb_tray(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 2) return 0;
@@ -500,11 +484,7 @@ int bb_wifi_power(int32_t on) {
     return [[CWWiFiClient sharedWiFiClient].interface setPower:on ? YES : NO error:&err] ? 0 : -1;
 }
 
-int bb_bt(uint8_t *buf, uint64_t cap) {
-    if (!buf || cap < 2) return 0;
-    /* IOBluetoothHostController can block this process on this Mac. Report unknown until a later pass. */
-    return copy_out(buf, cap, @"?\n");
-}
+/* bb_bt lives in more.m */
 
 int bb_bt_power(int32_t on) {
     (void)on;

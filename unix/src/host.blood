@@ -48,6 +48,24 @@ pub extern service Host {
     fn stats(mut buf: [u8]) -> i32 = "bb_stats";
     fn power(op: i32) -> i32 = "bb_power";
     fn blit(mut dst: [u8], dw: i32, dh: i32, src: [u8], sw: i32, sh: i32, x: i32, y: i32) = "bb_blit";
+    fn media(mut buf: [u8]) -> i32 = "bb_media";
+    fn media_cmd(op: i32) -> i32 = "bb_media_cmd";
+    fn fetch(url: [u8], path: [u8]) -> i32 = "bb_fetch";
+    fn search(q: [u8], mut buf: [u8]) -> i32 = "bb_search";
+    fn notes(mut buf: [u8]) -> i32 = "bb_notes";
+    fn mail(mut buf: [u8]) -> i32 = "bb_mail";
+    fn limits(mut buf: [u8]) -> i32 = "bb_limits";
+}
+
+pub fn host_list(kind: str) -> str needs { Host } {
+    let buf = Vec.filled<u8>(16384, 0u8)
+    let n = if kind == "media" { Host.media(mut buf) } else if kind == "notes" { Host.notes(mut buf) } else if kind == "mail" { Host.mail(mut buf) } else if kind == "limits" { Host.limits(mut buf) } else { 0i32 }
+    host_text(buf, n)
+}
+
+pub fn host_search(q: str) -> str needs { Host } {
+    let buf = Vec.filled<u8>(8192, 0u8)
+    host_text(buf, Host.search(bytes_of(q).view_of(), mut buf))
 }
 
 priv const MOVE: i32 = 1

@@ -54,14 +54,23 @@ Text lists are UTF-8 lines, fields separated by tabs, written into a caller buff
 | `bb_dark_get` / `bb_dark_set` | Dark appearance |
 | `bb_stats` | `cpu, mem, disk, battery, charging, net` as numbers |
 | `bb_power(op)` | 1 lock, 2 sleep, 3 log out |
+| `bb_media` | `title, artist, playing, app` from Music or Spotify |
+| `bb_media_cmd(op)` | 1 play/pause, 2 next, 3 previous |
+| `bb_fetch(url, path)` | curl to open-meteo only, writes a file |
+| `bb_search(query)` | Spotlight files: `name, path` |
+| `bb_notes` | notification store, if readable |
+| `bb_mail` | Mail unread count and subjects |
+| `bb_limits` | Claude Code `~/.claude.json` slices |
 
 ## Permissions on macOS
 
 - **Accessibility:** the Cmd+Tab switcher (`CGEventTap`) and raising some windows.
 - **Screen Recording:** live window previews (`CGWindowListCreateImage`).
-- **Bluetooth:** listing devices on recent macOS.
+- **Bluetooth:** listing devices on recent macOS. Run `unix/macos/bundle.sh` so the app has `NSBluetoothAlwaysUsageDescription`.
+- **Apple Events:** Music, Spotify and Mail.
+- **Full Disk Access:** the notification store under `~/Library/Group Containers/group.com.apple.usernotifications`.
 
-Without those grants the bar still runs. Previews stay empty, and the switcher does not steal Cmd+Tab.
+Without those grants the bar still runs. Previews fall back to `screencapture -l`, and the switcher does not steal Cmd+Tab.
 
 ## What macOS cannot do
 

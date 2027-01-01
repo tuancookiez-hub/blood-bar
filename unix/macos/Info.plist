@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>org.bloodbar.BloodBar</string>
+  <key>CFBundleName</key>
+  <string>Blood Bar</string>
+  <key>CFBundleExecutable</key>
+  <string>bloodbar</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSBluetoothAlwaysUsageDescription</key>
+  <string>Blood Bar lists paired Bluetooth devices in quick settings.</string>
+  <key>NSBluetoothPeripheralUsageDescription</key>
+  <string>Blood Bar lists paired Bluetooth devices in quick settings.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>Blood Bar shows live window previews when you hover an app.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Blood Bar reads and controls Music, Spotify, and Mail.</string>
+</dict>
+</plist>

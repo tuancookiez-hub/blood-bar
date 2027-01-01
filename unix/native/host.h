@@ -51,4 +51,12 @@ int bb_stats(uint8_t *buf, uint64_t cap);
 int bb_power(int32_t op);
 void bb_blit(uint8_t *dst, uint64_t dn, int32_t dw, int32_t dh, const uint8_t *src, uint64_t sn, int32_t sw, int32_t sh, int32_t x, int32_t y);
 
+int bb_media(uint8_t *buf, uint64_t cap);
+int bb_media_cmd(int32_t op);
+int bb_fetch(const uint8_t *url, uint64_t n, const uint8_t *path, uint64_t pn);
+int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap);
+int bb_notes(uint8_t *buf, uint64_t cap);
+int bb_mail(uint8_t *buf, uint64_t cap);
+int bb_limits(uint8_t *buf, uint64_t cap);
+
 #endif

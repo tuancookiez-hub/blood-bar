@@ -18,6 +18,9 @@ priv const PANEL_MENU: i32 = 6
 priv const PANEL_STATS: i32 = 7
 priv const PANEL_TRAY: i32 = 8
 priv const PANEL_SET: i32 = 9
+priv const PANEL_MUSIC: i32 = 10
+priv const PANEL_MAIL: i32 = 11
+priv const PANEL_NOTE: i32 = 12
 
 priv struct Bar {
     goo: Goo, fluid: Fluid, waves: Waves
@@ -30,6 +33,7 @@ priv struct Bar {
     last: f64, listed: f64, clip_seq: i32
     stats: str, wifi: str, bt: str
     vol: i32, bright: i32
+    song: str, mail: str, notes: str, limits: str, weather: str, files: str
 }
 
 priv fn layout(mut b: Bar) {
@@ -117,6 +121,9 @@ priv fn write_at(mut b: Bar, x: i32, y: i32, text: str, color: u32) needs { Host
 priv fn draw(mut b: Bar) needs { Host } {
     b.g = pack(b)
     Host.paint(mut b.rgba, b.w, b.h, b.g.view_of())
+    if b.hover >= 0i64 && b.store.previews {
+        Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, 240i32, 280i32)
+    }
     let bone = 0xffefe6dcu32
     let dim = 0xffb9a7a0u32
     write_at(mut b, (b.goo.blobs[0].x - 20.0).to_i32(), (b.goo.y - 4.0).to_i32(), "Start", bone)
@@ -158,10 +165,17 @@ priv fn draw(mut b: Bar) needs { Host } {
         let shown: u64 = 0
         for a in b.installed {
             if !fuzzy(a.name, b.query) { continue }
-            if shown > 10 { break }
+            if shown > 6 { break }
             write_at(mut b, 28i32, top.to_i32() + 28i32 + (shown * 16).to_i32(), a.name, if shown.to_i64() == b.pick { bone } else { dim })
             shown += 1
         }
+        for line in b.files.lines() {
+            if shown > 10 { break }
+            let f = line.split("\t")
+            if f.len() > 0 { write_at(mut b, 28i32, top.to_i32() + 28i32 + (shown * 16).to_i32(), "File  ${f[0]}", dim) }
+            shown += 1
+        }
+        if fuzzy("Bluetooth settings", b.query) || b.query == "" { write_at(mut b, 28i32, top.to_i32() + 168i32, "Settings: Bluetooth, Display, Sound", dim) }
         write_at(mut b, 28i32, top.to_i32() + 190i32, "Power: lock  sleep", dim)
     }
     if b.panel == PANEL_CLOCK {
@@ -171,6 +185,33 @@ priv fn draw(mut b: Bar) needs { Host } {
         write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 48i32, "Timer  Stopwatch", dim)
         let bat = if st.len() > 3 { st[3].clone() } else { "-1" }
         write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 68i32, "Battery $bat", dim)
+        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 88i32, if b.weather == "" { "Weather off" } else { b.weather }, dim)
+        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 108i32, "Mail  Notices  Limits", dim)
+    }
+    if b.panel == PANEL_MUSIC {
+        draw_panel_back(mut b, b.w.to_f64() / 2.0 - 160.0, top, 320.0, 90.0)
+        let bits = b.song.split("\t")
+        let title = if bits.len() > 0 && bits[0] != "" { bits[0].clone() } else { "Nothing playing" }
+        let artist = if bits.len() > 1 { bits[1].clone() } else { "" }
+        write_at(mut b, (b.w.to_f64() / 2.0 - 148.0).to_i32(), top.to_i32() + 8i32, title, bone)
+        write_at(mut b, (b.w.to_f64() / 2.0 - 148.0).to_i32(), top.to_i32() + 22i32, artist, dim)
+        write_at(mut b, (b.w.to_f64() / 2.0 - 148.0).to_i32(), top.to_i32() + 36i32, "Prev   Play   Next", dim)
+    }
+    if b.panel == PANEL_MAIL {
+        draw_panel_back(mut b, 40.0, top, 300.0, 160.0)
+        write_at(mut b, 52i32, top.to_i32() + 8i32, "Mail", bone)
+        let row: u64 = 0
+        for line in b.mail.lines() {
+            if row > 6 { break }
+            write_at(mut b, 52i32, top.to_i32() + 28i32 + (row * 16).to_i32(), line, dim)
+            row += 1
+        }
+    }
+    if b.panel == PANEL_NOTE {
+        draw_panel_back(mut b, 40.0, top, 320.0, 120.0)
+        write_at(mut b, 52i32, top.to_i32() + 8i32, "Notifications", bone)
+        write_at(mut b, 52i32, top.to_i32() + 28i32, b.notes, dim)
+        write_at(mut b, 52i32, top.to_i32() + 56i32, b.limits, dim)
     }
     if b.panel == PANEL_QUICK {
         draw_panel_back(mut b, b.w.to_f64() - 280.0, top, 260.0, 210.0)
@@ -246,6 +287,14 @@ priv fn refresh(mut b: Bar) needs { Host } {
     layout(mut b)
 }
 
+priv fn look_more(mut b: Bar) needs { Host } {
+    b.song = host_list("media")
+    b.mail = host_list("mail")
+    b.notes = host_list("notes")
+    b.limits = host_list("limits")
+    if b.query != "" { b.files = host_search(b.query) }
+}
+
 priv fn open_app(a: UnixApp) needs { Host } {
     if a.open && a.pid != 0i32 { let _ = Host.activate(a.pid) }
     else if a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()) }
@@ -262,6 +311,12 @@ priv fn click(mut b: Bar) needs { Host } {
             if shown.to_i64() == row { open_app(a); b.panel = PANEL_NONE; return }
             shown += 1
         }
+        for line in b.files.lines() {
+            let f = line.split("\t")
+            if shown.to_i64() == row && f.len() > 1 { let _ = Host.launch(bytes_of(f[1]).view_of()); b.panel = PANEL_NONE; return }
+            shown += 1
+        }
+        if b.py > top + 160.0 && b.py < top + 180.0 { let _ = Host.launch(bytes_of("/System/Applications/System Settings.app").view_of()) }
         return
     }
     if b.panel == PANEL_CLIP {
@@ -321,6 +376,19 @@ priv fn click(mut b: Bar) needs { Host } {
     if in_blob(b, 1, b.px, b.py) { b.panel = if b.panel == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
     if in_blob(b, 3, b.px, b.py) { b.panel = if b.panel == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
     if in_blob(b, 4, b.px, b.py) { b.panel = if b.panel == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
+    if b.panel == PANEL_CLOCK {
+        let top = panel_top(b)
+        if b.py > top + 80.0 && b.py < top + 100.0 { b.panel = PANEL_MAIL; look_more(mut b); return }
+        if b.py > top + 100.0 { b.panel = PANEL_NOTE; look_more(mut b); return }
+    }
+    if b.panel == PANEL_MUSIC {
+        let _ = Host.media_cmd(1i32)
+        return
+    }
+    if b.py < b.goo.y - HALF - 4.0 && b.px > b.w.to_f64() / 2.0 - 80.0 && b.px < b.w.to_f64() / 2.0 + 80.0 && b.song != "" {
+        b.panel = PANEL_MUSIC
+        return
+    }
     if b.hover >= 0i64 {
         let i = b.hover.to_u64()
         if i < b.apps.len() { open_app(b.apps[i].clone()) }
@@ -340,7 +408,7 @@ pub fn main() -> u8 {
             for w in wins { std.sys.Stdio.eprintln("win\t${w.id}\t${w.title}") }
             return 0u8
         }
-        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings"]
+        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings", "--music", "--mail", "--notes", "--weather", "--preview"]
         for a in args { if !known.contains(a) && !a.starts_with("--shot=") && !a.starts_with("--frames=") { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
         let w: i32 = 0
         let h: i32 = 0
@@ -356,6 +424,7 @@ pub fn main() -> u8 {
             rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], thumb: Vec.filled<u8>(160 * 90 * 4, 0u8)
             last: Host.now(), listed: 0.0, clip_seq: Host.clip_seq()
             stats: "", wifi: "", bt: "", vol: 0i32, bright: 0i32
+            song: "", mail: "", notes: "", limits: "", weather: "", files: ""
         }
         refresh(mut b)
         let seed = Vec.filled<u8>(8192, 0u8)
@@ -372,6 +441,22 @@ pub fn main() -> u8 {
         if args.contains("--clip") { b.panel = PANEL_CLIP }
         if args.contains("--switch") { b.panel = PANEL_SWITCH; b.wins = read_windows() }
         if args.contains("--settings") { b.panel = PANEL_SET }
+        if args.contains("--music") { b.panel = PANEL_MUSIC; look_more(mut b) }
+        if args.contains("--mail") { b.panel = PANEL_MAIL; look_more(mut b) }
+        if args.contains("--notes") { b.panel = PANEL_NOTE; look_more(mut b) }
+        if args.contains("--preview") && b.wins.len() > 0 {
+            let _ = Host.preview(b.wins[0].id, mut b.thumb, 160i32, 90i32)
+            b.hover = 0i64
+        }
+        if args.contains("--weather") {
+            b.panel = PANEL_CLOCK
+            let dest = "${b.store.home}/weather.json"
+            let url = "https://api.open-meteo.com/v1/forecast?latitude=37.77&longitude=-122.42&current_weather=true"
+            if Host.fetch(bytes_of(url).view_of(), bytes_of(dest).view_of()) == 0i32 {
+                let raw = host_read(dest)
+                b.weather = if raw.contains("temperature") { "Weather updated" } else { "Weather unread" }
+            }
+        }
         let frames: u64 = 0
         loop {
             let kind: i32 = 0
@@ -394,7 +479,8 @@ pub fn main() -> u8 {
                 if kind == STARTKEY { b.panel = PANEL_START }
                 if kind == CLIPKEY { b.panel = PANEL_CLIP }
                 if kind == KEY && b.panel == PANEL_START {
-                    if key == 51i32 && b.query.len() > 0 { b.query = b.query[0..b.query.len() - 1].clone() }
+                    if key == 51i32 && b.query.len() > 0 { b.query = b.query[0..b.query.floor_char_boundary(b.query.len() - 1)].clone() }
+                    if b.query != "" { b.files = host_search(b.query) }
                 }
                 if kind == WHEEL && b.panel == PANEL_QUICK {
                     b.vol = std.num.clamp(b.vol + key, 0i32, 100i32)
@@ -430,7 +516,7 @@ pub fn main() -> u8 {
             let md: i32 = 0
             Host.pointer(mut mx, mut my, mut md)
             b.px = mx; b.py = my
-            b.hover = hit_app(b, b.px, b.py)
+            if !args.contains("--preview") { b.hover = hit_app(b, b.px, b.py) }
             if md != 0i32 && !b.down {
                 b.down = true
                 b.goo.pulse(b.px, 1.0)
