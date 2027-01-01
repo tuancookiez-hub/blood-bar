@@ -2,6 +2,7 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreBluetooth/CoreBluetooth.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <sqlite3.h>
 #import <CoreAudio/CoreAudio.h>
 #import <CoreWLAN/CoreWLAN.h>
 #import <IOKit/ps/IOPowerSources.h>
@@ -69,6 +70,7 @@ static void permit_forget(void) {
 }
 
 static int bluetooth_state(void);
+static void bluetooth_poll(void);
 
 @interface BBRadioWatch : NSObject <CBCentralManagerDelegate>
 @end
@@ -81,15 +83,70 @@ static int bluetooth_state(void);
 }
 @end
 
+static NSString *bt_flag_path(void) {
+    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/BloodBar"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return [dir stringByAppendingPathComponent:@"bluetooth.txt"];
+}
+
+static int bt_flag_read(void) {
+    NSString *text = [NSString stringWithContentsOfFile:bt_flag_path() encoding:NSUTF8StringEncoding error:nil];
+    if ([text hasPrefix:@"yes"]) return 1;
+    if ([text hasPrefix:@"no"]) return -1;
+    return 0;
+}
+
+static void bt_flag_write(int state) {
+    if (state == 0) return;
+    NSString *text = state > 0 ? @"yes\n" : @"no\n";
+    [text writeToFile:bt_flag_path() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+static int bt_tcc_state(void) {
+    /* CBManager.authorization can stay NotDetermined after the grant on some
+       Macs. The user TCC row still records BluetoothAlways, and reading it
+       does not present the prompt. */
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/com.apple.TCC/TCC.db"];
+    sqlite3 *db = NULL;
+    if (sqlite3_open_v2(path.fileSystemRepresentation, &db, SQLITE_OPEN_READONLY, NULL) != SQLITE_OK) {
+        if (db) sqlite3_close(db);
+        return 0;
+    }
+    sqlite3_stmt *stmt = NULL;
+    int state = 0;
+    if (sqlite3_prepare_v2(db, "SELECT auth_value FROM access WHERE client=? AND service='kTCCServiceBluetoothAlways' ORDER BY last_modified DESC LIMIT 1", -1, &stmt, NULL) == SQLITE_OK) {
+        sqlite3_bind_text(stmt, 1, "org.bloodbar.BloodBar", -1, SQLITE_STATIC);
+        if (sqlite3_step(stmt) == SQLITE_ROW) {
+            int value = sqlite3_column_int(stmt, 0);
+            if (value == 2) state = 1;
+            else if (value == 0) state = -1;
+        }
+    }
+    if (stmt) sqlite3_finalize(stmt);
+    sqlite3_close(db);
+    return state;
+}
+
+static int bluetooth_answered(void) {
+    if (@available(macOS 10.15, *)) {
+        if (CBCentralManager.authorization != CBManagerAuthorizationNotDetermined) return 1;
+    }
+    if (bt_flag_read() != 0) return 1;
+    if (bt_tcc_state() != 0) return 1;
+    return 0;
+}
+
 static void bluetooth_listen(void) {
-    if (radio) return;
+    if (radio) {
+        bluetooth_poll();
+        return;
+    }
     /* Creating a manager while authorization is still undecided pops the prompt.
        Listen only after the user has already answered, or when the welcome asks. */
-    if (@available(macOS 10.15, *)) {
-        if (CBCentralManager.authorization == CBManagerAuthorizationNotDetermined) return;
-    }
+    if (!bluetooth_answered()) return;
     radio_watch = [BBRadioWatch new];
     radio = [[CBCentralManager alloc] initWithDelegate:radio_watch queue:nil];
+    bluetooth_poll();
 }
 
 static void bluetooth_ask(void) {
@@ -166,6 +223,7 @@ static void ensure_app(void) {
         (void)note;
         permit_forget();
         bluetooth_listen();
+        bluetooth_poll();
     }];
 }
 
@@ -200,7 +258,8 @@ static void place_window(void) {
     int x = (int)full.origin.x;
     int y = bar_top ? (int)(full.origin.y + full.size.height - height) : (int)vis.origin.y;
     if (dock_hidden) y = bar_top ? (int)(full.origin.y + full.size.height - height) : (int)full.origin.y;
-    [win setFrame:NSMakeRect(x, y, width, height) display:YES];
+    /* display:YES on a still-hidden overlay can flash an empty frame. */
+    [win setFrame:NSMakeRect(x, y, width, height) display:bar_shown ? YES : NO];
     [view setFrame:NSMakeRect(0, 0, width, height)];
     win_scale = [win backingScaleFactor];
     win_w = (int)(width * win_scale);
@@ -244,7 +303,7 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     win = [[NSWindow alloc] initWithContentRect:NSMakeRect(full.origin.x, full.origin.y, full.size.width, 720)
                                       styleMask:NSWindowStyleMaskBorderless
                                         backing:NSBackingStoreBuffered
-                                          defer:NO];
+                                          defer:YES];
     /* Stay invisible from the first moment the window exists. */
     [win setAlphaValue:0];
     [win orderOut:nil];
@@ -450,6 +509,7 @@ int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
         [view display];
         [win displayIfNeeded];
         bar_frame_ready = 1;
+        if (!bar_shown) conceal_bar();
         show_bar();
     }
     return 0;
@@ -540,7 +600,8 @@ int bb_place(int32_t top, int32_t hide_dock) {
         NSDictionary *dock = [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.apple.dock"];
         dock_was = [dock[@"autohide"] boolValue] ? 1 : 0;
         dock_delay_was = dock[@"autohide-delay"] ? [dock[@"autohide-delay"] doubleValue] : 0.5;
-        dock_autohide(1);
+        /* Restarting Dock while it is already hidden flashes a black frame. */
+        if (!(dock_was && dock_delay_was >= 999.0 && !dock_showing())) dock_autohide(1);
         dock_hidden = 1;
         dock_wait_hidden();
     } else if (!hide_dock && dock_hidden) {
@@ -548,6 +609,8 @@ int bb_place(int32_t top, int32_t hide_dock) {
     }
     place_window();
     bar_placed = 1;
+    if (!bar_shown) conceal_bar();
+    show_bar();
     return 0;
 }
 
@@ -901,19 +964,20 @@ int bb_events_ok(void) { return events_state(0) > 0 ? 1 : 0; }
 
 static int bluetooth_state(void) {
     if (@available(macOS 10.15, *)) {
-        /* Class authorization can lag the prompt. The manager's own state updates
-           as soon as the user answers, so prefer that once the manager exists. */
-        if (radio) {
-            if (radio.state == CBManagerStateUnauthorized) return -1;
-            if (radio.state == CBManagerStatePoweredOn || radio.state == CBManagerStatePoweredOff || radio.state == CBManagerStateResetting || radio.state == CBManagerStateUnsupported) {
-                if (CBCentralManager.authorization != CBManagerAuthorizationNotDetermined) return CBCentralManager.authorization == CBManagerAuthorizationAllowedAlways ? 1 : -1;
-                return 1;
-            }
-        }
+        /* Welcome status follows CBManager.authorization. After the prompt the
+           class value can lag, so the manager and the saved grant fill in. */
         CBManagerAuthorization auth = CBCentralManager.authorization;
-        if (auth == CBManagerAuthorizationAllowedAlways) return 1;
-        if (auth == CBManagerAuthorizationDenied || auth == CBManagerAuthorizationRestricted) return -1;
-        return 0;
+        int result = 0;
+        if (auth == CBManagerAuthorizationAllowedAlways) result = 1;
+        else if (auth == CBManagerAuthorizationDenied || auth == CBManagerAuthorizationRestricted) result = -1;
+        else if (radio) {
+            if (radio.state == CBManagerStateUnauthorized) result = -1;
+            else if (radio.state == CBManagerStatePoweredOn || radio.state == CBManagerStatePoweredOff || radio.state == CBManagerStateResetting || radio.state == CBManagerStateUnsupported) result = 1;
+        }
+        if (result == 0) result = bt_tcc_state();
+        if (result == 0) result = bt_flag_read();
+        if (result != 0) bt_flag_write(result);
+        return result;
     }
     return 1;
 }
@@ -922,7 +986,9 @@ int bb_permit(uint8_t *buf, uint64_t cap) {
     if (AXIsProcessTrusted() && !tap) install_tap();
     bluetooth_poll();
     bluetooth_listen();
-    if (permit_cache[0] && bb_now() - permit_at < 0.4) return copy_out(buf, cap, [NSString stringWithUTF8String:permit_cache]);
+    /* Drop a cached welcome line as soon as Bluetooth changes, including while
+       the prompt is still open, so Allow can flip the row on the next frame. */
+    if (bluetooth_state() == bt_seen && bluetooth_state() != 0 && permit_cache[0] && bb_now() - permit_at < 0.4) return copy_out(buf, cap, [NSString stringWithUTF8String:permit_cache]);
     int access = AXIsProcessTrusted() ? 1 : 0;
     int screen = CGPreflightScreenCaptureAccess() ? 1 : 0;
     snprintf(permit_cache, sizeof permit_cache, "os\tmac\naccessibility\t%s\nscreen\t%s\nevents\t%s\nbluetooth\t%s\n",

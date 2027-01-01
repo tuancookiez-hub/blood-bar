@@ -29,7 +29,7 @@ priv struct Bar {
     store: Store
     w: i32, h: i32, scale: f64
     px: f64, py: f64, down: bool, right: bool
-    hover: i64, panel: i32, query: str, pick: i64, menu_app: i64, page: i64, welcome_step: i64, mac: bool, leaving: bool, welcome_away: bool, screen_asked: bool, pending_ask: i32, pending_open: i32
+    hover: i64, panel: i32, query: str, pick: i64, menu_app: i64, page: i64, welcome_step: i64, mac: bool, leaving: bool, welcome_away: bool, screen_asked: bool, pending_ask: i32, pending_open: i32, shown: bool
     rgba: Vec<u8>, g: Vec<f32>, thumb: Vec<u8>
     last: f64, listed: f64, clip_seq: i32
     stats: str, wifi: str, bt: str
@@ -141,7 +141,7 @@ priv fn panel_of(b: Bar) -> Panel needs { Host } {
 
 // The liquid panel stays shut until it is large enough for its contents.
 priv fn panel_ready(b: Bar) -> bool {
-    b.panel == PANEL_NONE || b.panel == PANEL_WELCOME || b.goo.open.x >= 0.86
+    b.panel == PANEL_NONE || b.goo.open.x >= 0.86
 }
 
 priv fn pack(b: Bar) -> Vec<f32> needs { Host } {
@@ -378,7 +378,8 @@ priv fn draw(mut b: Bar) needs { Host } {
     }
     // Draw the panel only once it can hold its contents, so an empty red square never appears.
     if !panel_ready(b) {
-        let _ = Host.present(b.rgba.view_of(), b.w, b.h)
+        // Keep the window hidden until the first complete frame, including the welcome.
+        if b.shown { let _ = Host.present(b.rgba.view_of(), b.w, b.h) }
         return
     }
     if b.panel == PANEL_START {
@@ -858,6 +859,7 @@ priv fn draw(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_WELCOME { draw_welcome(mut b, bone, dim, red) }
     let _ = Host.present(b.rgba.view_of(), b.w, b.h)
+    b.shown = true
 }
 
 priv fn permit_text() -> str needs { Host } {
@@ -1289,7 +1291,7 @@ pub fn main() -> u8 {
             goo: Goo.new(h.to_f64() - 56.0), fluid: Fluid.new(w.to_f64() / 2.0, h.to_f64() - 80.0), waves: Waves.new()
             apps: [], installed: [], wins: [], tray: [], tray_icons: [], store
             w, h, scale, px: -9.0, py: -9.0, down: false, right: false
-            hover: -1i64, panel: PANEL_NONE, query: "", pick: 0i64, menu_app: -1i64, page: 0i64, welcome_step: 0i64, mac: true, leaving: false, welcome_away: false, screen_asked: false, pending_ask: 0i32, pending_open: 0i32
+            hover: -1i64, panel: PANEL_NONE, query: "", pick: 0i64, menu_app: -1i64, page: 0i64, welcome_step: 0i64, mac: true, leaving: false, welcome_away: false, screen_asked: false, pending_ask: 0i32, pending_open: 0i32, shown: false
             rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], thumb: Vec.filled<u8>(220 * 124 * 4, 0u8)
             last: Host.now(), listed: 0.0, clip_seq: Host.clip_seq()
             stats: "", wifi: "", bt: "", vol: 0i32, bright: 0i32

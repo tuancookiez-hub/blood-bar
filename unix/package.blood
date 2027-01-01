@@ -10,6 +10,7 @@ Package {
             include_dirs: ["native"]
             c_flags: ["-fobjc-arc", "-O2", "-std=gnu11"]
             frameworks: ["Cocoa", "AppKit", "CoreGraphics", "CoreAudio", "CoreWLAN", "IOKit", "IOBluetooth", "ScreenCaptureKit", "UserNotifications", "Metal", "ApplicationServices", "CoreBluetooth"]
+            libs: ["sqlite3"]
         }
         linux: Link {
             c_sources: ["native/linux.c", "native/linux_apps.c", "native/linux_features.c", "native/linux_wl.c", "native/gpu_linux.c", "native/font_linux.c", "native/draw_linux.c", "native/wlr-layer-shell-unstable-v1-protocol.c", "native/xdg-shell-protocol.c", "native/paint.c", "native/signs_linux.c"]
