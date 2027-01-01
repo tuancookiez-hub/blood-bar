@@ -56,7 +56,7 @@ for shade in ("dark", "light"):
 begin("x motion = quick\n", "--settings"); big_ = lambda: max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1]))
 p = big_(); left = p[2] - 720; click(left + 60, p[1] + 7 + 40 + 15 + 38, 1.5); p = big_(); click(left + 400, p[1] + 7 + 30 + 23, 1.5); q = big_(); ImageGrab.grab(bbox=(left - 10, 200, p[2] + 10, 1000)).save(f"{out}/list.png")
 click(left + 400, q[1] + 7 + 30 + 46 + 34 * 2 + 17, 2); ImageGrab.grab(bbox=(left - 10, 200, p[2] + 10, 1000)).save(f"{out}/list-chosen.png"); say(f"a language is chosen in the settings: {setting('x language')}, {p} {q} {big_()}", setting("x language") == "pt" and big_()[3] - big_()[1] == p[3] - p[1])
-for k in ("en", "zh-cn", "es", "pt", "de", "fr", "ja", "ko", "ru"):
+for k in ("en", "zh-cn", "es", "pt", "de", "fr", "ja", "ko", "ru", "pl"):
     begin(f"x motion = quick\nx language = {k}\n", "--settings"); p = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); right_ = p[2]; left = right_ - 720
     for n in range(12):
         # The first page stands beneath the name of the bar, and each of the others 38 below the one before.

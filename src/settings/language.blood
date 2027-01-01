@@ -548,7 +548,7 @@ priv const UI_ZH: Vec<(str, str)> = [
 priv fn chinese(c: Config) -> bool { c.get("language", "en") == "zh-cn" }
 
 /// The languages, by what stands in the settings and as they call themselves. The first five are in the first row.
-priv const LANGUAGES: Vec<(str, str)> = [("en", "English"), ("zh-cn", "简体中文"), ("es", "Español"), ("pt", "Português"), ("de", "Deutsch"), ("fr", "Français"), ("ja", "日本語"), ("ko", "한국어"), ("ru", "Русский")]
+priv const LANGUAGES: Vec<(str, str)> = [("en", "English"), ("zh-cn", "简体中文"), ("es", "Español"), ("pt", "Português"), ("de", "Deutsch"), ("fr", "Français"), ("ja", "日本語"), ("ko", "한국어"), ("ru", "Русский"), ("pl", "Polski")]
 priv fn language_of(c: Config) -> u64 { let key = c.get("language", "en"); for i in 0..LANGUAGES.len() { if LANGUAGES[i].0 == key { return i } }; 0 }
 priv fn set_language(mut c: Config, index: u64) { if index < LANGUAGES.len() { c.put("language", LANGUAGES[index].0) } }
 
@@ -579,6 +579,7 @@ priv fn ui_date(c: Config, day: i64, month: i64, year: i64) -> str {
     if at == 1 || at == 6 { return "$year年$month月$day日" }
     if at == 7 { return "$year년 $month월 $day일" }
     if at == 8 { return "$day ${MONTHS_RU[(month - 1i64).to_u64()]} $year" }
+    if at == 9 { return "$day ${MONTHS_PL[(month - 1i64).to_u64()]} $year" }
     if at == 2 || at == 3 { return "$day de ${name.lower()} de $year" }
     if at == 4 { return "$day. $name $year" }
     if at == 5 { return "$day ${name.lower()} $year" }
@@ -589,6 +590,7 @@ priv fn ui_month(c: Config, month: i64, year: i64) -> str {
     let at = language_of(c)
     if at == 1 || at == 6 { "$year年$month月" } else if at == 7 { "$year년 $month월" } else { "${ui_label(c, MONTHS[(month - 1i64).to_u64()])} $year" }
 }
+priv const MONTHS_PL: Vec<str> = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"]
 priv const MONTHS_RU: Vec<str> = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]
 /// When a task is due, as task_when says it.
 priv fn ui_when(c: Config, when: str) -> str {

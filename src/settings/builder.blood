@@ -20,7 +20,7 @@ priv const BR_STEPS: str = "Shortcuts|Colours|Islands|Apps|Finish"
 priv const BR_HUE: u64 = BR + 9
 priv const BR_LANGUAGE: u64 = BR + 10
 priv const BR_LANGUAGE_AT: u64 = BR + 40
-priv const BR_GLASS: u64 = BR + 49
+priv const BR_GLASS: u64 = BR + 90
 priv const BR_FIRST_OWN: str = "#FF8C2E"
 priv const BR_ROUNDS: Vec<f64> = [4.0, 14.0, 24.0]
 /// So far above the bar the welcome floats, that the blood can be seen running down from it.

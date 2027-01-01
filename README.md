@@ -59,7 +59,7 @@ The features, and which of them were tried: [FEATURES.md](FEATURES.md).
 
 <h2 id="make-it-yours"><img src="docs/assets/yours.webp" width="100%" alt="Make it yours"></h2>
 
-Nine languages: English, 简体中文, Español, Português, Deutsch, Français, 日本語, 한국어 and Русский. Choose one on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. The seven newest were not yet read by native speakers, and some smaller texts are still in English. Corrections are welcome: the words are in `src/settings/words.blood`.
+Ten languages: English, 简体中文, Español, Português, Deutsch, Français, 日本語, 한국어, Русский and Polski (begun by [@Velosand](https://github.com/Velosand)). Choose one on the first onboarding page or in **Settings → Appearance → Language / 语言**. English is the default. Most of them were not yet read by native speakers, and some smaller texts are still in English. Corrections are welcome: the words are in `src/settings/words.blood`.
 
 The first start puts the bar together with you. Tick an island, and a tendril of blood runs down and forms it. Drag it into any order. To do it again, right-click the bar and choose **Onboarding**.
 

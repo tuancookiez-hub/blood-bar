@@ -24,9 +24,9 @@ priv const SEE_MONTH: u64 = 885
 priv const WALLS_OPEN: u64 = 886
 priv const PICK_EDGE: u64 = 887
 priv const PICK_LANGUAGE: u64 = 888
-/// The nine languages, when their list is open.
+/// The languages, when their list is open. There is room for 40.
 priv const LANGUAGE_AT: u64 = 911
-priv const PICK_GLASS: u64 = 920
+priv const PICK_GLASS: u64 = 951
 priv const OWN_SWITCH: u64 = 889
 priv const LINK_SWITCH: u64 = 890
 priv const OWN_APPS: str = "own apps"
