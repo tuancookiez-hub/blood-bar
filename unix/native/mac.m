@@ -81,6 +81,7 @@ static int append(uint8_t *buf, uint64_t cap, int at, const char *s) {
 }
 
 static int prompt_or_settings_up(void);
+static void dock_keep_hidden(void);
 
 static void place_window(void) {
     if (!win) return;
@@ -179,6 +180,7 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     if (pending_kind) { *kind = pending_kind; *key = pending_key; pending_kind = 0; pending_key = 0; return 1; }
     /* A permission sheet sits under this overlay. Let every click reach it. */
     [win setIgnoresMouseEvents:prompt_or_settings_up() ? YES : NO];
+    dock_keep_hidden();
     if (level_dropped) {
         /* Accessory apps often never become inactive, so waiting for that
            left the welcome stuck behind Finder after Settings closed. */
@@ -319,22 +321,58 @@ int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     return 0;
 }
 
-static void dock_autohide(int hide) {
+static double dock_delay_was = -1;
+static double dock_checked_at;
+
+static void dock_defaults(NSString *key, NSString *flag, NSString *value) {
     NSTask *t = [[NSTask alloc] init];
     t.launchPath = @"/usr/bin/defaults";
-    t.arguments = @[@"write", @"com.apple.dock", @"autohide", @"-bool", hide ? @"true" : @"false"];
+    t.arguments = @[@"write", @"com.apple.dock", key, flag, value];
     [t launch]; [t waitUntilExit];
+}
+
+static void dock_autohide(int hide) {
+    dock_defaults(@"autohide", @"-bool", hide ? @"true" : @"false");
+    /* Autohide alone still slides the Dock up when the pointer hits the bottom edge, including while an app launches. */
+    if (hide) dock_defaults(@"autohide-delay", @"-float", @"1000");
+    else if (dock_delay_was >= 0) dock_defaults(@"autohide-delay", @"-float", [NSString stringWithFormat:@"%.3f", dock_delay_was]);
     NSTask *k = [[NSTask alloc] init];
     k.launchPath = @"/usr/bin/killall";
     k.arguments = @[@"Dock"];
     [k launch]; [k waitUntilExit];
 }
 
+static int dock_showing(void) {
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+    if (!list) return 0;
+    int shown = 0;
+    CFIndex n = CFArrayGetCount(list);
+    for (CFIndex i = 0; i < n; i++) {
+        NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(list, i);
+        if (![info[(id)kCGWindowOwnerName] isEqualToString:@"Dock"]) continue;
+        CGRect bounds = CGRectZero;
+        CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &bounds);
+        /* Dock also owns the full-screen wallpaper. The bar itself is a short strip. */
+        if (bounds.size.height > 40 && bounds.size.height < 180 && bounds.size.width > 200) { shown = 1; break; }
+    }
+    CFRelease(list);
+    return shown;
+}
+
+static void dock_keep_hidden(void) {
+    if (!dock_hidden) return;
+    double now = bb_now();
+    if (now - dock_checked_at < 0.4) return;
+    dock_checked_at = now;
+    if (dock_showing()) dock_autohide(1);
+}
+
 int bb_place(int32_t top, int32_t hide_dock) {
     bar_top = top;
     if (hide_dock && !dock_hidden) {
-        NSString *cur = [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.apple.dock"][@"autohide"];
-        dock_was = [cur boolValue] ? 1 : 0;
+        NSDictionary *dock = [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.apple.dock"];
+        dock_was = [dock[@"autohide"] boolValue] ? 1 : 0;
+        dock_delay_was = dock[@"autohide-delay"] ? [dock[@"autohide-delay"] doubleValue] : 0.5;
         dock_autohide(1);
         dock_hidden = 1;
     } else if (!hide_dock && dock_hidden) {
@@ -673,7 +711,7 @@ static int events_one(NSString *bundle, int ask) {
     OSStatus st = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask ? true : false);
     if (st == noErr) return 1;
     if (st == errAEEventNotPermitted) return -1;
-    /* A closed Music or Mail returns procNotFound. That is not a missing grant. */
+    /* askUserIfNeeded is false here. A closed Music, Spotify, or Mail returns procNotFound: granted, and not running. */
     if (!ask && st == procNotFound) return 1;
     return 0;
 }

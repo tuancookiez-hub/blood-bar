@@ -52,8 +52,10 @@ priv fn layout(mut b: Bar) {
     let bat_now = b.stats.trim().split("\t")
     let clock_w = if bat_now.len() > 3 && bat_now[3] != "-1" { 236.0 } else { 168.0 }
     let tray_w = 118.0
-    let music_w = if b.song != "" && !b.song.starts_with("\t") { 220.0 } else { 48.0 }
-    let limit_w = if b.limits != "" && b.limits != "none\n" { 120.0 } else { 0.0 }
+    // Islands stay quiet until the welcome is finished, so a grant cannot pop a widget over a permission sheet.
+    let settled = b.store.welcomed
+    let music_w = if !settled { 0.0 } else if b.song != "" && !b.song.starts_with("\t") { 220.0 } else { 48.0 }
+    let limit_w = if settled && b.limits != "" && b.limits != "none\n" { 120.0 } else { 0.0 }
     let gaps = (if music_w > 0.0 { 1.0 } else { 0.0 }) + (if limit_w > 0.0 { 1.0 } else { 0.0 }) + 5.0
     let room = wide - 24.0 - disk_w - mem_w - cpu_w - music_w - limit_w - clock_w - tray_w - gap * gaps
     let fit = std.f64.max(2.0, std.f64.floor((room - 10.0 - start_w) / app))
@@ -136,8 +138,20 @@ priv fn in_blob(b: Bar, i: u64, x: f64, y: f64) -> bool {
     std.f64.abs(x - o.x) < o.half && std.f64.abs(y - b.goo.y) < HALF + 4.0
 }
 
+priv fn panel_fade(b: Bar) -> f64 {
+    if b.panel == PANEL_NONE || b.panel == PANEL_WELCOME { return 1.0 }
+    std.f64.clamp((b.goo.open.x - 0.50) / 0.38, 0.0, 1.0)
+}
+
+priv fn fade_ink(color: u32, fade: f64) -> u32 {
+    let alpha = ((color >> 24u32).to_f64() * fade).to_u32()
+    (color & 0x00ffffffu32) | (alpha << 24u32)
+}
+
 priv fn write_at(mut b: Bar, x: i32, y: i32, text: str, color: u32) needs { Host } {
-    Host.text(mut b.rgba, b.w, b.h, x, y, bytes_of(text).view_of(), color)
+    let above = y.to_f64() < (b.goo.y - 28.0) * b.scale
+    let fade = if above { panel_fade(b) } else { 1.0 }
+    Host.text(mut b.rgba, b.w, b.h, x, y, bytes_of(text).view_of(), fade_ink(color, fade))
 }
 
 priv fn draw_switch_row(mut b: Bar, x: f64, y: f64, right: f64, title: str, note: str, on: bool, bone: u32, dim: u32, red: u32) needs { Host } {
@@ -252,7 +266,7 @@ priv fn draw(mut b: Bar) needs { Host } {
     if b.goo.blobs[4].half > 2.0 {
         let bits = b.song.split("\t")
         let title = if bits.len() > 0 { bits[0].clone() } else { "" }
-        if title == "" {
+        if title == "" || !b.store.welcomed {
             Host.sign(mut b.rgba, b.w, b.h, (b.goo.blobs[4].x - 8.0) * s, (y - 10.0) * s, 16.0 * s, bone, 0xE8D6u32)
         } else {
             write_at(mut b, ((b.goo.blobs[4].x - 90.0) * s).to_i32(), ((y - 8.0) * s).to_i32(), title, bone)
@@ -278,8 +292,8 @@ priv fn draw(mut b: Bar) needs { Host } {
     Host.sign(mut b.rgba, b.w, b.h, tx + 22.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE701u32)
     Host.sign(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE767u32)
     Host.sign(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE9E9u32)
-    // Windows waits until the liquid has grown before the panel letters appear.
-    if b.panel != PANEL_NONE && b.goo.open.x < 0.78 {
+    // The empty liquid stays hidden until the panel is wide enough for its contents, then the letters fade in.
+    if b.panel != PANEL_NONE && b.panel != PANEL_WELCOME && b.goo.open.x < 0.50 {
         let _ = Host.present(b.rgba.view_of(), b.w, b.h)
         return
     }
@@ -1068,6 +1082,8 @@ priv fn click(mut b: Bar) needs { Host } {
         }
         return
     }
+    // The welcome steps aside for a permission sheet. Bar panels stay shut until that welcome is finished.
+    if !b.store.welcomed { return }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
         let a = b.apps[b.menu_app.to_u64()].clone()
         let p = panel_of(b)
@@ -1102,10 +1118,20 @@ priv fn click(mut b: Bar) needs { Host } {
         }
     }
     if b.panel == PANEL_MUSIC {
-        if events_ok() { let _ = Host.media_cmd(1i32) }
+        let p = panel_of(b)
+        let left = p.x - p.half + 18.0
+        let top = p.y - p.tall + 16.0
+        if events_ok() && b.py >= top + 84.0 && b.py < top + 116.0 {
+            let knob = ((b.px - left) / 108.0).to_i64()
+            if knob == 0i64 { let _ = Host.media_cmd(3i32) }
+            if knob == 1i64 { let _ = Host.media_cmd(1i32) }
+            if knob == 2i64 { let _ = Host.media_cmd(2i32) }
+        }
         return
     }
-    if b.py < b.goo.y - HALF - 4.0 && b.px > b.w.to_f64() / 2.0 - 80.0 && b.px < b.w.to_f64() / 2.0 + 80.0 && b.song != "" {
+    let song_bits = b.song.split("\t")
+    let song_title = if song_bits.len() > 0 { song_bits[0].clone() } else { "" }
+    if b.py < b.goo.y - HALF - 4.0 && b.px > b.w.to_f64() / 2.0 - 80.0 && b.px < b.w.to_f64() / 2.0 + 80.0 && song_title != "" {
         b.panel = PANEL_MUSIC
         return
     }
@@ -1204,7 +1230,7 @@ pub fn main() -> u8 {
             while Host.poll(mut kind, mut x, mut y, mut key) != 0i32 {
                 if kind == QUIT { Host.restore(); Host.close(); return 0u8 }
                 if kind == LEAVE && b.panel != PANEL_NONE && b.panel != PANEL_WELCOME && b.panel != PANEL_SWITCH { b.panel = PANEL_NONE }
-                if kind == RIGHT && b.panel != PANEL_WELCOME {
+                if kind == RIGHT && b.panel != PANEL_WELCOME && b.store.welcomed {
                     b.px = x / b.scale
                     b.py = y / b.scale
                     b.menu_app = hit_app(b, b.px, b.py)
@@ -1220,8 +1246,8 @@ pub fn main() -> u8 {
                         if b.wins.len() > 0 { b.pick = (b.pick + if key == 1i32 { -1i64 } else { 1i64 } + b.wins.len().to_i64()) % b.wins.len().to_i64() }
                     }
                 }
-                if kind == STARTKEY { b.panel = PANEL_START }
-                if kind == CLIPKEY { b.panel = PANEL_CLIP }
+                if kind == STARTKEY && b.store.welcomed { b.panel = PANEL_START }
+                if kind == CLIPKEY && b.store.welcomed { b.panel = PANEL_CLIP }
                 if kind == DOWN {
                     b.px = x / b.scale; b.py = y / b.scale
                     if !b.down {
@@ -1260,7 +1286,7 @@ pub fn main() -> u8 {
             if now - b.listed > 1.5 {
                 refresh(mut b)
                 let _ = permit_text()
-                if events_ok() { b.song = host_list("media"); layout(mut b) }
+                if b.store.welcomed && events_ok() { b.song = host_list("media"); layout(mut b) }
                 if args.contains("--battery") { b.stats = fake_battery(b.stats); layout(mut b) }
                 b.listed = now
             }
