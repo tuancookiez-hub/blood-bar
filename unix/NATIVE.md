@@ -95,7 +95,7 @@ Text lists are UTF-8 lines, fields separated by tabs, written into a caller buff
 - **Dock:** while Hide the Dock is on, autohide delay stays long so the Dock does not slide up at the bottom edge or during an app launch. The wallpaper window is not treated as the Dock.
 - **Full Disk Access:** the notification store under `~/Library/Group Containers/group.com.apple.usernotifications`.
 
-Without those grants the bar still runs. Previews say that Screen Recording is needed, and the switcher does not steal Cmd+Tab. The music island and other extra islands stay closed until the welcome is finished, including while a permission sheet is up. Panel letters fade in once the liquid is wide enough to hold them.
+Without those grants the bar still runs. Previews say that Screen Recording is needed, and the switcher does not steal Cmd+Tab. The music island and other extra islands stay closed until the welcome is finished, including while a permission sheet is up. A panel stays hidden until it is large enough for its contents, so Start does not flash an empty red square.
 
 ## What macOS cannot do
 

@@ -114,9 +114,15 @@ priv fn panel_of(b: Bar) -> Panel {
     Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
 }
 
+// The liquid panel stays shut until it is large enough for its contents.
+priv fn panel_ready(b: Bar) -> bool {
+    b.panel == PANEL_NONE || b.panel == PANEL_WELCOME || b.goo.open.x >= 0.86
+}
+
 priv fn pack(b: Bar) -> Vec<f32> {
     let g = Vec.filled<f32>(NUMBERS, 0.0f32)
     b.goo.numbers(mut g, panel_of(b))
+    if !panel_ready(b) { g[5] = 0.0f32 }
     g[0] = b.w.to_f32()
     g[1] = b.h.to_f32()
     g[2] = b.scale.to_f32()
@@ -139,8 +145,8 @@ priv fn in_blob(b: Bar, i: u64, x: f64, y: f64) -> bool {
 }
 
 priv fn panel_fade(b: Bar) -> f64 {
-    if b.panel == PANEL_NONE || b.panel == PANEL_WELCOME { return 1.0 }
-    std.f64.clamp((b.goo.open.x - 0.50) / 0.38, 0.0, 1.0)
+    if panel_ready(b) { return 1.0 }
+    0.0
 }
 
 priv fn fade_ink(color: u32, fade: f64) -> u32 {
@@ -292,8 +298,8 @@ priv fn draw(mut b: Bar) needs { Host } {
     Host.sign(mut b.rgba, b.w, b.h, tx + 22.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE701u32)
     Host.sign(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE767u32)
     Host.sign(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE9E9u32)
-    // The empty liquid stays hidden until the panel is wide enough for its contents, then the letters fade in.
-    if b.panel != PANEL_NONE && b.panel != PANEL_WELCOME && b.goo.open.x < 0.50 {
+    // Draw the panel only once it can hold its contents, so an empty red square never appears.
+    if !panel_ready(b) {
         let _ = Host.present(b.rgba.view_of(), b.w, b.h)
         return
     }
