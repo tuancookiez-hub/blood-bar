@@ -6,8 +6,12 @@
   <string>org.bloodbar.BloodBar</string>
   <key>CFBundleName</key>
   <string>Blood Bar</string>
+  <key>CFBundleDisplayName</key>
+  <string>Blood Bar</string>
   <key>CFBundleExecutable</key>
   <string>bloodbar</string>
+  <key>CFBundleIconFile</key>
+  <string>BloodBar</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>LSUIElement</key>

@@ -1,4 +1,6 @@
 #import <Cocoa/Cocoa.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <CoreBluetooth/CoreBluetooth.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <CoreAudio/CoreAudio.h>
 #import <CoreWLAN/CoreWLAN.h>
@@ -9,6 +11,7 @@
 #include <mach/mach_time.h>
 #include <mach/mach_host.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/sysctl.h>
 #include <sys/mount.h>
@@ -17,6 +20,13 @@
 
 static NSWindow *win;
 static NSImageView *view;
+static uint8_t *hit_rgba;
+static int hit_w, hit_h;
+static char permit_cache[256];
+static double permit_at;
+
+@interface BBBarView : NSImageView
+@end
 static NSStatusItem *status;
 static int win_w, win_h;
 static double win_scale = 1.0;
@@ -24,9 +34,27 @@ static mach_timebase_info_data_t tb;
 static uint64_t t0;
 static int pending_kind, pending_key;
 static int dock_hidden, dock_was = -1;
+static int level_dropped, saw_inactive;
+static double dropped_at;
 static int bar_top;
 static CFMachPortRef tap;
 static int switch_held;
+
+@implementation BBBarView
+- (NSView *)hitTest:(NSPoint)point {
+    if (!hit_rgba || hit_w <= 0 || hit_h <= 0) return nil;
+    NSPoint local = [self convertPoint:point fromView:nil];
+    CGFloat vw = self.bounds.size.width;
+    CGFloat vh = self.bounds.size.height;
+    if (local.x < 0 || local.y < 0 || local.x >= vw || local.y >= vh) return nil;
+    int px = (int)(local.x * win_scale);
+    int py = (int)((vh - local.y) * win_scale);
+    if (px < 0 || py < 0 || px >= hit_w || py >= hit_h) return nil;
+    /* Empty glass must not steal clicks from a permission sheet or System Settings. */
+    if (hit_rgba[((size_t)py * (size_t)hit_w + (size_t)px) * 4 + 3] < 12) return nil;
+    return self;
+}
+@end
 
 static void ensure_app(void) {
     [NSApplication sharedApplication];
@@ -51,6 +79,8 @@ static int append(uint8_t *buf, uint64_t cap, int at, const char *s) {
     memcpy(buf + at, s, n);
     return at + (int)n;
 }
+
+static int prompt_or_settings_up(void);
 
 static void place_window(void) {
     if (!win) return;
@@ -113,7 +143,7 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     [win setHasShadow:NO];
     [win setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary];
     [win setAcceptsMouseMovedEvents:YES];
-    view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, 720)];
+    view = [[BBBarView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, 720)];
     [view setImageScaling:NSImageScaleAxesIndependently];
     [win setContentView:view];
     place_window();
@@ -123,7 +153,8 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     NSMenu *menu = [[NSMenu alloc] init];
     [menu addItemWithTitle:@"Quit Blood Bar" action:@selector(terminate:) keyEquivalent:@"q"];
     status.menu = menu;
-    install_tap();
+    /* Asking here pops Accessibility before the welcome can say why. */
+    if (AXIsProcessTrusted()) install_tap();
     *w = win_w; *h = win_h; *scale = win_scale;
     return 0;
 }
@@ -143,10 +174,28 @@ static void point_of(NSEvent *e, double *x, double *y) {
 }
 
 int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
+    @autoreleasepool {
     *kind = 0; *key = 0;
     if (pending_kind) { *kind = pending_kind; *key = pending_key; pending_kind = 0; pending_key = 0; return 1; }
+    /* A permission sheet sits under this overlay. Let every click reach it. */
+    [win setIgnoresMouseEvents:prompt_or_settings_up() ? YES : NO];
+    if (level_dropped) {
+        /* Accessory apps often never become inactive, so waiting for that
+           left the welcome stuck behind Finder after Settings closed. */
+        if (!prompt_or_settings_up() && bb_now() - dropped_at > 0.6) {
+            [win setLevel:NSFloatingWindowLevel];
+            [win orderFrontRegardless];
+            level_dropped = 0;
+            saw_inactive = 0;
+        }
+    }
     NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate date] inMode:NSDefaultRunLoopMode dequeue:YES];
     if (!e) return 0;
+    if (level_dropped && ([e type] == NSEventTypeLeftMouseDown || [e type] == NSEventTypeRightMouseDown)) {
+        [win setLevel:NSFloatingWindowLevel];
+        [win makeKeyAndOrderFront:nil];
+        level_dropped = 0;
+    }
     NSEventType t = [e type];
     if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged || t == NSEventTypeRightMouseDragged) {
         *kind = 1; point_of(e, x, y);
@@ -166,6 +215,7 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     }
     [NSApp sendEvent:e];
     return *kind ? 1 : 0;
+    }
 }
 
 void bb_pointer(double *x, double *y, int32_t *down) {
@@ -213,7 +263,7 @@ int bb_apps(uint8_t *buf, uint64_t cap) {
 int bb_activate(int32_t pid) {
     NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
     if (!app) return -1;
-    [app activateWithOptions:0];
+    [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
     return 0;
 }
 
@@ -222,8 +272,20 @@ int bb_launch(const uint8_t *path, uint64_t n) {
     char name[1024];
     if (n >= sizeof name) return -1;
     memcpy(name, path, n); name[n] = 0;
-    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:name]];
-    return [[NSWorkspace sharedWorkspace] openURL:url] ? 0 : -1;
+    NSString *file = [NSString stringWithUTF8String:name];
+    NSURL *url = [NSURL fileURLWithPath:file];
+    if (![[NSWorkspace sharedWorkspace] openURL:url]) return -1;
+    /* openURL starts the app and can leave it behind the front window. Raise it. */
+    for (int i = 0; i < 20; i++) {
+        for (NSRunningApplication *app in NSWorkspace.sharedWorkspace.runningApplications) {
+            if ([app.bundleURL.path isEqualToString:file] || [app.bundleURL.path isEqualToString:url.path]) {
+                [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+                return 0;
+            }
+        }
+        usleep(50000);
+    }
+    return 0;
 }
 
 static int fill_time(uint8_t *buf, uint64_t cap, const char *fmt) {
@@ -233,17 +295,27 @@ static int fill_time(uint8_t *buf, uint64_t cap, const char *fmt) {
     return copy_out(buf, cap, [NSString stringWithUTF8String:tmp]);
 }
 int bb_clock(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%H:%M"); }
-int bb_date(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%a %d"); }
+int bb_date(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%a %-d %b"); }
 int bb_ymd(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%Y\t%m\t%d"); }
 
 int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     if (!view || !rgba || n < (uint64_t)w * (uint64_t)h * 4) return -1;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-    memcpy([rep bitmapData], rgba, (size_t)w * (size_t)h * 4);
-    NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(w / win_scale, h / win_scale)];
-    [img addRepresentation:rep];
-    [view setImage:img];
-    [win displayIfNeeded];
+    @autoreleasepool {
+        NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
+        memcpy([rep bitmapData], rgba, (size_t)w * (size_t)h * 4);
+        if (!hit_rgba || hit_w != w || hit_h != h) {
+            free(hit_rgba);
+            hit_rgba = malloc((size_t)w * (size_t)h * 4);
+            hit_w = w;
+            hit_h = h;
+        }
+        if (hit_rgba) memcpy(hit_rgba, rgba, (size_t)w * (size_t)h * 4);
+        NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(w / win_scale, h / win_scale)];
+        [img addRepresentation:rep];
+        [view setImage:img];
+        [view display];
+        [win displayIfNeeded];
+    }
     return 0;
 }
 
@@ -571,6 +643,172 @@ int bb_dock(uint8_t *buf, uint64_t cap) {
         if (path.length) [out appendFormat:@"%@\n", path];
     }
     return copy_out(buf, cap, out);
+}
+
+static const char *permit_word(int state) {
+    if (state > 0) return "yes";
+    if (state < 0) return "no";
+    return "ask";
+}
+
+static void wake_target(NSString *bundle) {
+    if ([NSRunningApplication runningApplicationsWithBundleIdentifier:bundle].count) return;
+    NSURL *url = [[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:bundle];
+    if (!url) return;
+    NSWorkspaceOpenConfiguration *cfg = [NSWorkspaceOpenConfiguration configuration];
+    cfg.activates = NO;
+    cfg.addsToRecentItems = NO;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    [[NSWorkspace sharedWorkspace] openApplicationAtURL:url configuration:cfg completionHandler:^(NSRunningApplication *app, NSError *err) {
+        (void)app; (void)err;
+        dispatch_semaphore_signal(sem);
+    }];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC));
+}
+
+static int events_one(NSString *bundle, int ask) {
+    /* The prompt does not appear while the target is closed. */
+    if (ask) wake_target(bundle);
+    NSAppleEventDescriptor *target = [NSAppleEventDescriptor descriptorWithBundleIdentifier:bundle];
+    OSStatus st = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask ? true : false);
+    if (st == noErr) return 1;
+    if (st == errAEEventNotPermitted) return -1;
+    return 0;
+}
+
+static int events_state(int ask) {
+    int music = events_one(@"com.apple.Music", ask);
+    int mail = events_one(@"com.apple.mail", ask);
+    int spotify = 1;
+    if ([[NSWorkspace sharedWorkspace] URLForApplicationWithBundleIdentifier:@"com.spotify.client"]) {
+        spotify = events_one(@"com.spotify.client", ask);
+    }
+    if (music > 0 && mail > 0 && spotify > 0) return 1;
+    if (music < 0 || mail < 0 || spotify < 0) return -1;
+    return 0;
+}
+
+int bb_events_ok(void) { return events_state(0) > 0 ? 1 : 0; }
+
+static int bluetooth_state(void) {
+    if (@available(macOS 10.15, *)) {
+        CBManagerAuthorization auth = CBCentralManager.authorization;
+        if (auth == CBManagerAuthorizationAllowedAlways) return 1;
+        if (auth == CBManagerAuthorizationDenied || auth == CBManagerAuthorizationRestricted) return -1;
+        return 0;
+    }
+    return 1;
+}
+
+int bb_permit(uint8_t *buf, uint64_t cap) {
+    if (AXIsProcessTrusted() && !tap) install_tap();
+    if (permit_cache[0] && bb_now() - permit_at < 0.4) return copy_out(buf, cap, [NSString stringWithUTF8String:permit_cache]);
+    int access = AXIsProcessTrusted() ? 1 : 0;
+    int screen = CGPreflightScreenCaptureAccess() ? 1 : 0;
+    snprintf(permit_cache, sizeof permit_cache, "os\tmac\naccessibility\t%s\nscreen\t%s\nevents\t%s\nbluetooth\t%s\n",
+             permit_word(access), permit_word(screen), permit_word(events_state(0)), permit_word(bluetooth_state()));
+    permit_at = bb_now();
+    return copy_out(buf, cap, [NSString stringWithUTF8String:permit_cache]);
+}
+
+int bb_prompt_up(void) { return prompt_or_settings_up(); }
+
+static int prompt_bundle(NSString *bid) {
+    if (bid.length == 0) return 0;
+    if ([bid containsString:@"universalAccessAuthWarn"]) return 1;
+    if ([bid containsString:@"UserNotificationCenter"] || [bid containsString:@"tccd"]) return 1;
+    if ([bid isEqualToString:@"com.apple.systempreferences"] || [bid isEqualToString:@"com.apple.Settings"]) return 1;
+    return 0;
+}
+
+static int prompt_or_settings_up(void) {
+    NSString *front = NSWorkspace.sharedWorkspace.frontmostApplication.bundleIdentifier ?: @"";
+    if (prompt_bundle(front)) return 1;
+    /* The sheet's process can linger after Deny, so only an on-screen window counts. */
+    /* Without Screen Recording, window titles are empty. The owner pid still maps to a bundle. */
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+    if (!list) return 0;
+    int found = 0;
+    CFIndex n = CFArrayGetCount(list);
+    for (CFIndex i = 0; i < n; i++) {
+        NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(list, i);
+        pid_t pid = [info[(id)kCGWindowOwnerPID] intValue];
+        NSString *bid = [NSRunningApplication runningApplicationWithProcessIdentifier:pid].bundleIdentifier ?: @"";
+        NSString *owner = info[(id)kCGWindowOwnerName] ?: @"";
+        if (prompt_bundle(bid) || [owner containsString:@"universalAccess"] || [owner containsString:@"UserNotificationCenter"] || [owner isEqualToString:@"System Settings"]) {
+            found = 1;
+            break;
+        }
+    }
+    CFRelease(list);
+    return found;
+}
+
+static void drop_front(void) {
+    /* Keep the floating bar visible. Empty pixels pass clicks through to the
+       permission sheet, so the sheet does not need the bar to step behind. */
+    level_dropped = 0;
+    [win setLevel:NSFloatingWindowLevel];
+    [win orderFrontRegardless];
+}
+
+int bb_permit_ask(int32_t kind) {
+    permit_cache[0] = 0;
+    drop_front();
+    /* The welcome steps aside on the frame just drawn. Show that frame before a
+       permission call blocks the loop, or the sheet opens under the old panel. */
+    [view display];
+    [win displayIfNeeded];
+    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    if (kind == 1) {
+        NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+        AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
+        if (AXIsProcessTrusted() && !tap) install_tap();
+        return AXIsProcessTrusted() ? 1 : 0;
+    }
+    if (kind == 2) return CGRequestScreenCaptureAccess() ? 1 : 0;
+    if (kind == 3) return events_state(1) > 0 ? 1 : 0;
+    if (kind == 4) {
+        static CBCentralManager *radio;
+        if (!radio) radio = [[CBCentralManager alloc] initWithDelegate:nil queue:nil];
+        return bluetooth_state() > 0 ? 1 : 0;
+    }
+    return 0;
+}
+
+int bb_relaunch(void) {
+    NSString *path = [[NSBundle mainBundle] bundlePath];
+    if (path.length == 0) return -1;
+    NSTask *t = [[NSTask alloc] init];
+    t.launchPath = @"/bin/sh";
+    t.arguments = @[@"-c", [NSString stringWithFormat:@"sleep 0.6; /usr/bin/open -n \"%@\"", path]];
+    [t launch];
+    return 0;
+}
+
+int bb_permit_open(int32_t kind) {
+    permit_cache[0] = 0;
+    drop_front();
+    [view display];
+    [win displayIfNeeded];
+    NSString *pane = @"Privacy_Accessibility";
+    if (kind == 2) pane = @"Privacy_ScreenCapture";
+    else if (kind == 3) pane = @"Privacy_Automation";
+    else if (kind == 4) pane = @"Privacy_Bluetooth";
+    NSArray *tries = @[
+        [NSString stringWithFormat:@"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?%@", pane],
+        [NSString stringWithFormat:@"x-apple.systempreferences:com.apple.preference.security?%@", pane]
+    ];
+    for (NSString *text in tries) {
+        NSURL *url = [NSURL URLWithString:text];
+        if (url && [[NSWorkspace sharedWorkspace] openURL:url]) {
+            NSRunningApplication *settings = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.systempreferences"].firstObject;
+            if (!settings) settings = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.Settings"].firstObject;
+            [settings activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+            return 0;
+        }
+    }
+    return -1;
 }
 
 int bb_power(int32_t op) {

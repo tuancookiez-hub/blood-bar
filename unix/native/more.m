@@ -44,6 +44,7 @@ static int running(NSString *name) {
 }
 
 int bb_media(uint8_t *buf, uint64_t cap) {
+    if (!bb_events_ok()) return copy_out(buf, cap, @"\t\t0\t\n");
     NSString *title = @"", *artist = @"", *app = @"";
     int playing = 0;
     void *mr = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY);
@@ -69,6 +70,7 @@ int bb_media(uint8_t *buf, uint64_t cap) {
 }
 
 int bb_media_cmd(int32_t op) {
+    if (!bb_events_ok()) return -1;
     NSString *app = running(@"Spotify") && !running(@"Music") ? @"Spotify" : @"Music";
     if (!running(app) && running(@"Spotify")) app = @"Spotify";
     if (!running(app)) return -1;
@@ -132,13 +134,12 @@ int bb_notes(uint8_t *buf, uint64_t cap) {
         NSString *hex = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] ?: @"";
         if (hex.length) [out appendString:@"Notification store readable\n"];
     }
-    NSString *mail = osa(@"tell application \"System Events\" to return name of processes");
-    (void)mail;
     if (out.length == 0) [out appendString:@"No notification store access\n"];
     return copy_out(buf, cap, out);
 }
 
 int bb_mail(uint8_t *buf, uint64_t cap) {
+    if (!bb_events_ok()) return copy_out(buf, cap, @"Mail\t0\n");
     NSMutableString *out = [NSMutableString string];
     if (running(@"Mail") || [[NSFileManager defaultManager] fileExistsAtPath:@"/System/Applications/Mail.app"]) {
         NSString *n = osa(@"tell application \"Mail\" to return unread count of inbox");
@@ -277,7 +278,8 @@ static int nonempty(uint8_t *rgba, int32_t w, int32_t h) {
 }
 
 int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
-    CGRequestScreenCaptureAccess();
+    /* Asking here would pop Screen Recording on hover, before the welcome says why. */
+    if (!CGPreflightScreenCaptureAccess()) return -1;
     if (!rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;
     memset(rgba, 0, (size_t)w * (size_t)h * 4);
     typedef CGImageRef (*WinImageFn)(CGRect, uint32_t, uint32_t, uint32_t);

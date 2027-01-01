@@ -47,6 +47,7 @@ static NSString *symbol_of(uint32_t code) {
         case 0xE776: return @"figure.roll";
         case 0xEC4A: return @"bolt.fill";
         case 0xE712: return @"ellipsis";
+        case 0xE8D6: return @"music.note";
         case 0xE768: return @"play.fill";
         case 0xE892: return @"backward.fill";
         case 0xE893: return @"forward.fill";
@@ -57,8 +58,8 @@ static NSString *symbol_of(uint32_t code) {
 /* macOS 26 keeps the Bluetooth glyph in the private catalog, and the public
    NSImage call returns nil for it. Draw the same rune so the tile is not blank. */
 static void draw_bluetooth(uint8_t *rgba, int32_t w, int32_t h, double x, double y, double size, uint32_t color) {
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:&rgba pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    NSGraphicsContext *gc = bb_bitmap_begin(rgba, w, h);
+    if (!gc) return;
     [NSGraphicsContext saveGraphicsState];
     [NSGraphicsContext setCurrentContext:gc];
     NSColor *tint = [NSColor colorWithCalibratedRed:((color >> 16) & 255) / 255.0
@@ -87,36 +88,49 @@ static void draw_bluetooth(uint8_t *rgba, int32_t w, int32_t h, double x, double
     [NSGraphicsContext restoreGraphicsState];
 }
 
+static NSMutableDictionary *sign_cache;
+
 void bb_sign(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double size, uint32_t color, uint32_t code) {
     if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4 || size < 4.0) return;
-    NSString *name = symbol_of(code);
-    NSImage *base = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
-    if (!base) {
-        if (code == 0xE702) draw_bluetooth(rgba, w, h, x, y, size, color);
-        return;
+    @autoreleasepool {
+    if (!sign_cache) sign_cache = [NSMutableDictionary dictionary];
+    NSString *key = [NSString stringWithFormat:@"%u-%.1f-%u", code, size, color];
+    NSImage *drawn = sign_cache[key];
+    if (!drawn) {
+        NSString *name = symbol_of(code);
+        NSImage *base = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+        if (!base) {
+            if (code == 0xE702) draw_bluetooth(rgba, w, h, x, y, size, color);
+            return;
+        }
+        CGFloat point = size < 15.0 ? size * 0.86 : size * 0.92;
+        NSFontWeight weight = size <= 14.0 ? NSFontWeightMedium : NSFontWeightRegular;
+        NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:point weight:weight scale:NSImageSymbolScaleMedium];
+        NSImage *symbol = [base imageWithSymbolConfiguration:cfg] ?: base;
+        NSColor *tint = [NSColor colorWithCalibratedRed:((color >> 16) & 255) / 255.0
+                                                 green:((color >> 8) & 255) / 255.0
+                                                  blue:(color & 255) / 255.0
+                                                 alpha:((color >> 24) & 255) / 255.0];
+        drawn = [NSImage imageWithSize:NSMakeSize(size, size) flipped:NO drawingHandler:^BOOL(NSRect rect) {
+            NSSize natural = symbol.size;
+            CGFloat scale = fmin(rect.size.width / fmax(natural.width, 1.0), rect.size.height / fmax(natural.height, 1.0));
+            NSSize fit = NSMakeSize(natural.width * scale, natural.height * scale);
+            NSRect dest = NSMakeRect((rect.size.width - fit.width) * 0.5, (rect.size.height - fit.height) * 0.5, fit.width, fit.height);
+            [symbol drawInRect:dest fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+            [tint set];
+            NSRectFillUsingOperation(rect, NSCompositingOperationSourceIn);
+            return YES;
+        }];
+        if (drawn) sign_cache[key] = drawn;
     }
-    CGFloat point = size < 15.0 ? size * 0.86 : size * 0.92;
-    NSFontWeight weight = size <= 14.0 ? NSFontWeightMedium : NSFontWeightRegular;
-    NSImageSymbolConfiguration *cfg = [NSImageSymbolConfiguration configurationWithPointSize:point weight:weight scale:NSImageSymbolScaleMedium];
-    NSImage *symbol = [base imageWithSymbolConfiguration:cfg] ?: base;
-    NSColor *tint = [NSColor colorWithCalibratedRed:((color >> 16) & 255) / 255.0
-                                             green:((color >> 8) & 255) / 255.0
-                                              blue:(color & 255) / 255.0
-                                             alpha:((color >> 24) & 255) / 255.0];
-    NSImage *drawn = [NSImage imageWithSize:NSMakeSize(size, size) flipped:NO drawingHandler:^BOOL(NSRect rect) {
-        NSSize natural = symbol.size;
-        CGFloat scale = fmin(rect.size.width / fmax(natural.width, 1.0), rect.size.height / fmax(natural.height, 1.0));
-        NSSize fit = NSMakeSize(natural.width * scale, natural.height * scale);
-        NSRect dest = NSMakeRect((rect.size.width - fit.width) * 0.5, (rect.size.height - fit.height) * 0.5, fit.width, fit.height);
-        [symbol drawInRect:dest fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-        [tint set];
-        NSRectFillUsingOperation(rect, NSCompositingOperationSourceIn);
-        return YES;
-    }];
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:&rgba pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:gc];
-    [drawn drawInRect:NSMakeRect(x, h - y - size, size, size) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-    [NSGraphicsContext restoreGraphicsState];
+    if (!drawn) return;
+    @autoreleasepool {
+        NSGraphicsContext *gc = bb_bitmap_begin(rgba, w, h);
+        if (!gc) return;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:gc];
+        [drawn drawInRect:NSMakeRect(x, h - y - size, size, size) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+        [NSGraphicsContext restoreGraphicsState];
+    }
+    }
 }

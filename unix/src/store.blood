@@ -3,12 +3,12 @@ namespace bloodbar
 
 pub struct Store {
     home: str, pins: Vec<str>, gone: Vec<str>, clips: Vec<str>
-    hide_dock: bool, top: bool, clip_on: bool, previews: bool, welcomed: bool
+    hide_dock: bool, top: bool, clip_on: bool, previews: bool, welcomed: bool, welcome_step: i64
 }
 
 pub fn Store.load() -> Store needs { Host } {
     let home = host_home()
-    let s = Store { home: home.clone(), pins: [], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true, welcomed: false }
+    let s = Store { home: home.clone(), pins: [], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true, welcomed: false, welcome_step: 0i64 }
     s.pins = lines_of(host_read("$home/pins.txt"))
     s.gone = lines_of(host_read("$home/unpinned.txt"))
     s.clips = lines_of(host_read("$home/clips.txt"))
@@ -21,11 +21,12 @@ pub fn Store.load() -> Store needs { Host } {
         if f[0] == "clip" { s.clip_on = f[1] != "0" }
         if f[0] == "previews" { s.previews = f[1] != "0" }
         if f[0] == "welcome" { s.welcomed = f[1] == "done" }
+        if f[0] == "welcome_step" { s.welcome_step = std.text.parse_i64(f[1]) ?? 0i64 }
     }
     if s.pins.len() == 0 {
         let buf = Vec.filled<u8>(8192, 0u8)
         for path in host_text(buf, Host.dock(mut buf)).lines() {
-            if path != "" && !s.gone.contains(path) { s.pins.push(path.clone()) }
+            if path != "" && !s.gone.contains(path) && s.pins.len() < 8 { s.pins.push(path.clone()) }
         }
         if s.pins.len() > 0 { s.save() }
     }
@@ -53,7 +54,8 @@ pub fn Store.save(s: Store) needs { Host } {
     let clip = if s.clip_on { "1" } else { "0" }
     let prev = if s.previews { "1" } else { "0" }
     let welcome = if s.welcomed { "done" } else { "again" }
-    host_write("${s.home}/settings.txt", "hide_dock=$hide\ntop=$top\nclip=$clip\npreviews=$prev\nwelcome=$welcome\n")
+    let step = s.welcome_step
+    host_write("${s.home}/settings.txt", "hide_dock=$hide\ntop=$top\nclip=$clip\npreviews=$prev\nwelcome=$welcome\nwelcome_step=$step\n")
 }
 
 pub fn Store.pinned(s: Store, path: str) -> bool { s.pins.contains(path) && !s.gone.contains(path) }

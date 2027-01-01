@@ -63,6 +63,11 @@ pub extern service Host {
     fn output(mut buf: [u8]) -> i32 = "bb_output";
     fn ymd(mut buf: [u8]) -> i32 = "bb_ymd";
     fn dock(mut buf: [u8]) -> i32 = "bb_dock";
+    fn permit(mut buf: [u8]) -> i32 = "bb_permit";
+    fn permit_ask(kind: i32) -> i32 = "bb_permit_ask";
+    fn permit_open(kind: i32) -> i32 = "bb_permit_open";
+    fn relaunch() -> i32 = "bb_relaunch";
+    fn prompt_up() -> i32 = "bb_prompt_up";
 }
 
 pub fn host_list(kind: str) -> str needs { Host } {

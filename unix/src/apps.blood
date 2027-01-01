@@ -121,7 +121,6 @@ pub fn merge_bar(running: Vec<UnixApp>, installed: Vec<UnixApp>, store: Store) -
         }
     }
     for a in running {
-        if store.gone.contains(a.path) { continue }
         let already = false
         for b in out { if b.path == a.path && a.path != "" { already = true } }
         if !already { out.push(a.clone()) }

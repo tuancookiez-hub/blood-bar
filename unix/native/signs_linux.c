@@ -54,6 +54,7 @@ static const char *icon_of(uint32_t code) {
         case 0xE776: return "preferences-desktop-accessibility-symbolic";
         case 0xEC4A: return "battery-good-charging-symbolic";
         case 0xE712: return "view-more-symbolic";
+        case 0xE8D6: return "audio-x-generic-symbolic";
         case 0xE768: return "media-playback-start-symbolic";
         case 0xE892: return "media-skip-backward-symbolic";
         case 0xE893: return "media-skip-forward-symbolic";

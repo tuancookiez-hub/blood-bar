@@ -80,6 +80,11 @@ Text lists are UTF-8 lines, fields separated by tabs, written into a caller buff
 | `bb_mail` | Mail unread count and subjects |
 | `bb_limits` | Claude Code `~/.claude.json` slices |
 | `bb_dock` | Dock (or first-run) pin paths, one per line |
+| `bb_permit` | `os` (`mac` or `linux`), then `accessibility`, `screen`, `events`, `bluetooth`, each `yes`, `no`, or `ask` |
+| `bb_permit_ask(kind)` | Ask for permission 1 Accessibility, 2 Screen Recording, 3 Apple Events, 4 Bluetooth |
+| `bb_permit_open(kind)` | Open that Privacy pane in System Settings |
+| `bb_relaunch` | Open this app again, used after Screen Recording asks for a fresh start |
+| `bb_prompt_up` | 1 while a permission sheet or System Settings is on screen |
 
 ## Permissions on macOS
 
@@ -89,7 +94,7 @@ Text lists are UTF-8 lines, fields separated by tabs, written into a caller buff
 - **Apple Events:** Music, Spotify and Mail.
 - **Full Disk Access:** the notification store under `~/Library/Group Containers/group.com.apple.usernotifications`.
 
-Without those grants the bar still runs. Previews fall back to `screencapture -l`, and the switcher does not steal Cmd+Tab.
+Without those grants the bar still runs. Previews say that Screen Recording is needed, and the switcher does not steal Cmd+Tab.
 
 ## What macOS cannot do
 

@@ -947,3 +947,17 @@ int bb_dock(uint8_t *buf, uint64_t cap) {
     buf[at] = 0;
     return at;
 }
+int bb_permit(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 8) return 0;
+    const char *text = "os\tlinux\naccessibility\tyes\nscreen\tyes\nevents\tyes\nbluetooth\tyes\n";
+    int n = (int)strlen(text);
+    if ((uint64_t)n >= cap) n = (int)cap - 1;
+    memcpy(buf, text, (size_t)n);
+    buf[n] = 0;
+    return n;
+}
+int bb_permit_ask(int32_t kind) { (void)kind; return 1; }
+int bb_permit_open(int32_t kind) { (void)kind; return 0; }
+int bb_relaunch(void) { return 0; }
+int bb_events_ok(void) { return 1; }
+int bb_prompt_up(void) { return 0; }

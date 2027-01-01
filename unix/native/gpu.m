@@ -91,23 +91,46 @@ int bb_paint_gpu(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *
     return 0;
 }
 
+/* One bitmap context for the frame buffer. Creating a new one per draw call
+   leaked an NSBitmapImageRep on every text, icon, and mark, because the Blood
+   loop never drains the Cocoa autorelease pool. */
+static unsigned char *draw_planes[5];
+static NSBitmapImageRep *draw_rep;
+static NSGraphicsContext *draw_gc;
+static int draw_w, draw_h;
+
+NSGraphicsContext *bb_bitmap_begin(uint8_t *rgba, int32_t w, int32_t h) {
+    if (!rgba || w <= 0 || h <= 0) return nil;
+    if (!draw_gc || draw_planes[0] != rgba || draw_w != w || draw_h != h) {
+        draw_planes[0] = rgba;
+        draw_planes[1] = draw_planes[2] = draw_planes[3] = draw_planes[4] = NULL;
+        draw_rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:draw_planes pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
+        draw_gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:draw_rep];
+        draw_w = w;
+        draw_h = h;
+    }
+    return draw_gc;
+}
+
 void bb_text(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, const uint8_t *s, uint64_t n, uint32_t color) {
     if (!rgba || !s || rn < (uint64_t)w * (uint64_t)h * 4) return;
-    char tmp[512];
-    if (n >= sizeof tmp) n = sizeof tmp - 1;
-    memcpy(tmp, s, n); tmp[n] = 0;
-    NSString *text = [NSString stringWithUTF8String:tmp] ?: @"";
-    CGFloat r = ((color >> 16) & 255) / 255.0, g = ((color >> 8) & 255) / 255.0, b = (color & 255) / 255.0, a = ((color >> 24) & 255) / 255.0;
-    NSDictionary *attrs = @{
-        NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],
-        NSForegroundColorAttributeName: [NSColor colorWithCalibratedRed:r green:g blue:b alpha:a]
-    };
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:&rgba pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:gc];
-    [text drawAtPoint:NSMakePoint(x, h - y - 16) withAttributes:attrs];
-    [NSGraphicsContext restoreGraphicsState];
+    @autoreleasepool {
+        char tmp[512];
+        if (n >= sizeof tmp) n = sizeof tmp - 1;
+        memcpy(tmp, s, n); tmp[n] = 0;
+        NSString *text = [NSString stringWithUTF8String:tmp] ?: @"";
+        CGFloat r = ((color >> 16) & 255) / 255.0, g = ((color >> 8) & 255) / 255.0, b = (color & 255) / 255.0, a = ((color >> 24) & 255) / 255.0;
+        NSDictionary *attrs = @{
+            NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName: [NSColor colorWithCalibratedRed:r green:g blue:b alpha:a]
+        };
+        NSGraphicsContext *gc = bb_bitmap_begin(rgba, w, h);
+        if (!gc) return;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:gc];
+        [text drawAtPoint:NSMakePoint(x, h - y - 16) withAttributes:attrs];
+        [NSGraphicsContext restoreGraphicsState];
+    }
 }
 
 int bb_text_width(const uint8_t *s, uint64_t n) {
@@ -115,18 +138,22 @@ int bb_text_width(const uint8_t *s, uint64_t n) {
     if (!s) return 0;
     if (n >= sizeof tmp) n = sizeof tmp - 1;
     memcpy(tmp, s, n); tmp[n] = 0;
-    NSString *text = [NSString stringWithUTF8String:tmp] ?: @"";
-    NSDictionary *attrs = @{ NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold] };
-    return (int)ceil([text sizeWithAttributes:attrs].width);
+    @autoreleasepool {
+        NSString *text = [NSString stringWithUTF8String:tmp] ?: @"";
+        NSDictionary *attrs = @{ NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold] };
+        return (int)ceil([text sizeWithAttributes:attrs].width);
+    }
 }
 
 static void with_bitmap(uint8_t *rgba, int w, int h, void (^draw)(void)) {
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:&rgba pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:gc];
-    draw();
-    [NSGraphicsContext restoreGraphicsState];
+    @autoreleasepool {
+        NSGraphicsContext *gc = bb_bitmap_begin(rgba, w, h);
+        if (!gc) return;
+        [NSGraphicsContext saveGraphicsState];
+        [NSGraphicsContext setCurrentContext:gc];
+        draw();
+        [NSGraphicsContext restoreGraphicsState];
+    }
 }
 
 static NSColor *rgba_color(uint32_t color) {
@@ -250,11 +277,24 @@ void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double 
     });
 }
 
+static NSMutableDictionary *file_icons;
+static NSMutableDictionary *pid_icons;
+
+static NSImage *cached_file_icon(NSString *path) {
+    if (!file_icons) file_icons = [NSMutableDictionary dictionary];
+    NSImage *icon = file_icons[path];
+    if (!icon) {
+        icon = [[NSWorkspace sharedWorkspace] iconForFile:path];
+        if (icon) file_icons[path] = icon;
+    }
+    return icon;
+}
+
 void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, const uint8_t *path, uint64_t n) {
     if (!rgba || !path || rn < (uint64_t)w * (uint64_t)h * 4 || n >= 1024) return;
     char name[1024];
     memcpy(name, path, n); name[n] = 0;
-    NSImage *icon = [[NSWorkspace sharedWorkspace] iconForFile:[NSString stringWithUTF8String:name]];
+    NSImage *icon = cached_file_icon([NSString stringWithUTF8String:name]);
     if (!icon) return;
     with_bitmap(rgba, w, h, ^{
         [icon drawInRect:NSMakeRect(x, h - y - size, size, size) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
@@ -264,14 +304,16 @@ void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, i
 void bb_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, int32_t pid, uint32_t tint) {
     (void)tint;
     if (!rgba || rn < (uint64_t)w * (uint64_t)h * 4 || size <= 0) return;
-    NSImage *icon = nil;
-    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
-    if (app) icon = app.icon;
+    if (!pid_icons) pid_icons = [NSMutableDictionary dictionary];
+    NSNumber *key = @(pid);
+    NSImage *icon = pid_icons[key];
+    if (!icon) {
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        if (app) icon = app.icon;
+        if (icon) pid_icons[key] = icon;
+    }
     if (!icon) return;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:&rgba pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
-    NSGraphicsContext *gc = [NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
-    [NSGraphicsContext saveGraphicsState];
-    [NSGraphicsContext setCurrentContext:gc];
-    [icon drawInRect:NSMakeRect(x, h - y - size, size, size) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
-    [NSGraphicsContext restoreGraphicsState];
+    with_bitmap(rgba, w, h, ^{
+        [icon drawInRect:NSMakeRect(x, h - y - size, size, size) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1.0];
+    });
 }

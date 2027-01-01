@@ -8,6 +8,7 @@ app="${1:-../dist/BloodBar.app}"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp macos/Info.plist "$app/Contents/Info.plist"
+cp macos/BloodBar.icns "$app/Contents/Resources/BloodBar.icns"
 cp native/blood.metal "$app/Contents/Resources/blood.metal"
 cp /tmp/bloodbar-unix "$app/Contents/MacOS/bloodbar"
 codesign --force --sign - "$app" >/dev/null
