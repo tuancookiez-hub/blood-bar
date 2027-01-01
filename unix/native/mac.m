@@ -1,18 +1,32 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <CoreAudio/CoreAudio.h>
+#import <CoreWLAN/CoreWLAN.h>
+#import <IOKit/ps/IOPowerSources.h>
+#import <IOKit/ps/IOPSKeys.h>
 #include "host.h"
+#include <dlfcn.h>
 #include <mach/mach_time.h>
+#include <mach/mach_host.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/sysctl.h>
+#include <sys/mount.h>
 #include <unistd.h>
+#include <dirent.h>
 
 static NSWindow *win;
 static NSImageView *view;
+static NSStatusItem *status;
 static int win_w, win_h;
 static double win_scale = 1.0;
-static int origin_x, origin_y;
 static mach_timebase_info_data_t tb;
 static uint64_t t0;
+static int pending_kind, pending_key;
+static int dock_hidden, dock_was = -1;
+static int bar_top;
+static CFMachPortRef tap;
+static int switch_held;
 
 static void ensure_app(void) {
     [NSApplication sharedApplication];
@@ -20,19 +34,76 @@ static void ensure_app(void) {
     [NSApp finishLaunching];
 }
 
+static int copy_out(uint8_t *buf, uint64_t cap, NSString *s) {
+    if (!buf || cap < 2) return 0;
+    const char *u = s ? [s UTF8String] : "";
+    size_t n = strlen(u);
+    if (n + 1 > cap) n = cap - 1;
+    memcpy(buf, u, n);
+    buf[n] = 0;
+    return (int)n;
+}
+
+static int append(uint8_t *buf, uint64_t cap, int at, const char *s) {
+    if (!s) s = "";
+    size_t n = strlen(s);
+    if ((uint64_t)at + n + 1 >= cap) return at;
+    memcpy(buf + at, s, n);
+    return at + (int)n;
+}
+
+static void place_window(void) {
+    if (!win) return;
+    NSScreen *screen = [NSScreen mainScreen];
+    NSRect vis = [screen visibleFrame];
+    NSRect full = [screen frame];
+    int width = (int)full.size.width;
+    int height = 560;
+    int x = (int)full.origin.x;
+    int y = bar_top ? (int)(full.origin.y + full.size.height - height) : (int)vis.origin.y;
+    if (dock_hidden) y = bar_top ? (int)(full.origin.y + full.size.height - height) : (int)full.origin.y;
+    [win setFrame:NSMakeRect(x, y, width, height) display:YES];
+    [view setFrame:NSMakeRect(0, 0, width, height)];
+    win_scale = [win backingScaleFactor];
+    win_w = (int)(width * win_scale);
+    win_h = (int)(height * win_scale);
+}
+
+static CGEventRef tap_cb(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *info) {
+    (void)proxy; (void)info;
+    if (type == kCGEventTapDisabledByTimeout || type == kCGEventTapDisabledByUserInput) {
+        if (tap) CGEventTapEnable(tap, true);
+        return event;
+    }
+    if (type != kCGEventKeyDown && type != kCGEventFlagsChanged) return event;
+    CGEventFlags flags = CGEventGetFlags(event);
+    int64_t key = CGEventGetIntegerValueField(event, kCGKeyboardEventKeycode);
+    int cmd = (flags & kCGEventFlagMaskCommand) != 0;
+    if (cmd && key == 48) { pending_kind = 18; pending_key = (flags & kCGEventFlagMaskShift) ? 1 : 0; switch_held = 1; return NULL; }
+    if (type == kCGEventFlagsChanged && switch_held && !cmd) { pending_kind = 18; pending_key = 2; switch_held = 0; }
+    if (cmd && key == 49 && (flags & kCGEventFlagMaskShift)) { pending_kind = 19; return NULL; }
+    if (cmd && key == 9 && (flags & kCGEventFlagMaskShift)) { pending_kind = 20; return NULL; }
+    return event;
+}
+
+static void install_tap(void) {
+    if (tap) return;
+    CGEventMask mask = CGEventMaskBit(kCGEventKeyDown) | CGEventMaskBit(kCGEventFlagsChanged);
+    tap = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault, mask, tap_cb, NULL);
+    if (!tap) return;
+    CFRunLoopSourceRef src = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0);
+    CFRunLoopAddSource(CFRunLoopGetMain(), src, kCFRunLoopCommonModes);
+    CGEventTapEnable(tap, true);
+    CFRelease(src);
+}
+
 int bb_open(int32_t *w, int32_t *h, double *scale) {
     ensure_app();
     mach_timebase_info(&tb);
     t0 = mach_absolute_time();
     NSScreen *screen = [NSScreen mainScreen];
-    NSRect vis = [screen visibleFrame];
     NSRect full = [screen frame];
-    int width = (int)full.size.width;
-    int height = 240;
-    int x = (int)full.origin.x;
-    int y = (int)vis.origin.y;
-    NSRect r = NSMakeRect(x, y, width, height);
-    win = [[NSWindow alloc] initWithContentRect:r
+    win = [[NSWindow alloc] initWithContentRect:NSMakeRect(full.origin.x, full.origin.y, full.size.width, 560)
                                       styleMask:NSWindowStyleMaskBorderless
                                         backing:NSBackingStoreBuffered
                                           defer:NO];
@@ -40,26 +111,27 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     [win setOpaque:NO];
     [win setBackgroundColor:[NSColor clearColor]];
     [win setHasShadow:NO];
-    [win setIgnoresMouseEvents:NO];
     [win setCollectionBehavior:NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary];
     [win setAcceptsMouseMovedEvents:YES];
-    view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
+    view = [[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, full.size.width, 560)];
     [view setImageScaling:NSImageScaleAxesIndependently];
     [win setContentView:view];
+    place_window();
     [win makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
-    win_scale = [win backingScaleFactor];
-    win_w = (int)(width * win_scale);
-    win_h = (int)(height * win_scale);
-    origin_x = x;
-    origin_y = y;
-    *w = win_w;
-    *h = win_h;
-    *scale = win_scale;
+    status = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+    status.button.title = @"Blood";
+    NSMenu *menu = [[NSMenu alloc] init];
+    [menu addItemWithTitle:@"Quit Blood Bar" action:@selector(terminate:) keyEquivalent:@"q"];
+    status.menu = menu;
+    install_tap();
+    *w = win_w; *h = win_h; *scale = win_scale;
     return 0;
 }
 
 void bb_close(void) {
+    bb_restore();
+    if (tap) { CGEventTapEnable(tap, false); CFRelease(tap); tap = NULL; }
+    if (status) { [[NSStatusBar systemStatusBar] removeStatusItem:status]; status = nil; }
     [win close];
     win = nil;
 }
@@ -72,10 +144,8 @@ static void point_of(NSEvent *e, double *x, double *y) {
 
 int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     *kind = 0; *key = 0;
-    NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny
-                                    untilDate:[NSDate date]
-                                       inMode:NSDefaultRunLoopMode
-                                      dequeue:YES];
+    if (pending_kind) { *kind = pending_kind; *key = pending_key; pending_kind = 0; pending_key = 0; return 1; }
+    NSEvent *e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate date] inMode:NSDefaultRunLoopMode dequeue:YES];
     if (!e) return 0;
     NSEventType t = [e type];
     if (t == NSEventTypeMouseMoved || t == NSEventTypeLeftMouseDragged || t == NSEventTypeRightMouseDragged) {
@@ -88,11 +158,11 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
         *kind = 4; point_of(e, x, y);
     } else if (t == NSEventTypeRightMouseDown) {
         *kind = 17; point_of(e, x, y);
+    } else if (t == NSEventTypeScrollWheel) {
+        *kind = 11; *key = (int32_t)[e scrollingDeltaY]; point_of(e, x, y);
     } else if (t == NSEventTypeKeyDown) {
         *kind = 13; *key = (int32_t)[e keyCode];
-        if ([[e charactersIgnoringModifiers] isEqualToString:@"q"]) *kind = 6;
-    } else if (t == NSEventTypeApplicationDefined && [e subtype] == 0) {
-        *kind = 6;
+        if ([[e charactersIgnoringModifiers] isEqualToString:@"q"] && !([e modifierFlags] & NSEventModifierFlagCommand)) *kind = 6;
     }
     [NSApp sendEvent:e];
     return *kind ? 1 : 0;
@@ -116,36 +186,24 @@ double bb_now(void) {
 
 int bb_screen(int32_t *sw, int32_t *sh) {
     NSRect f = [[NSScreen mainScreen] frame];
-    *sw = (int)f.size.width;
-    *sh = (int)f.size.height;
+    *sw = (int)f.size.width; *sh = (int)f.size.height;
     return 0;
-}
-
-static int append(uint8_t *buf, uint64_t cap, int at, const char *s) {
-    if (!s) s = "";
-    size_t n = strlen(s);
-    if ((uint64_t)at + n + 1 >= cap) return at;
-    memcpy(buf + at, s, n);
-    return at + (int)n;
 }
 
 int bb_apps(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 2) return 0;
     int at = 0;
-    NSArray *apps = [[NSWorkspace sharedWorkspace] runningApplications];
     pid_t front = 0;
     NSRunningApplication *fa = [[NSWorkspace sharedWorkspace] frontmostApplication];
     if (fa) front = [fa processIdentifier];
-    for (NSRunningApplication *app in apps) {
+    for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
         if ([app activationPolicy] != NSApplicationActivationPolicyRegular) continue;
         pid_t pid = [app processIdentifier];
         if (pid == getpid()) continue;
         NSString *name = [app localizedName] ?: @"App";
-        NSURL *url = [app bundleURL];
-        NSString *path = url ? [url path] : @"";
+        NSString *path = app.bundleURL.path ?: @"";
         char line[1024];
-        snprintf(line, sizeof line, "%d\t%d\t%s\t%s\n", (int)pid, pid == front ? 1 : 0,
-                 [name UTF8String], [path UTF8String]);
+        snprintf(line, sizeof line, "%d\t%d\t%s\t%s\n", (int)pid, pid == front ? 1 : 0, name.UTF8String, path.UTF8String);
         at = append(buf, cap, at, line);
     }
     buf[at] = 0;
@@ -155,7 +213,7 @@ int bb_apps(uint8_t *buf, uint64_t cap) {
 int bb_activate(int32_t pid) {
     NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
     if (!app) return -1;
-    [app activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+    [app activateWithOptions:0];
     return 0;
 }
 
@@ -163,51 +221,362 @@ int bb_launch(const uint8_t *path, uint64_t n) {
     if (!path || n == 0) return -1;
     char name[1024];
     if (n >= sizeof name) return -1;
-    memcpy(name, path, n);
-    name[n] = 0;
-    NSString *p = [NSString stringWithUTF8String:name];
-    NSURL *url = [NSURL fileURLWithPath:p];
-    NSError *err = nil;
-    NSRunningApplication *app = [[NSWorkspace sharedWorkspace] launchApplicationAtURL:url
-                                                                              options:NSWorkspaceLaunchDefault
-                                                                        configuration:@{}
-                                                                                error:&err];
-    return app ? 0 : -1;
+    memcpy(name, path, n); name[n] = 0;
+    NSURL *url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:name]];
+    return [[NSWorkspace sharedWorkspace] openURL:url] ? 0 : -1;
 }
 
 static int fill_time(uint8_t *buf, uint64_t cap, const char *fmt) {
     time_t now = time(NULL);
-    struct tm local;
-    localtime_r(&now, &local);
-    char tmp[64];
-    strftime(tmp, sizeof tmp, fmt, &local);
-    size_t n = strlen(tmp);
-    if (n + 1 > cap) return 0;
-    memcpy(buf, tmp, n);
-    buf[n] = 0;
-    return (int)n;
+    struct tm local; localtime_r(&now, &local);
+    char tmp[64]; strftime(tmp, sizeof tmp, fmt, &local);
+    return copy_out(buf, cap, [NSString stringWithUTF8String:tmp]);
 }
-
 int bb_clock(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%H:%M"); }
 int bb_date(uint8_t *buf, uint64_t cap) { return fill_time(buf, cap, "%a %d %b"); }
 
 int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     if (!view || !rgba || n < (uint64_t)w * (uint64_t)h * 4) return -1;
-    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc]
-        initWithBitmapDataPlanes:NULL
-                      pixelsWide:w
-                      pixelsHigh:h
-                   bitsPerSample:8
-                 samplesPerPixel:4
-                        hasAlpha:YES
-                        isPlanar:NO
-                  colorSpaceName:NSDeviceRGBColorSpace
-                     bytesPerRow:w * 4
-                    bitsPerPixel:32];
+    NSBitmapImageRep *rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
     memcpy([rep bitmapData], rgba, (size_t)w * (size_t)h * 4);
     NSImage *img = [[NSImage alloc] initWithSize:NSMakeSize(w / win_scale, h / win_scale)];
     [img addRepresentation:rep];
     [view setImage:img];
     [win displayIfNeeded];
     return 0;
+}
+
+static void dock_autohide(int hide) {
+    NSTask *t = [[NSTask alloc] init];
+    t.launchPath = @"/usr/bin/defaults";
+    t.arguments = @[@"write", @"com.apple.dock", @"autohide", @"-bool", hide ? @"true" : @"false"];
+    [t launch]; [t waitUntilExit];
+    NSTask *k = [[NSTask alloc] init];
+    k.launchPath = @"/usr/bin/killall";
+    k.arguments = @[@"Dock"];
+    [k launch]; [k waitUntilExit];
+}
+
+int bb_place(int32_t top, int32_t hide_dock) {
+    bar_top = top;
+    if (hide_dock && !dock_hidden) {
+        NSString *cur = [[NSUserDefaults standardUserDefaults] persistentDomainForName:@"com.apple.dock"][@"autohide"];
+        dock_was = [cur boolValue] ? 1 : 0;
+        dock_autohide(1);
+        dock_hidden = 1;
+    } else if (!hide_dock && dock_hidden) {
+        bb_restore();
+    }
+    place_window();
+    return 0;
+}
+
+void bb_restore(void) {
+    if (!dock_hidden) return;
+    dock_autohide(dock_was > 0);
+    dock_hidden = 0;
+    place_window();
+}
+
+static void scan_apps(NSString *dir, uint8_t *buf, uint64_t cap, int *at) {
+    NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:nil];
+    for (NSString *name in items) {
+        if (![name.pathExtension.lowercaseString isEqualToString:@"app"]) continue;
+        NSString *path = [dir stringByAppendingPathComponent:name];
+        NSString *label = [name stringByDeletingPathExtension];
+        char line[1024];
+        snprintf(line, sizeof line, "%s\t%s\n", label.UTF8String, path.UTF8String);
+        *at = append(buf, cap, *at, line);
+    }
+}
+
+int bb_installed(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    int at = 0;
+    scan_apps(@"/Applications", buf, cap, &at);
+    scan_apps(@"/System/Applications", buf, cap, &at);
+    scan_apps([NSHomeDirectory() stringByAppendingPathComponent:@"Applications"], buf, cap, &at);
+    buf[at] = 0;
+    return at;
+}
+
+int bb_windows(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    int at = 0;
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements, kCGNullWindowID);
+    NSArray *wins = CFBridgingRelease(list);
+    pid_t front = [[NSWorkspace sharedWorkspace] frontmostApplication].processIdentifier;
+    for (NSDictionary *w in wins) {
+        int layer = [w[(id)kCGWindowLayer] intValue];
+        if (layer != 0) continue;
+        int pid = [w[(id)kCGWindowOwnerPID] intValue];
+        if (pid == getpid()) continue;
+        int wid = [w[(id)kCGWindowNumber] intValue];
+        NSString *title = w[(id)kCGWindowName] ?: w[(id)kCGWindowOwnerName] ?: @"Window";
+        if (title.length == 0) title = w[(id)kCGWindowOwnerName] ?: @"Window";
+        char line[1024];
+        snprintf(line, sizeof line, "%d\t%d\t%d\t0\t%s\n", wid, pid, pid == front ? 1 : 0, title.UTF8String);
+        at = append(buf, cap, at, line);
+    }
+    buf[at] = 0;
+    return at;
+}
+
+int bb_activate_window(int32_t wid) {
+    CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, (CGWindowID)wid);
+    NSArray *wins = CFBridgingRelease(list);
+    if (wins.count == 0) return -1;
+    int pid = [wins[0][(id)kCGWindowOwnerPID] intValue];
+    return bb_activate(pid);
+}
+
+int bb_close_window(int32_t wid) {
+    /* Public API cannot close another app's window without Accessibility AX. Try activate then Cmd+W is unsafe.
+       Fall back to activating the owner; closing is done when AX is available. */
+    return bb_activate_window(wid);
+}
+
+int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
+    if (!rgba || w <= 0 || h <= 0 || rn < (uint64_t)w * (uint64_t)h * 4) return -1;
+    memset(rgba, 0, (size_t)w * (size_t)h * 4);
+    typedef CGImageRef (*WinImageFn)(CGRect, uint32_t, uint32_t, uint32_t);
+    WinImageFn grab = (WinImageFn)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
+    CGImageRef img = grab ? grab(CGRectNull, 1u << 3, (uint32_t)wid, 1u) : NULL;
+    if (!img) return -1;
+    CGColorSpaceRef cs = CGColorSpaceCreateDeviceRGB();
+    CGContextRef ctx = CGBitmapContextCreate(rgba, w, h, 8, w * 4, cs, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
+    if (ctx) {
+        CGContextDrawImage(ctx, CGRectMake(0, 0, w, h), img);
+        CGContextRelease(ctx);
+    }
+    CGColorSpaceRelease(cs);
+    CGImageRelease(img);
+    return 0;
+}
+
+int bb_tray(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    int at = 0;
+    for (NSRunningApplication *app in [[NSWorkspace sharedWorkspace] runningApplications]) {
+        if ([app activationPolicy] != NSApplicationActivationPolicyAccessory) continue;
+        if (app.processIdentifier == getpid()) continue;
+        NSString *name = app.localizedName ?: @"Menu";
+        char line[512];
+        snprintf(line, sizeof line, "%d\t%s\n", (int)app.processIdentifier, name.UTF8String);
+        at = append(buf, cap, at, line);
+    }
+    buf[at] = 0;
+    return at;
+}
+
+int bb_tray_click(int32_t id) { return bb_activate(id); }
+
+int bb_clip_seq(void) { return (int)[NSPasteboard generalPasteboard].changeCount; }
+
+int bb_clip_get(uint8_t *buf, uint64_t cap) {
+    NSString *s = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString] ?: @"";
+    return copy_out(buf, cap, s);
+}
+
+int bb_clip_set(const uint8_t *s, uint64_t n) {
+    if (!s) return -1;
+    char tmp[8192];
+    if (n >= sizeof tmp) n = sizeof tmp - 1;
+    memcpy(tmp, s, n); tmp[n] = 0;
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb clearContents];
+    [pb setString:[NSString stringWithUTF8String:tmp] forType:NSPasteboardTypeString];
+    return 0;
+}
+
+int bb_home(uint8_t *buf, uint64_t cap) {
+    NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/BloodBar"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return copy_out(buf, cap, dir);
+}
+
+static int path_of(const uint8_t *path, uint64_t n, char *out, size_t cap) {
+    if (!path || n == 0 || n >= cap) return -1;
+    memcpy(out, path, n); out[n] = 0;
+    return 0;
+}
+
+int bb_read(const uint8_t *path, uint64_t n, uint8_t *buf, uint64_t cap) {
+    char name[1024];
+    if (path_of(path, n, name, sizeof name) != 0 || !buf || cap < 2) return -1;
+    FILE *f = fopen(name, "rb");
+    if (!f) { buf[0] = 0; return 0; }
+    size_t r = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[r] = 0;
+    return (int)r;
+}
+
+int bb_write(const uint8_t *path, uint64_t n, const uint8_t *buf, uint64_t cap) {
+    char name[1024];
+    if (path_of(path, n, name, sizeof name) != 0) return -1;
+    char tmp[1100];
+    snprintf(tmp, sizeof tmp, "%s.tmp", name);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return -1;
+    fwrite(buf, 1, cap, f);
+    fclose(f);
+    rename(tmp, name);
+    return 0;
+}
+
+static AudioDeviceID default_out(void) {
+    AudioDeviceID dev = 0; UInt32 size = sizeof dev;
+    AudioObjectPropertyAddress addr = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &dev);
+    return dev;
+}
+
+int bb_volume_get(void) {
+    AudioDeviceID dev = default_out();
+    Float32 vol = 0; UInt32 size = sizeof vol;
+    AudioObjectPropertyAddress addr = { kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain };
+    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &vol) != noErr) {
+        addr.mElement = 1;
+        AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &vol);
+    }
+    return (int)(vol * 100.f + 0.5f);
+}
+
+int bb_volume_set(int32_t v) {
+    AudioDeviceID dev = default_out();
+    if (v < 0) {
+        UInt32 mute = 1; UInt32 size = sizeof mute;
+        AudioObjectPropertyAddress addr = { kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain };
+        AudioObjectSetPropertyData(dev, &addr, 0, NULL, size, &mute);
+        return 0;
+    }
+    Float32 vol = v / 100.f; UInt32 size = sizeof vol;
+    AudioObjectPropertyAddress addr = { kAudioDevicePropertyVolumeScalar, kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain };
+    if (AudioObjectSetPropertyData(dev, &addr, 0, NULL, size, &vol) != noErr) {
+        addr.mElement = 1; AudioObjectSetPropertyData(dev, &addr, 0, NULL, size, &vol);
+        addr.mElement = 2; AudioObjectSetPropertyData(dev, &addr, 0, NULL, size, &vol);
+    }
+    UInt32 mute = 0;
+    AudioObjectPropertyAddress mad = { kAudioDevicePropertyMute, kAudioDevicePropertyScopeOutput, kAudioObjectPropertyElementMain };
+    AudioObjectSetPropertyData(dev, &mad, 0, NULL, sizeof mute, &mute);
+    return 0;
+}
+
+int bb_bright_get(void) {
+    void *h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY);
+    if (!h) return 50;
+    float (*get)(CGDirectDisplayID, float *) = dlsym(h, "DisplayServicesGetBrightness");
+    float v = 0.5f;
+    if (get) get(CGMainDisplayID(), &v);
+    dlclose(h);
+    return (int)(v * 100.f + 0.5f);
+}
+
+int bb_bright_set(int32_t v) {
+    void *h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY);
+    if (!h) return -1;
+    int (*set)(CGDirectDisplayID, float) = dlsym(h, "DisplayServicesSetBrightness");
+    int ok = set ? set(CGMainDisplayID(), v / 100.f) : -1;
+    dlclose(h);
+    return ok == 0 ? 0 : -1;
+}
+
+int bb_wifi(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    CWWiFiClient *client = [CWWiFiClient sharedWiFiClient];
+    CWInterface *iface = client.interface;
+    int at = 0;
+    char line[256];
+    snprintf(line, sizeof line, "%d\t%s\t%d\n", iface.powerOn ? 1 : 0, iface.ssid.UTF8String ?: "", (int)iface.rssiValue);
+    at = append(buf, cap, at, line);
+    /* A live scan can block for many seconds. The current network is enough for the panel. */
+    buf[at] = 0;
+    return at;
+}
+
+int bb_wifi_power(int32_t on) {
+    NSError *err = nil;
+    return [[CWWiFiClient sharedWiFiClient].interface setPower:on ? YES : NO error:&err] ? 0 : -1;
+}
+
+int bb_bt(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    /* IOBluetoothHostController can block this process on this Mac. Report unknown until a later pass. */
+    return copy_out(buf, cap, @"?\n");
+}
+
+int bb_bt_power(int32_t on) {
+    (void)on;
+    /* Power toggle needs IOBluetooth private preference on modern macOS. */
+    return -1;
+}
+
+int bb_dark_get(void) {
+    NSAppearance *a = NSApp.effectiveAppearance;
+    return [a bestMatchFromAppearancesWithNames:@[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]] == NSAppearanceNameDarkAqua ? 1 : 0;
+}
+
+int bb_dark_set(int32_t on) {
+    NSTask *t = [[NSTask alloc] init];
+    t.launchPath = @"/usr/bin/osascript";
+    t.arguments = @[@"-e", on ? @"tell application \"System Events\" to tell appearance preferences to set dark mode to true"
+                              : @"tell application \"System Events\" to tell appearance preferences to set dark mode to false"];
+    [t launch];
+    return 0;
+}
+
+int bb_stats(uint8_t *buf, uint64_t cap) {
+    host_cpu_load_info_data_t cpu; mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
+    static uint64_t last_busy, last_total;
+    int cpu_pct = 0;
+    if (host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, (host_info_t)&cpu, &count) == KERN_SUCCESS) {
+        uint64_t busy = cpu.cpu_ticks[CPU_STATE_USER] + cpu.cpu_ticks[CPU_STATE_SYSTEM] + cpu.cpu_ticks[CPU_STATE_NICE];
+        uint64_t total = busy + cpu.cpu_ticks[CPU_STATE_IDLE];
+        if (last_total && total > last_total) cpu_pct = (int)((busy - last_busy) * 100 / (total - last_total));
+        last_busy = busy; last_total = total;
+    }
+    int64_t mem = 0; size_t sz = sizeof mem;
+    sysctlbyname("hw.memsize", &mem, &sz, NULL, 0);
+    vm_statistics64_data_t vm; mach_msg_type_number_t vc = HOST_VM_INFO64_COUNT;
+    int mem_pct = 0;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, (host_info64_t)&vm, &vc) == KERN_SUCCESS && mem > 0) {
+        uint64_t used = ((uint64_t)vm.active_count + vm.wire_count + vm.compressor_page_count) * vm_page_size;
+        mem_pct = (int)(used * 100 / (uint64_t)mem);
+    }
+    struct statfs st; int disk_pct = 0;
+    if (statfs("/", &st) == 0 && st.f_blocks) disk_pct = (int)((st.f_blocks - st.f_bfree) * 100 / st.f_blocks);
+    int battery = -1, charging = 0;
+    CFTypeRef blob = IOPSCopyPowerSourcesInfo();
+    CFArrayRef list = IOPSCopyPowerSourcesList(blob);
+    if (list && CFArrayGetCount(list) > 0) {
+        CFDictionaryRef d = IOPSGetPowerSourceDescription(blob, CFArrayGetValueAtIndex(list, 0));
+        CFNumberRef n = d ? CFDictionaryGetValue(d, CFSTR(kIOPSCurrentCapacityKey)) : NULL;
+        if (n) CFNumberGetValue(n, kCFNumberIntType, &battery);
+        CFStringRef state = d ? CFDictionaryGetValue(d, CFSTR(kIOPSPowerSourceStateKey)) : NULL;
+        charging = state && CFStringCompare(state, CFSTR(kIOPSACPowerValue), 0) == kCFCompareEqualTo;
+    }
+    if (list) CFRelease(list);
+    if (blob) CFRelease(blob);
+    char line[128];
+    snprintf(line, sizeof line, "%d\t%d\t%d\t%d\t%d\t0\n", cpu_pct, mem_pct, disk_pct, battery, charging);
+    return copy_out(buf, cap, [NSString stringWithUTF8String:line]);
+}
+
+int bb_power(int32_t op) {
+    if (op == 1) {
+        NSTask *t = [[NSTask alloc] init];
+        t.launchPath = @"/System/Library/CoreServices/Menu Extras/User.menu/Contents/Resources/CGSession";
+        t.arguments = @[@"-suspend"];
+        [t launch];
+        return 0;
+    }
+    if (op == 2) {
+        NSTask *t = [[NSTask alloc] init];
+        t.launchPath = @"/usr/bin/pmset";
+        t.arguments = @[@"sleepnow"];
+        [t launch];
+        return 0;
+    }
+    return -1;
 }

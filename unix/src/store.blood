@@ -1,0 +1,75 @@
+/// Pins, clipboard history and a few settings, kept under the host home folder.
+namespace bloodbar
+
+pub struct Store {
+    home: str, pins: Vec<str>, gone: Vec<str>, clips: Vec<str>
+    hide_dock: bool, top: bool, clip_on: bool, previews: bool
+}
+
+pub fn Store.load() -> Store needs { Host } {
+    let home = host_home()
+    let s = Store { home: home.clone(), pins: [], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true }
+    s.pins = lines_of(host_read("$home/pins.txt"))
+    s.gone = lines_of(host_read("$home/unpinned.txt"))
+    s.clips = lines_of(host_read("$home/clips.txt"))
+    let conf = host_read("$home/settings.txt")
+    for line in conf.lines() {
+        let f = line.split("=")
+        if f.len() < 2 { continue }
+        if f[0] == "hide_dock" { s.hide_dock = f[1] == "1" }
+        if f[0] == "top" { s.top = f[1] == "1" }
+        if f[0] == "clip" { s.clip_on = f[1] != "0" }
+        if f[0] == "previews" { s.previews = f[1] != "0" }
+    }
+    s
+}
+
+priv fn lines_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.lines() { if line != "" { out.push(line.clone()) } }
+    out
+}
+
+priv fn join_lines(v: Vec<str>) -> str {
+    let s = ""
+    for x in v { s.push("$x\n") }
+    s
+}
+
+pub fn Store.save(s: Store) needs { Host } {
+    host_write("${s.home}/pins.txt", join_lines(s.pins))
+    host_write("${s.home}/unpinned.txt", join_lines(s.gone))
+    host_write("${s.home}/clips.txt", join_lines(s.clips))
+    let hide = if s.hide_dock { "1" } else { "0" }
+    let top = if s.top { "1" } else { "0" }
+    let clip = if s.clip_on { "1" } else { "0" }
+    let prev = if s.previews { "1" } else { "0" }
+    host_write("${s.home}/settings.txt", "hide_dock=$hide\ntop=$top\nclip=$clip\npreviews=$prev\n")
+}
+
+pub fn Store.pinned(s: Store, path: str) -> bool { s.pins.contains(path) && !s.gone.contains(path) }
+
+pub fn Store.pin(mut s: Store, path: str) {
+    if path == "" { return }
+    if !s.pins.contains(path) { s.pins.push(path.clone()) }
+    let kept: Vec<str> = []
+    for x in s.gone { if x != path { kept.push(x.clone()) } }
+    s.gone = kept
+}
+
+pub fn Store.unpin(mut s: Store, path: str) {
+    if path == "" { return }
+    let kept: Vec<str> = []
+    for x in s.pins { if x != path { kept.push(x.clone()) } }
+    s.pins = kept
+    if !s.gone.contains(path) { s.gone.push(path.clone()) }
+}
+
+pub fn Store.remember(mut s: Store, text: str) {
+    if !s.clip_on || text == "" { return }
+    if s.clips.len() > 0 && s.clips[0] == text { return }
+    let next: Vec<str> = [text.clone()]
+    for x in s.clips { next.push(x.clone()) }
+    s.clips = next
+    while s.clips.len() > 20 { let _ = s.clips.pop() catch { _ => "" } }
+}

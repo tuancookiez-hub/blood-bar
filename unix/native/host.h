@@ -22,4 +22,33 @@ void bb_icon(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_
 int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h);
 int bb_save_ppm(const uint8_t *path, uint64_t n, const uint8_t *rgba, uint64_t rn, int32_t w, int32_t h);
 
+int bb_place(int32_t top, int32_t hide_dock);
+void bb_restore(void);
+int bb_installed(uint8_t *buf, uint64_t cap);
+int bb_windows(uint8_t *buf, uint64_t cap);
+int bb_activate_window(int32_t wid);
+int bb_close_window(int32_t wid);
+int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h);
+int bb_tray(uint8_t *buf, uint64_t cap);
+int bb_tray_click(int32_t id);
+int bb_clip_seq(void);
+int bb_clip_get(uint8_t *buf, uint64_t cap);
+int bb_clip_set(const uint8_t *s, uint64_t n);
+int bb_home(uint8_t *buf, uint64_t cap);
+int bb_read(const uint8_t *path, uint64_t n, uint8_t *buf, uint64_t cap);
+int bb_write(const uint8_t *path, uint64_t n, const uint8_t *buf, uint64_t cap);
+int bb_volume_get(void);
+int bb_volume_set(int32_t v);
+int bb_bright_get(void);
+int bb_bright_set(int32_t v);
+int bb_wifi(uint8_t *buf, uint64_t cap);
+int bb_wifi_power(int32_t on);
+int bb_bt(uint8_t *buf, uint64_t cap);
+int bb_bt_power(int32_t on);
+int bb_dark_get(void);
+int bb_dark_set(int32_t on);
+int bb_stats(uint8_t *buf, uint64_t cap);
+int bb_power(int32_t op);
+void bb_blit(uint8_t *dst, uint64_t dn, int32_t dw, int32_t dh, const uint8_t *src, uint64_t sn, int32_t sw, int32_t sh, int32_t x, int32_t y);
+
 #endif

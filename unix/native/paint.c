@@ -217,3 +217,19 @@ int bb_save_ppm(const uint8_t *path, uint64_t n, const uint8_t *rgba, uint64_t r
     fclose(f);
     return 0;
 }
+
+void bb_blit(uint8_t *dst, uint64_t dn, int32_t dw, int32_t dh, const uint8_t *src, uint64_t sn, int32_t sw, int32_t sh, int32_t x, int32_t y) {
+    if (!dst || !src || dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return;
+    if (dn < (uint64_t)dw * (uint64_t)dh * 4 || sn < (uint64_t)sw * (uint64_t)sh * 4) return;
+    for (int py = 0; py < sh; py++) {
+        int dy = y + py;
+        if (dy < 0 || dy >= dh) continue;
+        for (int px = 0; px < sw; px++) {
+            int dx = x + px;
+            if (dx < 0 || dx >= dw) continue;
+            const uint8_t *s = src + ((size_t)py * (size_t)sw + (size_t)px) * 4;
+            uint8_t *d = dst + ((size_t)dy * (size_t)dw + (size_t)dx) * 4;
+            d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; d[3] = s[3] ? s[3] : 255;
+        }
+    }
+}

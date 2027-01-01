@@ -9,7 +9,7 @@ Package {
             c_sources: ["native/mac.m", "native/paint.c"]
             include_dirs: ["native"]
             c_flags: ["-fobjc-arc", "-O2", "-std=gnu11"]
-            frameworks: ["Cocoa", "AppKit", "CoreGraphics"]
+            frameworks: ["Cocoa", "AppKit", "CoreGraphics", "CoreAudio", "CoreWLAN", "IOKit"]
         }
         linux: Link {
             c_sources: ["native/linux.c", "native/paint.c"]

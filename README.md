@@ -145,7 +145,9 @@ blood build --release -o ../dist/bloodbar
 ../dist/bloodbar
 ```
 
-The bar sits above the Dock. Click an icon to bring that app forward, Start for the list of open apps, the clock for the date. Right-click or `q` ends it. `--shot FILE` draws a few frames and writes a PPM.
+The bar sits above the Dock. Start lists installed apps, icons pin and launch, hover can show a window preview, the clock opens the date, Tray lists menu-bar apps, and the stats island shows processor and memory. Right-click opens settings, including hiding the Dock. `Cmd+Tab` is the window switcher when Accessibility is granted. `Cmd+Shift+V` opens the clipboard. `--shot FILE` draws a few frames and writes a PPM.
+
+Grant **Accessibility** for the switcher, and **Screen Recording** for live previews. The native calls are listed in [unix/NATIVE.md](unix/NATIVE.md).
 
 ### Linux
 
@@ -169,15 +171,19 @@ On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in
 | | Windows | macOS | Linux |
 |---|---|---|---|
 | Liquid bar, pointer stick and pull | yes | yes | yes |
-| Open apps and windows | yes | yes, running apps | yes, EWMH client list |
-| Switch or launch an app | yes | yes | switch yes, `_NET_ACTIVE_WINDOW`; launch is a path only |
+| Open apps and windows | yes | yes | yes, EWMH client list |
+| Switch or launch an app | yes | yes | switch yes; launch is a path only |
 | Clock and date | yes | yes | yes |
-| Start / app list | yes, with search | open apps only | open windows only |
-| Tray icons | yes | no equivalent of the Windows tray | StatusNotifier not yet |
-| Replace the system bar | yes, with a guard | sits above the Dock | X11 dock and strut, tried on xfwm4 |
-| Taskbar pins, badges, live previews | yes | no | no |
-| Alt+Tab, clipboard, quick settings | yes | no | no |
-| System stats, music, weather | yes | no | no |
+| Start / app list | yes, with search | installed apps, type to filter | stub until Linux fills `bb_installed` |
+| Tray / menu bar | Windows tray icons | own status item, accessory apps listed | stub |
+| Replace the system bar | yes, with a guard | setting hides the Dock and restores it on quit | X11 dock and strut |
+| Pins | yes | yes, kept in Application Support | stub files ready |
+| Live window previews | yes | yes, needs Screen Recording | stub |
+| Window switcher | Alt+Tab | Cmd+Tab, needs Accessibility | stub |
+| Clipboard history | yes | text history and paste | stub |
+| Quick settings | volume, brightness, Wi-Fi, Bluetooth, dark | volume, brightness, Wi-Fi power and name, dark mode | stub |
+| System stats | yes | processor, memory, disk, battery | stub |
+| Music, weather, mail, AI limits | yes | not yet | not yet |
 | Direct3D liquid shader | yes | software picture of the same field | software picture of the same field |
 
 | Where | What |

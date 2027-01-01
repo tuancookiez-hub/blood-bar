@@ -6,41 +6,55 @@ priv const HELP: str = "bloodbar [option]
   --list        print open apps and windows
   --shot FILE   draw some frames, save a PPM, and end
   --frames N    end after N frames
-  --quit        end (the unix bar has no other copy to signal yet)"
+  --quit        end the bar"
+
+priv const PANEL_NONE: i32 = 0
+priv const PANEL_START: i32 = 1
+priv const PANEL_CLOCK: i32 = 2
+priv const PANEL_QUICK: i32 = 3
+priv const PANEL_CLIP: i32 = 4
+priv const PANEL_SWITCH: i32 = 5
+priv const PANEL_MENU: i32 = 6
+priv const PANEL_STATS: i32 = 7
+priv const PANEL_TRAY: i32 = 8
+priv const PANEL_SET: i32 = 9
 
 priv struct Bar {
     goo: Goo, fluid: Fluid, waves: Waves
-    apps: Vec<UnixApp>
+    apps: Vec<UnixApp>, installed: Vec<UnixApp>, wins: Vec<UnixWin>, tray: Vec<TrayItem>
+    store: Store
     w: i32, h: i32, scale: f64
-    px: f64, py: f64, down: bool
-    hover: i64, start_open: bool, clock_open: bool
-    rgba: Vec<u8>, g: Vec<f32>
-    last: f64, listed: f64
-}
-
-priv fn bytes_of(s: str) -> Vec<u8> {
-    let b = std.bytes.of_str(s)
-    b.push_byte(0u8)
-    b
+    px: f64, py: f64, down: bool, right: bool
+    hover: i64, panel: i32, query: str, pick: i64, menu_app: i64
+    rgba: Vec<u8>, g: Vec<f32>, thumb: Vec<u8>
+    last: f64, listed: f64, clip_seq: i32
+    stats: str, wifi: str, bt: str
+    vol: i32, bright: i32
 }
 
 priv fn layout(mut b: Bar) {
     let wide = b.w.to_f64()
-    let start_half = 70.0
-    let clock_half = 88.0
-    let apps_half = std.f64.max(120.0, (wide - 2.0 * start_half - 2.0 * clock_half - 80.0) / 2.0)
-    let y = b.h.to_f64() - 56.0
+    let start_half = 62.0
+    let clock_half = 92.0
+    let stats_half = 78.0
+    let tray_half = 54.0
+    let used = 2.0 * (start_half + clock_half + stats_half + tray_half) + 80.0
+    let apps_half = std.f64.max(140.0, (wide - used) / 2.0)
+    let y = if b.store.top { 56.0 } else { b.h.to_f64() - 56.0 }
     b.goo.y = y
+    let mut_x = 20.0
     b.goo.blobs = [
-        Blob { x: 24.0 + start_half, half: start_half },
+        Blob { x: mut_x + start_half, half: start_half },
+        Blob { x: mut_x + 2.0 * start_half + 12.0 + stats_half, half: stats_half },
         Blob { x: wide / 2.0, half: apps_half },
-        Blob { x: wide - 24.0 - clock_half, half: clock_half }
+        Blob { x: wide - 20.0 - clock_half - 12.0 - tray_half, half: tray_half },
+        Blob { x: wide - 20.0 - clock_half, half: clock_half }
     ]
     let n = b.apps.len()
     if n == 0 { return }
-    let left = wide / 2.0 - apps_half + 28.0
-    let room = apps_half * 2.0 - 56.0
-    let step = std.f64.min(42.0, room / n.to_f64())
+    let left = wide / 2.0 - apps_half + 24.0
+    let room = apps_half * 2.0 - 48.0
+    let step = std.f64.min(40.0, room / n.to_f64())
     for i in 0..n { b.apps[i].x = left + step * i.to_f64() + step / 2.0 }
 }
 
@@ -78,71 +92,274 @@ priv fn in_blob(b: Bar, i: u64, x: f64, y: f64) -> bool {
     std.f64.abs(x - o.x) < o.half && std.f64.abs(y - b.goo.y) < HALF + 4.0
 }
 
+priv fn panel_top(b: Bar) -> f64 { if b.store.top { b.goo.y + HALF + 12.0 } else { b.goo.y - HALF - 220.0 } }
+
+priv fn draw_panel_back(mut b: Bar, x: f64, y: f64, w: f64, h: f64) needs { Host } {
+    // A dark plate behind panel text, drawn as a grid of dim pixels via repeated text spaces is too weak.
+    // The liquid shader is not used for panels; a solid block is painted by writing pixels.
+    let x0 = std.f64.max(0.0, x).to_i32()
+    let y0 = std.f64.max(0.0, y).to_i32()
+    let x1 = std.f64.min(b.w.to_f64(), x + w).to_i32()
+    let y1 = std.f64.min(b.h.to_f64(), y + h).to_i32()
+    for yy in y0..y1 {
+        for xx in x0..x1 {
+            let i = ((yy * b.w + xx) * 4).to_u64()
+            if i + 3 >= b.rgba.len() { continue }
+            b.rgba[i] = 28u8; b.rgba[i + 1] = 6u8; b.rgba[i + 2] = 8u8; b.rgba[i + 3] = 230u8
+        }
+    }
+}
+
+priv fn write_at(mut b: Bar, x: i32, y: i32, text: str, color: u32) needs { Host } {
+    Host.text(mut b.rgba, b.w, b.h, x, y, bytes_of(text).view_of(), color)
+}
+
 priv fn draw(mut b: Bar) needs { Host } {
     b.g = pack(b)
     Host.paint(mut b.rgba, b.w, b.h, b.g.view_of())
     let bone = 0xffefe6dcu32
     let dim = 0xffb9a7a0u32
-    let start = bytes_of("Start")
-    let sw = Host.text_width(start.view_of())
-    Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[0].x - sw.to_f64() / 2.0).to_i32(), (b.goo.y - 4.0).to_i32(), start.view_of(), bone)
+    write_at(mut b, (b.goo.blobs[0].x - 20.0).to_i32(), (b.goo.y - 4.0).to_i32(), "Start", bone)
+    let st = b.stats.split("\t")
+    let cpu = if st.len() > 0 { st[0].clone() } else { "0" }
+    let mem = if st.len() > 1 { st[1].clone() } else { "0" }
+    write_at(mut b, (b.goo.blobs[1].x - 28.0).to_i32(), (b.goo.y - 10.0).to_i32(), "CPU $cpu", bone)
+    write_at(mut b, (b.goo.blobs[1].x - 28.0).to_i32(), (b.goo.y + 2.0).to_i32(), "MEM $mem", dim)
     for i in 0..b.apps.len() {
         let a = b.apps[i].clone()
-        let tint = if a.front { 0xffc8262cu32 } else { 0xff6a3030u32 }
+        let tint = if a.front { 0xffc8262cu32 } else if a.open { 0xff6a3030u32 } else { 0xff3a2020u32 }
         Host.icon(mut b.rgba, b.w, b.h, (a.x - 12.0).to_i32(), (b.goo.y - 12.0).to_i32(), 24i32, a.pid, tint)
         let letter = if a.name.len() > 0 { a.name[0..a.name.floor_char_boundary(1)].clone() } else { "?" }
-        let mark = bytes_of(letter)
-        Host.text(mut b.rgba, b.w, b.h, (a.x - 4.0).to_i32(), (b.goo.y - 4.0).to_i32(), mark.view_of(), bone)
+        write_at(mut b, (a.x - 4.0).to_i32(), (b.goo.y - 4.0).to_i32(), letter, bone)
+        if a.pinned { write_at(mut b, (a.x - 3.0).to_i32(), (b.goo.y + 12.0).to_i32(), ".", bone) }
         if b.hover == i.to_i64() {
-            let name = bytes_of(a.name)
-            let nw = Host.text_width(name.view_of())
-            Host.text(mut b.rgba, b.w, b.h, (a.x - nw.to_f64() / 2.0).to_i32(), (b.goo.y - HALF - 18.0).to_i32(), name.view_of(), bone)
+            let nw = Host.text_width(bytes_of(a.name).view_of())
+            write_at(mut b, (a.x - nw.to_f64() / 2.0).to_i32(), (b.goo.y - HALF - 18.0).to_i32(), a.name, bone)
+            if b.store.previews && a.pid != 0i32 {
+                for w in b.wins {
+                    if w.pid == a.pid {
+                        let _ = Host.preview(w.id, mut b.thumb, 160i32, 90i32)
+                        let tx = (a.x - 80.0).to_i32()
+                        let ty = (b.goo.y - HALF - 120.0).to_i32()
+                        Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, tx, ty)
+                        break
+                    }
+                }
+            }
         }
     }
-    let clock = bytes_of(read_clock())
-    let cw = Host.text_width(clock.view_of())
-    Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[2].x - cw.to_f64() / 2.0).to_i32(), (b.goo.y - 10.0).to_i32(), clock.view_of(), bone)
-    let date = bytes_of(read_date())
-    let dw = Host.text_width(date.view_of())
-    Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[2].x - dw.to_f64() / 2.0).to_i32(), (b.goo.y + 2.0).to_i32(), date.view_of(), dim)
-    if b.start_open {
-        let y0 = (b.goo.y - HALF - 28.0 - b.apps.len().to_f64() * 16.0).to_i32()
-        Host.text(mut b.rgba, b.w, b.h, 36i32, y0, bytes_of("Open apps").view_of(), bone)
-        for i in 0..b.apps.len() {
-            Host.text(mut b.rgba, b.w, b.h, 36i32, y0 + 16i32 + (i * 16).to_i32(), bytes_of(b.apps[i].name).view_of(), if b.apps[i].front { bone } else { dim })
+    write_at(mut b, (b.goo.blobs[3].x - 16.0).to_i32(), (b.goo.y - 4.0).to_i32(), "Tray", bone)
+    write_at(mut b, (b.goo.blobs[4].x - 20.0).to_i32(), (b.goo.y - 10.0).to_i32(), read_clock(), bone)
+    write_at(mut b, (b.goo.blobs[4].x - 36.0).to_i32(), (b.goo.y + 2.0).to_i32(), read_date(), dim)
+    let top = panel_top(b)
+    if b.panel == PANEL_START {
+        draw_panel_back(mut b, 16.0, top, 360.0, 210.0)
+        write_at(mut b, 28i32, top.to_i32() + 8i32, "Start  ${b.query}", bone)
+        let shown: u64 = 0
+        for a in b.installed {
+            if !fuzzy(a.name, b.query) { continue }
+            if shown > 10 { break }
+            write_at(mut b, 28i32, top.to_i32() + 28i32 + (shown * 16).to_i32(), a.name, if shown.to_i64() == b.pick { bone } else { dim })
+            shown += 1
+        }
+        write_at(mut b, 28i32, top.to_i32() + 190i32, "Power: lock  sleep", dim)
+    }
+    if b.panel == PANEL_CLOCK {
+        draw_panel_back(mut b, b.goo.blobs[4].x - 140.0, top, 200.0, 160.0)
+        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 8i32, read_date(), bone)
+        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 28i32, "Calendar", dim)
+        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 48i32, "Timer  Stopwatch", dim)
+        let bat = if st.len() > 3 { st[3].clone() } else { "-1" }
+        write_at(mut b, (b.goo.blobs[4].x - 128.0).to_i32(), top.to_i32() + 68i32, "Battery $bat", dim)
+    }
+    if b.panel == PANEL_QUICK {
+        draw_panel_back(mut b, b.w.to_f64() - 280.0, top, 260.0, 210.0)
+        write_at(mut b, b.w - 268i32, top.to_i32() + 8i32, "Quick settings", bone)
+        write_at(mut b, b.w - 268i32, top.to_i32() + 28i32, "Volume ${b.vol}", dim)
+        write_at(mut b, b.w - 268i32, top.to_i32() + 48i32, "Brightness ${b.bright}", dim)
+        let wf = b.wifi.lines()
+        let wline = if wf.len() > 0 { wf[0].clone() } else { "Wi-Fi" }
+        write_at(mut b, b.w - 268i32, top.to_i32() + 68i32, wline, dim)
+        let bf = b.bt.lines()
+        let bline = if bf.len() > 0 { "Bluetooth ${bf[0]}" } else { "Bluetooth" }
+        write_at(mut b, b.w - 268i32, top.to_i32() + 88i32, bline, dim)
+        write_at(mut b, b.w - 268i32, top.to_i32() + 108i32, "Dark mode", dim)
+        write_at(mut b, b.w - 268i32, top.to_i32() + 128i32, "Clipboard", dim)
+        write_at(mut b, b.w - 268i32, top.to_i32() + 148i32, "Settings", dim)
+    }
+    if b.panel == PANEL_CLIP {
+        draw_panel_back(mut b, 400.0, top, 320.0, 210.0)
+        write_at(mut b, 412i32, top.to_i32() + 8i32, "Clipboard", bone)
+        for i in 0..std.num.min(b.store.clips.len(), 10) {
+            let line = b.store.clips[i].clone()
+            let short = if line.len() > 36 { line[0..line.floor_char_boundary(36)].clone() } else { line }
+            write_at(mut b, 412i32, top.to_i32() + 28i32 + (i * 16).to_i32(), short, dim)
         }
     }
-    if b.clock_open {
-        Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[2].x - 70.0).to_i32(), (b.goo.y - HALF - 36.0).to_i32(), bytes_of(read_date()).view_of(), bone)
+    if b.panel == PANEL_SWITCH {
+        draw_panel_back(mut b, 200.0, top, b.w.to_f64() - 400.0, 140.0)
+        write_at(mut b, 216i32, top.to_i32() + 8i32, "Windows", bone)
+        for i in 0..std.num.min(b.wins.len(), 8) {
+            let mark = if i.to_i64() == b.pick { ">" } else { " " }
+            write_at(mut b, 216i32, top.to_i32() + 28i32 + (i * 14).to_i32(), "$mark ${b.wins[i].title}", bone)
+        }
+    }
+    if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
+        let a = b.apps[b.menu_app.to_u64()].clone()
+        draw_panel_back(mut b, a.x - 20.0, top + 80.0, 180.0, 110.0)
+        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 88i32, a.name, bone)
+        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 108i32, "Open", dim)
+        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 124i32, if a.pinned { "Unpin" } else { "Pin" }, dim)
+        write_at(mut b, (a.x - 8.0).to_i32(), top.to_i32() + 140i32, "Show file", dim)
+    }
+    if b.panel == PANEL_STATS {
+        draw_panel_back(mut b, b.goo.blobs[1].x - 20.0, top, 220.0, 120.0)
+        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 8i32, "This Mac", bone)
+        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 28i32, b.stats, dim)
+    }
+    if b.panel == PANEL_TRAY {
+        draw_panel_back(mut b, b.goo.blobs[3].x - 80.0, top, 200.0, 160.0)
+        write_at(mut b, (b.goo.blobs[3].x - 68.0).to_i32(), top.to_i32() + 8i32, "Menu bar", bone)
+        for i in 0..std.num.min(b.tray.len(), 8) {
+            write_at(mut b, (b.goo.blobs[3].x - 68.0).to_i32(), top.to_i32() + 28i32 + (i * 16).to_i32(), b.tray[i].name, dim)
+        }
+    }
+    if b.panel == PANEL_SET {
+        draw_panel_back(mut b, 40.0, top, 280.0, 140.0)
+        write_at(mut b, 52i32, top.to_i32() + 8i32, "Settings", bone)
+        write_at(mut b, 52i32, top.to_i32() + 28i32, if b.store.hide_dock { "Dock hidden" } else { "Dock shown" }, dim)
+        write_at(mut b, 52i32, top.to_i32() + 48i32, if b.store.top { "Bar at top" } else { "Bar at bottom" }, dim)
+        write_at(mut b, 52i32, top.to_i32() + 68i32, if b.store.previews { "Previews on" } else { "Previews off" }, dim)
+        write_at(mut b, 52i32, top.to_i32() + 88i32, if b.store.clip_on { "Clipboard on" } else { "Clipboard off" }, dim)
     }
     let _ = Host.present(b.rgba.view_of(), b.w, b.h)
 }
 
 priv fn refresh(mut b: Bar) needs { Host } {
-    b.apps = read_apps()
+    b.installed = read_installed()
+    b.apps = merge_bar(read_apps(), b.installed, b.store)
+    b.wins = read_windows()
+    b.tray = read_tray()
+    b.stats = read_stats()
+    b.vol = Host.volume_get()
+    b.bright = Host.bright_get()
     layout(mut b)
 }
 
+priv fn open_app(a: UnixApp) needs { Host } {
+    if a.open && a.pid != 0i32 { let _ = Host.activate(a.pid) }
+    else if a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()) }
+}
+
+priv fn click(mut b: Bar) needs { Host } {
+    if b.panel == PANEL_START {
+        let top = panel_top(b)
+        if b.py > top + 180.0 { let _ = Host.power(1i32); return }
+        let row = ((b.py - top - 28.0) / 16.0).to_i64()
+        let shown: u64 = 0
+        for a in b.installed {
+            if !fuzzy(a.name, b.query) { continue }
+            if shown.to_i64() == row { open_app(a); b.panel = PANEL_NONE; return }
+            shown += 1
+        }
+        return
+    }
+    if b.panel == PANEL_CLIP {
+        let top = panel_top(b)
+        let row = ((b.py - top - 28.0) / 16.0).to_i64()
+        if row >= 0i64 && row.to_u64() < b.store.clips.len() {
+            let _ = Host.clip_set(bytes_of(b.store.clips[row.to_u64()]).view_of())
+        }
+        return
+    }
+    if b.panel == PANEL_SWITCH {
+        let top = panel_top(b)
+        let row = ((b.py - top - 28.0) / 14.0).to_i64()
+        if row >= 0i64 && row.to_u64() < b.wins.len() { let _ = Host.activate_window(b.wins[row.to_u64()].id); b.panel = PANEL_NONE }
+        return
+    }
+    if b.panel == PANEL_QUICK {
+        let top = panel_top(b)
+        let row = ((b.py - top - 28.0) / 20.0).to_i64()
+        if row == 0i64 { b.vol = std.num.min(100i32, b.vol + 10i32); let _ = Host.volume_set(b.vol) }
+        if row == 1i64 { b.bright = std.num.min(100i32, b.bright + 10i32); let _ = Host.bright_set(b.bright) }
+        if row == 2i64 { let _ = Host.wifi_power(1i32); b.wifi = read_wifi() }
+        if row == 3i64 { let _ = Host.bt_power(1i32); b.bt = read_bt() }
+        if row == 4i64 { let _ = Host.dark_set(if Host.dark_get() == 0i32 { 1i32 } else { 0i32 }) }
+        if row == 5i64 { b.panel = PANEL_CLIP }
+        if row == 6i64 { b.panel = PANEL_SET }
+        return
+    }
+    if b.panel == PANEL_SET {
+        let top = panel_top(b)
+        let row = ((b.py - top - 28.0) / 20.0).to_i64()
+        if row == 0i64 { b.store.hide_dock = !b.store.hide_dock }
+        if row == 1i64 { b.store.top = !b.store.top }
+        if row == 2i64 { b.store.previews = !b.store.previews }
+        if row == 3i64 { b.store.clip_on = !b.store.clip_on }
+        b.store.save()
+        let _ = Host.place(if b.store.top { 1i32 } else { 0i32 }, if b.store.hide_dock { 1i32 } else { 0i32 })
+        return
+    }
+    if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
+        let a = b.apps[b.menu_app.to_u64()].clone()
+        let top = panel_top(b)
+        let row = ((b.py - top - 108.0) / 16.0).to_i64()
+        if row == 0i64 { open_app(a) }
+        if row == 1i64 { if a.pinned { b.store.unpin(a.path) } else { b.store.pin(a.path) }; b.store.save(); refresh(mut b) }
+        if row == 2i64 && a.path != "" { let _ = Host.launch(bytes_of(a.path).view_of()) }
+        b.panel = PANEL_NONE
+        return
+    }
+    if b.panel == PANEL_TRAY {
+        let top = panel_top(b)
+        let row = ((b.py - top - 28.0) / 16.0).to_i64()
+        if row >= 0i64 && row.to_u64() < b.tray.len() { let _ = Host.tray_click(b.tray[row.to_u64()].id) }
+        return
+    }
+    if in_blob(b, 0, b.px, b.py) { b.panel = if b.panel == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
+    if in_blob(b, 1, b.px, b.py) { b.panel = if b.panel == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
+    if in_blob(b, 3, b.px, b.py) { b.panel = if b.panel == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
+    if in_blob(b, 4, b.px, b.py) { b.panel = if b.panel == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
+    if b.hover >= 0i64 {
+        let i = b.hover.to_u64()
+        if i < b.apps.len() { open_app(b.apps[i].clone()) }
+        return
+    }
+    b.panel = PANEL_NONE
+}
+
 pub fn main() -> u8 {
-        provide { Host, std.sys.SystemEnv, std.sys.SystemStdio } {
+    provide { Host, std.sys.SystemEnv, std.sys.SystemStdio } {
         let args = std.os.args()
         if args.contains("--quit") { return 0u8 }
         if args.contains("--list") {
             let apps = read_apps()
             for a in apps { std.sys.Stdio.eprintln("${a.pid}\t${a.name}\t${a.path}") }
+            let wins = read_windows()
+            for w in wins { std.sys.Stdio.eprintln("win\t${w.id}\t${w.title}") }
             return 0u8
         }
-        for a in args { if !a.starts_with("--shot=") && !a.starts_with("--frames=") && a != "--list" { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
+        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings"]
+        for a in args { if !known.contains(a) && !a.starts_with("--shot=") && !a.starts_with("--frames=") { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
         let w: i32 = 0
         let h: i32 = 0
         let scale: f64 = 1.0
         if Host.open(mut w, mut h, mut scale) != 0i32 { std.sys.Stdio.eprintln("The bar could not start"); return 1u8 }
+        let store = Store.load()
+        let _ = Host.place(if store.top { 1i32 } else { 0i32 }, if store.hide_dock { 1i32 } else { 0i32 })
         let b = Bar {
             goo: Goo.new(h.to_f64() - 56.0), fluid: Fluid.new(w.to_f64() / 2.0, h.to_f64() - 80.0), waves: Waves.new()
-            apps: [], w, h, scale, px: -9.0, py: -9.0, down: false, hover: -1i64, start_open: false, clock_open: false
-            rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], last: Host.now(), listed: 0.0
+            apps: [], installed: [], wins: [], tray: [], store
+            w, h, scale, px: -9.0, py: -9.0, down: false, right: false
+            hover: -1i64, panel: PANEL_NONE, query: "", pick: 0i64, menu_app: -1i64
+            rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], thumb: Vec.filled<u8>(160 * 90 * 4, 0u8)
+            last: Host.now(), listed: 0.0, clip_seq: Host.clip_seq()
+            stats: "", wifi: "", bt: "", vol: 0i32, bright: 0i32
         }
         refresh(mut b)
+        let seed = Vec.filled<u8>(8192, 0u8)
+        b.store.remember(host_text(seed, Host.clip_get(mut seed)))
         let shot = ""
         let frames_max: u64 = 0
         for a in args {
@@ -150,6 +367,11 @@ pub fn main() -> u8 {
             if a.starts_with("--frames=") { frames_max = std.text.parse_u64(a.replace("--frames=", "")) ?? 0 }
         }
         if shot != "" && frames_max == 0 { frames_max = 45 }
+        if args.contains("--start") { b.panel = PANEL_START }
+        if args.contains("--quick") { b.panel = PANEL_QUICK; b.wifi = read_wifi(); b.bt = read_bt() }
+        if args.contains("--clip") { b.panel = PANEL_CLIP }
+        if args.contains("--switch") { b.panel = PANEL_SWITCH; b.wins = read_windows() }
+        if args.contains("--settings") { b.panel = PANEL_SET }
         let frames: u64 = 0
         loop {
             let kind: i32 = 0
@@ -157,17 +379,39 @@ pub fn main() -> u8 {
             let y: f64 = 0.0
             let key: i32 = 0
             while Host.poll(mut kind, mut x, mut y, mut key) != 0i32 {
-                if kind == QUIT { Host.close(); return 0u8 }
-                if kind == MOVE || kind == DOWN || kind == UP || kind == RIGHT { b.px = x; b.py = y }
-                if kind == LEAVE { b.px = -9.0; b.py = -9.0; b.hover = -1i64 }
-                if kind == MOVE || kind == DOWN { b.hover = hit_app(b, b.px, b.py) }
-                if kind == DOWN || kind == UP { b.px = x; b.py = y }
-                if kind == RIGHT { Host.close(); return 0u8 }
+                if kind == QUIT { Host.restore(); Host.close(); return 0u8 }
+                if kind == RIGHT { b.panel = PANEL_SET }
+                if kind == SWITCH {
+                    if key == 2i32 {
+                        if b.pick >= 0i64 && b.pick.to_u64() < b.wins.len() { let _ = Host.activate_window(b.wins[b.pick.to_u64()].id) }
+                        b.panel = PANEL_NONE
+                    } else {
+                        b.wins = read_windows()
+                        b.panel = PANEL_SWITCH
+                        if b.wins.len() > 0 { b.pick = (b.pick + if key == 1i32 { -1i64 } else { 1i64 } + b.wins.len().to_i64()) % b.wins.len().to_i64() }
+                    }
+                }
+                if kind == STARTKEY { b.panel = PANEL_START }
+                if kind == CLIPKEY { b.panel = PANEL_CLIP }
+                if kind == KEY && b.panel == PANEL_START {
+                    if key == 51i32 && b.query.len() > 0 { b.query = b.query[0..b.query.len() - 1].clone() }
+                }
+                if kind == WHEEL && b.panel == PANEL_QUICK {
+                    b.vol = std.num.clamp(b.vol + key, 0i32, 100i32)
+                    let _ = Host.volume_set(b.vol)
+                }
             }
             let now = Host.now()
             let dt = std.f64.clamp(now - b.last, 0.001, 0.05)
             b.last = now
             if now - b.listed > 1.5 { refresh(mut b); b.listed = now }
+            let seq = Host.clip_seq()
+            if seq != b.clip_seq {
+                b.clip_seq = seq
+                let buf = Vec.filled<u8>(8192, 0u8)
+                b.store.remember(host_text(buf, Host.clip_get(mut buf)))
+                b.store.save()
+            }
             let hot: Option<f64> = if b.hover >= 0i64 && b.hover.to_u64() < b.apps.len() { .Some(b.apps[b.hover.to_u64()].x) } else { .None }
             b.goo.aim(b.px, b.py, hot)
             b.goo.step(dt)
@@ -175,11 +419,10 @@ pub fn main() -> u8 {
             frames += 1
             if frames_max > 0 && frames >= frames_max {
                 if shot != "" {
-                    let path = bytes_of(shot)
-                    let _ = Host.save_ppm(path.view_of(), b.rgba.view_of(), b.w, b.h)
+                    let _ = Host.save_ppm(bytes_of(shot).view_of(), b.rgba.view_of(), b.w, b.h)
                     std.sys.Stdio.eprintln("wrote $shot")
                 }
-                Host.close()
+                Host.restore(); Host.close()
                 return 0u8
             }
             let mx: f64 = 0.0
@@ -195,12 +438,7 @@ pub fn main() -> u8 {
             }
             if md == 0i32 && b.down {
                 b.down = false
-                if in_blob(b, 0, b.px, b.py) { b.start_open = !b.start_open; b.clock_open = false }
-                else if in_blob(b, 2, b.px, b.py) { b.clock_open = !b.clock_open; b.start_open = false }
-                else if b.hover >= 0i64 {
-                    let i = b.hover.to_u64()
-                    if i < b.apps.len() { let _ = Host.activate(b.apps[i].pid) }
-                }
+                click(mut b)
             }
             Host.sleep(16u32)
         }

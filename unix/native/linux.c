@@ -463,3 +463,54 @@ int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     XFlush(dpy);
     return 0;
 }
+
+/* Stubs for the shared native interface. A Linux agent can replace these. */
+int bb_place(int32_t top, int32_t hide_dock) { (void)top; (void)hide_dock; return 0; }
+void bb_restore(void) {}
+int bb_installed(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_windows(uint8_t *buf, uint64_t cap) { return bb_apps(buf, cap); }
+int bb_activate_window(int32_t wid) { return bb_activate(wid); }
+int bb_close_window(int32_t wid) { (void)wid; return -1; }
+int bb_preview(int32_t wid, uint8_t *rgba, uint64_t rn, int32_t w, int32_t h) {
+    (void)wid; if (rgba && w > 0 && h > 0 && rn >= (uint64_t)w * (uint64_t)h * 4) memset(rgba, 0, (size_t)w * (size_t)h * 4); return -1;
+}
+int bb_tray(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_tray_click(int32_t id) { (void)id; return -1; }
+int bb_clip_seq(void) { return 0; }
+int bb_clip_get(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_clip_set(const uint8_t *s, uint64_t n) { (void)s; (void)n; return -1; }
+int bb_home(uint8_t *buf, uint64_t cap) {
+    const char *h = getenv("HOME");
+    if (!buf || cap < 2) return 0;
+    snprintf((char *)buf, cap, "%s/.local/share/BloodBar", h ? h : "/tmp");
+    return (int)strlen((char *)buf);
+}
+int bb_read(const uint8_t *path, uint64_t n, uint8_t *buf, uint64_t cap) {
+    if (!path || !buf || cap < 2 || n >= 1024) return -1;
+    char name[1024]; memcpy(name, path, n); name[n] = 0;
+    FILE *f = fopen(name, "rb");
+    if (!f) { buf[0] = 0; return 0; }
+    size_t r = fread(buf, 1, cap - 1, f); fclose(f); buf[r] = 0; return (int)r;
+}
+int bb_write(const uint8_t *path, uint64_t n, const uint8_t *buf, uint64_t cap) {
+    if (!path || n >= 1024) return -1;
+    char name[1024]; memcpy(name, path, n); name[n] = 0;
+    FILE *f = fopen(name, "wb"); if (!f) return -1;
+    fwrite(buf, 1, cap, f); fclose(f); return 0;
+}
+int bb_volume_get(void) { return 50; }
+int bb_volume_set(int32_t v) { (void)v; return -1; }
+int bb_bright_get(void) { return 50; }
+int bb_bright_set(int32_t v) { (void)v; return -1; }
+int bb_wifi(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_wifi_power(int32_t on) { (void)on; return -1; }
+int bb_bt(uint8_t *buf, uint64_t cap) { if (buf && cap) buf[0] = 0; return 0; }
+int bb_bt_power(int32_t on) { (void)on; return -1; }
+int bb_dark_get(void) { return 1; }
+int bb_dark_set(int32_t on) { (void)on; return -1; }
+int bb_stats(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 16) return 0;
+    snprintf((char *)buf, cap, "0\t0\t0\t-1\t0\t0\n");
+    return (int)strlen((char *)buf);
+}
+int bb_power(int32_t op) { (void)op; return -1; }

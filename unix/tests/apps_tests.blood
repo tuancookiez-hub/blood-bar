@@ -6,3 +6,20 @@ test "apps come from the host lines" {
     assert apps[0].name == "Finder" && apps[0].front
     assert apps[1].pid == 44i32 && !apps[1].front
 }
+
+test "installed apps and fuzzy search" {
+    let apps = parse_installed("Safari\t/Applications/Safari.app\nNotes\t/System/Applications/Notes.app\n")
+    assert apps.len() == 2
+    assert fuzzy("Safari", "saf")
+    assert !fuzzy("Safari", "zzz")
+}
+
+test "pins stay in front of running apps" {
+    let store = Store { home: "", pins: ["/Applications/Safari.app"], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true }
+    let running = parse_apps("9\t1\tFinder\t/System/Library/CoreServices/Finder.app\n")
+    let installed = parse_installed("Safari\t/Applications/Safari.app\n")
+    let bar = merge_bar(running, installed, store)
+    assert bar.len() == 2
+    assert bar[0].name == "Safari" && bar[0].pinned && !bar[0].open
+    assert bar[1].name == "Finder"
+}

@@ -1,0 +1,70 @@
+# Native interface for the unix bar
+
+Blood in `unix/src` talks to the system only through `Host` in `unix/src/host.blood`. Every `bb_*` function is declared in `unix/native/host.h`.
+
+- **macOS** implements them in `unix/native/mac.m`.
+- **Linux** implements the original window, apps, clock and paint calls in `unix/native/linux.c`. New calls have stubs there until a Linux agent fills them in. A stub returns `0`, `-1` or an empty list and must not crash.
+
+Text lists are UTF-8 lines, fields separated by tabs, written into a caller buffer. The return value is the byte count, or `-1` on failure.
+
+## Window and input
+
+| Call | Meaning |
+|---|---|
+| `bb_open`, `bb_close`, `bb_present` | The bar window |
+| `bb_poll` | One event: 1 move, 2 leave, 3 down, 4 up, 6 quit, 11 wheel, 13 key, 17 right, 18 switcher, 19 start key, 20 clipboard key |
+| `bb_pointer` | Pointer in window pixels, and whether the left button is down |
+| `bb_place(top, hide_dock)` | Bottom or top; on macOS, hide or show the Dock |
+| `bb_restore` | Put the Dock (or Linux work area) back |
+
+## Apps and windows
+
+| Call | Meaning |
+|---|---|
+| `bb_apps` | Running apps: `pid, front, name, path` |
+| `bb_installed` | Installed apps: `name, path` |
+| `bb_windows` | Windows: `id, pid, front, mini, title` |
+| `bb_activate(pid)` | Bring that app forward |
+| `bb_activate_window(id)` | Bring that window forward |
+| `bb_launch(path)` | Open an app or file |
+| `bb_close_window(id)` | Close a window |
+| `bb_preview(id, rgba, w, h)` | Fill a thumbnail, RGBA |
+
+## Tray, clipboard, settings
+
+| Call | Meaning |
+|---|---|
+| `bb_tray` | Menu-bar extras the host can see: `id, name` |
+| `bb_tray_click(id)` | Activate that extra |
+| `bb_clip_seq` | Pasteboard change count |
+| `bb_clip_get` / `bb_clip_set` | Read or write plain text |
+| `bb_home` | Folder for pins and settings |
+| `bb_read` / `bb_write` | Whole-file read and write |
+
+## Quick settings and stats
+
+| Call | Meaning |
+|---|---|
+| `bb_volume_get` / `bb_volume_set` | Output volume 0..100, mute with a negative set |
+| `bb_bright_get` / `bb_bright_set` | Main display brightness 0..100 |
+| `bb_wifi` | `power, ssid, rssi` then nearby `ssid, rssi` lines |
+| `bb_wifi_power(on)` | Turn Wi-Fi on or off |
+| `bb_bt` | `power` then `name, connected` lines |
+| `bb_bt_power(on)` | Turn Bluetooth on or off |
+| `bb_dark_get` / `bb_dark_set` | Dark appearance |
+| `bb_stats` | `cpu, mem, disk, battery, charging, net` as numbers |
+| `bb_power(op)` | 1 lock, 2 sleep, 3 log out |
+
+## Permissions on macOS
+
+- **Accessibility:** the Cmd+Tab switcher (`CGEventTap`) and raising some windows.
+- **Screen Recording:** live window previews (`CGWindowListCreateImage`).
+- **Bluetooth:** listing devices on recent macOS.
+
+Without those grants the bar still runs. Previews stay empty, and the switcher does not steal Cmd+Tab.
+
+## What macOS cannot do
+
+- Other apps' menu-bar extras cannot be clicked through a public API the way Windows tray icons can. The bar lists accessory apps and its own status item.
+- Per-app volume needs private audio APIs or a HAL plugin. The bar controls the system output.
+- Replacing the Dock completely is not a public API. The setting hides the Dock and puts the bar in its place; a guard restores the Dock when the bar ends.

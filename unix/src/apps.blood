@@ -1,7 +1,9 @@
-/// Open apps as the host lists them: pid, 1 if in front, name, path.
+/// Running apps, installed apps, windows, tray extras, and the clock.
 namespace bloodbar
 
-pub struct UnixApp { pid: i32, front: bool, name: str, path: str, x: f64 }
+pub struct UnixApp { pid: i32, front: bool, name: str, path: str, x: f64, pinned: bool, open: bool }
+pub struct UnixWin { id: i32, pid: i32, front: bool, mini: bool, title: str }
+pub struct TrayItem { id: i32, name: str }
 
 pub fn parse_apps(text: str) -> Vec<UnixApp> {
     let out: Vec<UnixApp> = []
@@ -11,15 +13,62 @@ pub fn parse_apps(text: str) -> Vec<UnixApp> {
         if f.len() < 3 { continue }
         let pid = std.text.parse_i64(f[0]) ?? 0i64
         let path = if f.len() > 3 { f[3].clone() } else { f[2].clone() }
-        out.push(UnixApp { pid: pid.to_i32(), front: f[1] == "1", name: f[2].clone(), path, x: 0.0 })
+        out.push(UnixApp { pid: pid.to_i32(), front: f[1] == "1", name: f[2].clone(), path, x: 0.0, pinned: false, open: true })
+    }
+    out
+}
+
+pub fn parse_installed(text: str) -> Vec<UnixApp> {
+    let out: Vec<UnixApp> = []
+    for line in text.lines() {
+        if line == "" { continue }
+        let f = line.split("\t")
+        if f.len() < 2 { continue }
+        out.push(UnixApp { pid: 0i32, front: false, name: f[0].clone(), path: f[1].clone(), x: 0.0, pinned: false, open: false })
+    }
+    out
+}
+
+pub fn parse_windows(text: str) -> Vec<UnixWin> {
+    let out: Vec<UnixWin> = []
+    for line in text.lines() {
+        if line == "" { continue }
+        let f = line.split("\t")
+        if f.len() < 5 { continue }
+        out.push(UnixWin { id: (std.text.parse_i64(f[0]) ?? 0i64).to_i32(), pid: (std.text.parse_i64(f[1]) ?? 0i64).to_i32(), front: f[2] == "1", mini: f[3] == "1", title: f[4].clone() })
+    }
+    out
+}
+
+pub fn parse_tray(text: str) -> Vec<TrayItem> {
+    let out: Vec<TrayItem> = []
+    for line in text.lines() {
+        if line == "" { continue }
+        let f = line.split("\t")
+        if f.len() < 2 { continue }
+        out.push(TrayItem { id: (std.text.parse_i64(f[0]) ?? 0i64).to_i32(), name: f[1].clone() })
     }
     out
 }
 
 pub fn read_apps() -> Vec<UnixApp> needs { Host } {
-    let buf = Vec.filled<u8>(16384, 0u8)
-    let n = Host.apps(mut buf)
-    parse_apps(host_text(buf, n))
+    let buf = Vec.filled<u8>(32768, 0u8)
+    parse_apps(host_text(buf, Host.apps(mut buf)))
+}
+
+pub fn read_installed() -> Vec<UnixApp> needs { Host } {
+    let buf = Vec.filled<u8>(131072, 0u8)
+    parse_installed(host_text(buf, Host.installed(mut buf)))
+}
+
+pub fn read_windows() -> Vec<UnixWin> needs { Host } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    parse_windows(host_text(buf, Host.windows(mut buf)))
+}
+
+pub fn read_tray() -> Vec<TrayItem> needs { Host } {
+    let buf = Vec.filled<u8>(8192, 0u8)
+    parse_tray(host_text(buf, Host.tray(mut buf)))
 }
 
 pub fn read_clock() -> str needs { Host } {
@@ -30,4 +79,50 @@ pub fn read_clock() -> str needs { Host } {
 pub fn read_date() -> str needs { Host } {
     let buf = Vec.filled<u8>(64, 0u8)
     host_text(buf, Host.date(mut buf))
+}
+
+pub fn read_stats() -> str needs { Host } {
+    let buf = Vec.filled<u8>(128, 0u8)
+    host_text(buf, Host.stats(mut buf))
+}
+
+pub fn read_wifi() -> str needs { Host } {
+    let buf = Vec.filled<u8>(4096, 0u8)
+    host_text(buf, Host.wifi(mut buf))
+}
+
+pub fn read_bt() -> str needs { Host } {
+    let buf = Vec.filled<u8>(4096, 0u8)
+    host_text(buf, Host.bt(mut buf))
+}
+
+pub fn merge_bar(running: Vec<UnixApp>, installed: Vec<UnixApp>, store: Store) -> Vec<UnixApp> {
+    let out: Vec<UnixApp> = []
+    for p in store.pins {
+        if store.gone.contains(p) { continue }
+        let found = false
+        for a in running {
+            if a.path == p {
+                out.push(UnixApp { pinned: true, ..a.clone() })
+                found = true
+            }
+        }
+        if !found {
+            let name = p.clone()
+            for a in installed { if a.path == p { name = a.name.clone() } }
+            out.push(UnixApp { pid: 0i32, front: false, name, path: p.clone(), x: 0.0, pinned: true, open: false })
+        }
+    }
+    for a in running {
+        if store.gone.contains(a.path) { continue }
+        let already = false
+        for b in out { if b.path == a.path && a.path != "" { already = true } }
+        if !already { out.push(a.clone()) }
+    }
+    out
+}
+
+pub fn fuzzy(name: str, q: str) -> bool {
+    if q == "" { return true }
+    name.lower().contains(q.lower())
 }

@@ -1,4 +1,4 @@
-/// Native host: a window, the apps that are open, and the clock.
+/// Native host: window, apps, clipboard, quick settings, and files.
 namespace bloodbar
 
 pub extern service Host {
@@ -20,6 +20,34 @@ pub extern service Host {
     fn icon(mut rgba: [u8], w: i32, h: i32, x: i32, y: i32, size: i32, pid: i32, tint: u32) = "bb_icon";
     fn present(rgba: [u8], w: i32, h: i32) -> i32 = "bb_present";
     fn save_ppm(path: [u8], rgba: [u8], w: i32, h: i32) -> i32 = "bb_save_ppm";
+    fn place(top: i32, hide_dock: i32) -> i32 = "bb_place";
+    fn restore() = "bb_restore";
+    fn installed(mut buf: [u8]) -> i32 = "bb_installed";
+    fn windows(mut buf: [u8]) -> i32 = "bb_windows";
+    fn activate_window(wid: i32) -> i32 = "bb_activate_window";
+    fn close_window(wid: i32) -> i32 = "bb_close_window";
+    fn preview(wid: i32, mut rgba: [u8], w: i32, h: i32) -> i32 = "bb_preview";
+    fn tray(mut buf: [u8]) -> i32 = "bb_tray";
+    fn tray_click(id: i32) -> i32 = "bb_tray_click";
+    fn clip_seq() -> i32 = "bb_clip_seq";
+    fn clip_get(mut buf: [u8]) -> i32 = "bb_clip_get";
+    fn clip_set(s: [u8]) -> i32 = "bb_clip_set";
+    fn home(mut buf: [u8]) -> i32 = "bb_home";
+    fn read(path: [u8], mut buf: [u8]) -> i32 = "bb_read";
+    fn write(path: [u8], buf: [u8]) -> i32 = "bb_write";
+    fn volume_get() -> i32 = "bb_volume_get";
+    fn volume_set(v: i32) -> i32 = "bb_volume_set";
+    fn bright_get() -> i32 = "bb_bright_get";
+    fn bright_set(v: i32) -> i32 = "bb_bright_set";
+    fn wifi(mut buf: [u8]) -> i32 = "bb_wifi";
+    fn wifi_power(on: i32) -> i32 = "bb_wifi_power";
+    fn bt(mut buf: [u8]) -> i32 = "bb_bt";
+    fn bt_power(on: i32) -> i32 = "bb_bt_power";
+    fn dark_get() -> i32 = "bb_dark_get";
+    fn dark_set(on: i32) -> i32 = "bb_dark_set";
+    fn stats(mut buf: [u8]) -> i32 = "bb_stats";
+    fn power(op: i32) -> i32 = "bb_power";
+    fn blit(mut dst: [u8], dw: i32, dh: i32, src: [u8], sw: i32, sh: i32, x: i32, y: i32) = "bb_blit";
 }
 
 priv const MOVE: i32 = 1
@@ -27,10 +55,35 @@ priv const LEAVE: i32 = 2
 priv const DOWN: i32 = 3
 priv const UP: i32 = 4
 priv const QUIT: i32 = 6
+priv const WHEEL: i32 = 11
+priv const KEY: i32 = 13
 priv const RIGHT: i32 = 17
+priv const SWITCH: i32 = 18
+priv const STARTKEY: i32 = 19
+priv const CLIPKEY: i32 = 20
 
 pub fn host_text(buf: Vec<u8>, n: i32) -> str {
     if n <= 0i32 { return "" }
     let take = std.num.min(n.to_u64(), buf.len())
     std.text.from_utf8_slice(buf.view_of()[0..take]) catch { _ => "" }
+}
+
+pub fn bytes_of(s: str) -> Vec<u8> {
+    let b = std.bytes.of_str(s)
+    b.push_byte(0u8)
+    b
+}
+
+pub fn host_home() -> str needs { Host } {
+    let buf = Vec.filled<u8>(512, 0u8)
+    host_text(buf, Host.home(mut buf))
+}
+
+pub fn host_read(path: str) -> str needs { Host } {
+    let buf = Vec.filled<u8>(65536, 0u8)
+    host_text(buf, Host.read(bytes_of(path).view_of(), mut buf))
+}
+
+pub fn host_write(path: str, text: str) needs { Host } {
+    let _ = Host.write(bytes_of(path).view_of(), std.bytes.of_str(text).view_of())
 }
