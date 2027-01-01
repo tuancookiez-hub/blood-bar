@@ -864,7 +864,10 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
         else if kind == KEY { if clips_open(b) { clips_press(mut b, e[3]) } else if b.walk.on && !start_open(b) { walk_key(mut b, e[3]) } else { start_key(mut b, e[3]) } }
         else if kind == TAP { if start_open(b) { shut(mut b) } else { start_begin(mut b) } }
         else if kind == SWITCH { switch_told(mut b, e[3]) }
-        else if kind == WHEEL { if clips_open(b) { clips_move(mut b, if e[3] < 0i32 { 1i64 } else { -1i64 }) } else if is_open(b) && b.sheet.which is .Calendar { if dial_at(b) is .Some(at) && at.0 < 3 { dial_turn(mut b, at.0, e[3] > 0i32) } else { month_wheel(mut b, e[3].to_f64()) } } else if is_open(b) && b.sheet.which is .Walls { walls_wheel(mut b, e[3]) } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else { sound_wheel(mut b, e[3].to_f64()) } }
+        else if kind == WHEEL {
+            // It turns what is under the pointer now, not what was there when the bar looked last.
+            if real && !b.walk.on { let (wx, wy) = b.s.pointer(); if wx != b.px || wy != b.raw { point(mut b, wx, wy) } }
+            if clips_open(b) { clips_move(mut b, if e[3] < 0i32 { 1i64 } else { -1i64 }) } else if is_open(b) && b.sheet.which is .Calendar { if dial_at(b) is .Some(at) && at.0 < 3 { dial_turn(mut b, at.0, e[3] > 0i32) } else { month_wheel(mut b, e[3].to_f64()) } } else if is_open(b) && b.sheet.which is .Walls { walls_wheel(mut b, e[3]) } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else { sound_wheel(mut b, e[3].to_f64()) } }
         else if kind == UP { 
             point(mut b, x, y)
             if e[3] == 0i32 { b.carry.held = false; if b.carry.window == 0i64 { let _ = Cargo.uncatch() } }
