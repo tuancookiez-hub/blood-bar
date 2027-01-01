@@ -65,14 +65,10 @@ static float field(float px, float py, const float *g) {
     return d;
 }
 
-#ifdef __APPLE__
 int bb_paint_gpu(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *g, uint64_t gn);
-#endif
 
 void bb_paint(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, const float *g, uint64_t gn) {
-#ifdef __APPLE__
     if (gn >= 324 && bb_paint_gpu(rgba, rn, w, h, g, gn) == 0) return;
-#endif
     if (!rgba || !g || gn < 19 || w <= 0 || h <= 0) return;
     if (rn < (uint64_t)w * (uint64_t)h * 4) return;
     memset(rgba, 0, (size_t)w * (size_t)h * 4);

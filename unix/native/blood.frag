@@ -148,7 +148,8 @@ float running(vec2 p, vec4 d, vec4 e, float phase) {
 }
 // How high the music lifts the surface at `x`, and how steep it is there. Swells begin in the middle and run to both ends, or come in at
 // the right and cross the island.
-float wave(int i, bool voice) { uint n = (uint)clamp(i, 0, 31); return voice ? ZU[n >> 2][n & 3] : ZA[n >> 2][n & 3]; }
+float lane(vec4 v, uint k) { return k == 0u ? v.x : k == 1u ? v.y : k == 2u ? v.z : v.w; }
+float wave(int i, bool voice) { uint n = uint(clamp(i, 0, 31)); return voice ? lane(ZU[n >> 2], n & 3u) : lane(ZA[n >> 2], n & 3u); }
 float surge(float x, vec4 Z, bool voice, out float steep) {
     float off = x - Z.x, w = sqrt(off * off + 49), far = abs(off) / Z.y, gone = far;
     // On a short island fewer of them fit, or they would be thin spikes.
@@ -156,7 +157,7 @@ float surge(float x, vec4 Z, bool voice, out float steep) {
     bool right = !voice && ZB[0].w > 0.5;
     if (right) { gone = (1 - off / Z.y) * 0.5; run = -14 / Z.y; s = gone * 28; }
     s += 1 - Z.z;
-    int i = (int)floor(s);
+    int i = int(floor(s));
     float h = s - i, a = wave(i - 1, voice), b = wave(i, voice), c = wave(i + 1, voice), e = wave(i + 2, voice);
     // From the middle it runs out to nothing long before the corners, or the island gets shoulders.
     float bell = clamp(1 - far * far, 0.0, 1.0), ends = right ? smoothstep(1, 0.35, far) * (1 - 0.3 * gone) : bell * bell;
@@ -167,12 +168,12 @@ float surge(float x, vec4 Z, bool voice, out float steep) {
 float loose(vec2 p, float dyed) {
     vec2 at = ((p - L.xy) / L.z + 0.5) / vec2(512, 96);
     at.y = (clamp(at.y, 0.5 / 96, 95.5 / 96) + dyed) * 0.5;
-    return 3 * texture(free_blood, at);
+    return 3.0 * texture(free_blood, at).r;
 }
 // The surface that swings, at `x`.
 float ripple(float x) {
-    float s = clamp((x - WS.x) / WS.y, 0, 62.99); uint i = (uint)s; float h = s - i; h *= h * (3 - 2 * h);
-    return mix(WV[i >> 2][i & 3], WV[(i + 1) >> 2][(i + 1) & 3], h);
+    float s = clamp((x - WS.x) / WS.y, 0, 62.99); uint i = uint(s); float h = s - i; h *= h * (3 - 2 * h);
+    return mix(lane(WV[i >> 2], i & 3u), lane(WV[(i + 1u) >> 2], (i + 1u) & 3u), h);
 }
 // Distance to the blood, and how much of it is a thin thread or drop.
 float field(vec2 p, out float thin) {
@@ -227,7 +228,7 @@ float field(vec2 p, out float thin) {
         }
         if (H.z > 0.005) d = join(d, grown(p, M, H), 14);
     }
-    for (int n = 0; n < (int)Y.x; n++) {
+    for (int n = 0; n < int(Y.x); n++) {
         if (E[n].y > 0.001 && E[n].z < 0.999 && p.y > D[n].w - 30 && p.y < T.y + 40) {
             float s = running(p, D[n], E[n], n * 2.1);
             thin = max(thin, smoothstep(1, -3, s) * smoothstep(-2, 5, d));
@@ -244,7 +245,7 @@ float cracks(vec2 p) {
     return pow(clamp(1 - a, 0.0, 1.0), 14) + 0.45 * pow(clamp(1 - b, 0.0, 1.0), 16);
 }
 vec4 liquid(vec2 p, vec2 screen, vec3 n, float t, float u, float s, float thin, float near, float dry, float hit) {
-    int kind = (int)(Q.w + 0.5);
+    int kind = int(Q.w + 0.5);
     bool day = J.w > 0.5;
     float low = max(dot(n, normalize(vec3(0.36, 0.80, 0.45))), 0), deep = smoothstep(0, 12, t);
     float touched = near * clamp(A.z / 24, 0.0, 1.0);
@@ -292,7 +293,7 @@ vec4 liquid(vec2 p, vec2 screen, vec3 n, float t, float u, float s, float thin, 
         vec3 crust = vec3(0.062, 0.050, 0.047) + 0.040 * rock * vec3(1, 0.88, 0.82);
         if (day) crust = vec3(0.83, 0.80, 0.78) + 0.09 * rock;
         crust += (day ? 0.06 : 0.09) * pow(s, 9) * (0.4 + rock);
-        float glow = clamp(open_ * (0.35 + 1.1 * heat) + pow(clamp(1 - t / 5), 2) * (0.35 + 0.65 * heat) + 0.14 * touched + 0.5 * hit, 0.0, 1.0);
+        float glow = clamp(open_ * (0.35 + 1.1 * heat) + pow(clamp(1.0 - t / 5.0, 0.0, 1.0), 2.0) * (0.35 + 0.65 * heat) + 0.14 * touched + 0.5 * hit, 0.0, 1.0);
         // A lump in the air is glowing rock with dark skin on it, hottest at its rim.
         glow = mix(glow, clamp(0.16 + 0.95 * smoothstep(0.42, 0.68, noise(p / 3.6)) + 0.35 * u, 0.0, 1.0), thin);
         // What is drawn out of it is still hot, and so is the hole it leaves.
@@ -314,7 +315,8 @@ vec4 liquid(vec2 p, vec2 screen, vec3 n, float t, float u, float s, float thin, 
     c += pow(s, 240) + vec3(0.70, 0.92, 1) * pow(s, 26) * 0.26;
     return vec4(c, X.z > 0 ? 0.985 : 0.88);
 }
-vec4 ps(vec4 at : SV_Position) : SV_Target {
+void main() {
+    vec4 at = gl_FragCoord;
     vec2 p = at.xy / S;
     if (P.x > 0.5) p.y = R.y / S - p.y;
     float thin, x;
@@ -342,7 +344,7 @@ vec4 ps(vec4 at : SV_Position) : SV_Target {
         else if (J.x > 0.5 && J.x < 1.5 && O > 0.005) c += veins(p.yx, B[7].yxwz, vec4(N.y, N.x, clamp(O, 0.0, 1.0), -1)) * smoothstep(1, 7, t);
     }
     // Inside the panel the blood gathers from what was ticked and runs to where it leaves. (fxc lets a loop's name live on: it must not be `n`.)
-    for (int w = 0; w < (int)Y.x; w++) {
+    for (int w = 0; w < int(Y.x); w++) {
         vec2 a = D[w].xy, r = (D[w].zw - a) * clamp(E[w].w, 0.0, 1.0);
         float h = clamp(dot(p - a, r) / max(dot(r, r), 0.001), 0.0, 1.0), off = length(p - a - r * h + vec2(4 * sin(p.y / 9 + w), 0));
         c += (vec3(0.17, 0.003, 0.009) * exp(-off * off / 190) + vec3(0.17, 0.004, 0.012) * exp(-off * off / 22)) * clamp(E[w].w * 5, 0.0, 1.0) * (1 - clamp(E[w].z * 1.4, 0.0, 1.0)) * step(p.y, D[w].w) * smoothstep(1, 7, t);
