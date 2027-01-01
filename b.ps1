@@ -23,13 +23,17 @@ if (-not $llvmBin) {
 if (-not $llvmBin) { Write-Output 'clang was not found'; exit 1 }
 $bloodRoot = $null
 $pinned = Join-Path $env:USERPROFILE '.blood\toolchains\v0.0.28'
-if (Test-Path (Join-Path $pinned 'blood.exe')) { $bloodRoot = $pinned }
-elseif (Test-Path (Join-Path $pinned 'bin\blood.exe')) { $bloodRoot = Join-Path $pinned 'bin' }
+if (Test-Path (Join-Path $pinned 'bin\blood.exe')) { $bloodRoot = Join-Path $pinned 'bin' }
+elseif (Test-Path (Join-Path $pinned 'blood.exe')) { $bloodRoot = $pinned }
 elseif (Test-Path 'E:\blood-tools\blood-0.0.28\x\bin\blood.exe') { $bloodRoot = 'E:\blood-tools\blood-0.0.28\x\bin' }
 if ($bloodRoot) { $env:PATH = "$bloodRoot;$env:PATH" }
 $env:PATH = "$llvmBin;$env:PATH"
 $env:BLOOD_CC = Join-Path $llvmBin 'clang.exe'
-Remove-Item env:BLOOD_STD_STORE -ErrorAction SilentlyContinue
+if (-not $env:BLOOD_STD_STORE) {
+  $store = Join-Path $pinned 'share\blood\std-store'
+  if (Test-Path $store) { $env:BLOOD_STD_STORE = $store }
+  elseif ($bloodRoot -and (Test-Path (Join-Path $bloodRoot 'std-store'))) { $env:BLOOD_STD_STORE = Join-Path $bloodRoot 'std-store' }
+}
 Set-Location $PSScriptRoot
 # The program that runs on the graphics card is compiled ahead and kept in src\liquid\shaders.blood.
 if (-not (Test-Path src\liquid\shaders.blood) -or (Get-Item src\liquid\shaders.blood).LastWriteTime -lt (Get-Item src\liquid\blood.hlsl).LastWriteTime) {
