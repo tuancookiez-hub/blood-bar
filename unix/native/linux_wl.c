@@ -43,7 +43,7 @@ static void registry_global(void *data, struct wl_registry *reg, uint32_t name, 
     else if (strcmp(iface, wl_shm_interface.name) == 0)
         shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
     else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0)
-        layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, 1);
+        layer_shell = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, version < 4 ? version : 4);
     else if (strcmp(iface, wl_seat_interface.name) == 0)
         seat = wl_registry_bind(reg, name, &wl_seat_interface, 5);
     else if (strcmp(iface, wl_output_interface.name) == 0 && !output)
@@ -219,7 +219,8 @@ int bb_wl_open(int32_t *w, int32_t *h, double *scale) {
                                             ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(layer, 0, (uint32_t)buf_h);
     zwlr_layer_surface_v1_set_exclusive_zone(layer, buf_h);
-    zwlr_layer_surface_v1_set_keyboard_interactivity(layer, 1);
+    if (zwlr_layer_surface_v1_get_version(layer) >= 4)
+        zwlr_layer_surface_v1_set_keyboard_interactivity(layer, 1);
     wl_surface_commit(surface);
     wl_display_roundtrip(wl_dpy);
     if (!configured) {

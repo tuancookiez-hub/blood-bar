@@ -151,10 +151,10 @@ Grant **Accessibility** for the switcher, **Screen Recording** for live previews
 
 ### Linux
 
-You need Blood 0.0.28, Clang, and X11 development headers. See [unix/LINUX.md](unix/LINUX.md) for what was tried on Xvfb with xfwm4, and for XWayland.
+You need Blood 0.0.28, Clang, and development headers for X11, D-Bus, GdkPixbuf, and Wayland. See [unix/LINUX.md](unix/LINUX.md) for X11, Sway, and labwc.
 
 ```sh
-sudo apt install libx11-dev   # or the equivalent for your distribution
+sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev
 cd blood-bar/unix
 export PATH="$HOME/.blood/bin:$PATH"
 blood check
@@ -164,7 +164,7 @@ blood build --release -o ../dist/bloodbar
 ../dist/bloodbar
 ```
 
-On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in this build yet.
+On Sway, labwc, and other compositors with `zwlr_layer_shell_v1`, the bar uses a layer surface. GNOME has no layer-shell, so that session uses XWayland when `DISPLAY` is set.
 
 ### What each system has
 
@@ -172,22 +172,22 @@ On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in
 |---|---|---|---|
 | Liquid bar, pointer stick and pull | yes | yes | yes |
 | Open apps and windows | yes | yes | yes, EWMH client list |
-| Switch or launch an app | yes | yes | switch yes; launch is a path only |
+| Switch or launch an app | yes | yes | yes, `.desktop` Exec |
 | Clock and date | yes | yes | yes |
-| Start / app list | yes, with search | apps, Spotlight files, and settings | stub until Linux fills `bb_installed` |
-| Tray / menu bar | Windows tray icons | own status item, accessory apps listed | stub |
-| Replace the system bar | yes, with a guard | setting hides the Dock and restores it on quit | X11 dock and strut |
-| Pins | yes | yes, kept in Application Support | stub files ready |
-| Live window previews | yes | yes, Screen Recording or `screencapture -l` | stub |
-| Window switcher | Alt+Tab | Cmd+Tab, needs Accessibility | stub |
-| Clipboard history | yes | text history and paste | stub |
-| Quick settings | volume, brightness, Wi-Fi, Bluetooth, dark | volume, brightness, Wi-Fi, Bluetooth, dark mode | stub |
-| System stats | yes | processor, memory, disk, battery | stub |
-| Music | Windows media session | Music and Spotify, play/pause/next/prev | stub |
-| Weather | Open-Meteo, off until wanted | Open-Meteo via curl, off until wanted | stub |
-| Mail and notifications | Windows notification list | Mail unread count; notification store if readable | stub |
-| AI limits | Claude `~/.claude.json`, Codex, `limits.json` | Claude `~/.claude.json` | stub |
-| Direct3D liquid shader | yes | Metal port of the same shader | GLSL port ready; software fallback until OpenGL is wired |
+| Start / app list | yes, with search | apps, Spotlight files, and settings | installed apps, file search |
+| Tray / menu bar | Windows tray icons | own status item, accessory apps listed | StatusNotifier and XEmbed |
+| Replace the system bar | yes, with a guard | setting hides the Dock and restores it on quit | X11 dock and strut, or layer-shell exclusive zone |
+| Pins | yes | yes, kept in Application Support | yes, kept under the host home folder |
+| Live window previews | yes | yes, Screen Recording or `screencapture -l` | XComposite thumbnails on X11 |
+| Window switcher | Alt+Tab | Cmd+Tab, needs Accessibility | Alt+Tab with XGrabKey |
+| Clipboard history | yes | text history and paste | text history and paste |
+| Quick settings | volume, brightness, Wi-Fi, Bluetooth, dark | volume, brightness, Wi-Fi, Bluetooth, dark mode | PulseAudio, backlight, NetworkManager, BlueZ |
+| System stats | yes | processor, memory, disk, battery | processor, memory, disk, battery, network |
+| Music | Windows media session | Music and Spotify, play/pause/next/prev | MPRIS when a player is on the bus |
+| Weather | Open-Meteo, off until wanted | Open-Meteo via curl, off until wanted | Open-Meteo via curl |
+| Mail and notifications | Windows notification list | Mail unread count; notification store if readable | no session-wide store |
+| AI limits | Claude `~/.claude.json`, Codex, `limits.json` | Claude `~/.claude.json` | Claude `~/.claude.json` |
+| Direct3D liquid shader | yes | Metal port of the same shader | OpenGL port of the same GLSL, software fallback |
 
 | Where | What |
 |---|---|

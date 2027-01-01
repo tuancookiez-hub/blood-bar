@@ -84,7 +84,7 @@ static int ensure_display_ex(int quiet) {
     return 0;
 }
 
-static int ensure_display(void) { return ensure_display_ex(0); }
+static int ensure_display(void) { return ensure_display_ex(use_wayland); }
 
 static void sanitize(char *s) {
     for (; *s; s++) {
@@ -462,6 +462,7 @@ int bb_apps(uint8_t *buf, uint64_t cap) {
     if (!buf || cap < 2) return 0;
     buf[0] = 0;
     if (ensure_display() != 0) return 0;
+    if (!dpy) return 0;
     int at = 0;
     Window root = DefaultRootWindow(dpy);
     Atom list = atom("_NET_CLIENT_LIST");

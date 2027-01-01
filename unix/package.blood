@@ -12,10 +12,10 @@ Package {
             frameworks: ["Cocoa", "AppKit", "CoreGraphics", "CoreAudio", "CoreWLAN", "IOKit", "IOBluetooth", "ScreenCaptureKit", "UserNotifications", "Metal"]
         }
         linux: Link {
-            c_sources: ["native/linux.c", "native/linux_apps.c", "native/linux_features.c", "native/linux_wl.c", "native/wlr-layer-shell-unstable-v1-protocol.c", "native/paint.c"]
+            c_sources: ["native/linux.c", "native/linux_apps.c", "native/linux_features.c", "native/linux_wl.c", "native/gpu_linux.c", "native/wlr-layer-shell-unstable-v1-protocol.c", "native/xdg-shell-protocol.c", "native/paint.c"]
             include_dirs: ["native"]
             c_flags: ["-std=gnu11", "-O2", "-I/usr/include/dbus-1.0", "-I/usr/lib/x86_64-linux-gnu/dbus-1.0/include", "-I/usr/include/gdk-pixbuf-2.0", "-I/usr/include/glib-2.0", "-I/usr/lib/x86_64-linux-gnu/glib-2.0/include", "-I/usr/include/libpng16"]
-            libs: ["X11", "Xcomposite", "Xfixes", "dbus-1", "gdk_pixbuf-2.0", "gobject-2.0", "glib-2.0", "wayland-client", "rt", "m"]
+            libs: ["X11", "Xcomposite", "Xfixes", "dbus-1", "gdk_pixbuf-2.0", "gobject-2.0", "glib-2.0", "wayland-client", "EGL", "GL", "rt", "m"]
         }
     }
 }

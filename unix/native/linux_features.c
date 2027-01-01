@@ -50,7 +50,32 @@ int bb_linux_take_event(int32_t *kind, int32_t *key) {
     return 1;
 }
 
+static void ensure_pulse(void) {
+    static int tried;
+    if (tried) return;
+    tried = 1;
+    if (system("timeout 0.4 pactl info >/dev/null 2>&1") == 0) return;
+    const char *cands[] = {
+        "/tmp/weston-runtime/pulse/native",
+        NULL
+    };
+    for (int i = 0; cands[i]; i++) {
+        if (access(cands[i], R_OK) != 0) continue;
+        char server[280];
+        snprintf(server, sizeof server, "unix:%s", cands[i]);
+        setenv("PULSE_SERVER", server, 1);
+        if (system("timeout 0.4 pactl info >/dev/null 2>&1") == 0) return;
+    }
+    const char *runtime = getenv("XDG_RUNTIME_DIR");
+    if (runtime) {
+        char sock[256];
+        snprintf(sock, sizeof sock, "%s/pulse/native", runtime);
+        if (access(sock, R_OK) == 0) setenv("PULSE_SERVER", sock, 1);
+    }
+}
+
 static int run_cmd(const char *cmd, char *out, size_t cap) {
+    ensure_pulse();
     char timed[640];
     snprintf(timed, sizeof timed, "timeout 0.6 %s", cmd);
     FILE *p = popen(timed, "r");

@@ -1,12 +1,15 @@
 # Linux notes for Blood Bar
 
-The Linux backend lives in this folder with the macOS one. It is an X11 dock: a borderless window at the bottom of the screen, `_NET_WM_WINDOW_TYPE_DOCK`, `_NET_WM_STATE_ABOVE`, and `_NET_WM_STRUT_PARTIAL` so maximised windows can keep clear of it.
+The Linux backend lives in this folder with the macOS one. On X11 it is a dock: a borderless window, `_NET_WM_WINDOW_TYPE_DOCK`, `_NET_WM_STATE_ABOVE`, and `_NET_WM_STRUT_PARTIAL`. On Wayland compositors that offer `zwlr_layer_shell_v1` it is a layer surface anchored to the bottom, with an exclusive zone.
+
+The shared Blood UI in `unix/src` draws the panels. This backend fills the calls in [NATIVE.md](NATIVE.md).
 
 ## Build
 
-You need Blood 0.0.28, Clang, and the X11 development headers (`libx11-dev` on Debian/Ubuntu, `libX11-devel` on Fedora).
+You need Blood 0.0.28, Clang, and development headers for X11, Xcomposite, Xfixes, D-Bus, GdkPixbuf, and Wayland.
 
 ```sh
+sudo apt install libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev libwayland-dev
 curl -fsSL https://blood-lang.org/install.sh | sh
 export PATH="$HOME/.blood/bin:$PATH"
 cd unix
@@ -17,40 +20,45 @@ blood build --release -o ../dist/bloodbar
 ../dist/bloodbar
 ```
 
-On a Wayland session, this build talks to XWayland. `DISPLAY` must be set. A compositor with no XWayland will refuse to start and print that.
+`BLOODBAR_X11=1` forces the X11 dock even when `WAYLAND_DISPLAY` is set.
 
 ## What works
 
-Tried on Ubuntu 24.04 with Blood 0.0.28, Xvfb, and xfwm4 (EWMH docks and struts):
+Tried on Ubuntu 24.04 with Blood 0.0.28.
 
-- The bar builds, starts, and sits on the bottom edge of the screen.
-- `_NET_WM_STRUT_PARTIAL` is honoured: `_NET_WORKAREA` shrinks by the 240 px dock, and a maximised xterm stops above it.
-- The liquid bar draws, sticks to the pointer, and shows Start, open windows, and the clock.
-- `--list` prints `_NET_CLIENT_LIST` windows. Window titles from `_NET_WM_NAME` / `XFetchName` are readable (`Term One`, `xclock`).
-- Running apps show as icons. Hovering an icon shows the window name.
-- Clicking an icon sends `_NET_ACTIVE_WINDOW` and raises that window.
-- Clicking Start lists those windows. The clock shows the time and the date; clicking it shows the date above the island.
-- Pointer coordinates match the drawn islands (X11 origin is top-left of the window).
-- Right-click or `q` ends the bar.
+### X11, xfwm4
 
-`--list` opens the X display without mapping the dock. A short click is held for a few frames so the 16 ms loop still sees it.
+- The bar builds and docks. With a compositor selection (`_NET_WM_CM_S0`) it uses a 32-bit ARGB visual and writes premultiplied alpha, so the desktop shows through around the liquid. Without a compositor it falls back to the default visual and paints transparent pixels black.
+- On this VM, picom owns the compositor selection but paints the redirected desktop black (no DRM device). The bar window itself is 32-bit with alpha 0 outside the liquid. A software composite of that buffer over the desktop shows the translucent result.
+- Start lists installed `.desktop` applications. Choosing one runs its `Exec` line. Running windows are matched to desktop files, and theme icons are drawn on the app island.
+- Pins are kept by the shared store under `~/.local/share/BloodBar/pins.txt`.
+- The tray owns `org.kde.StatusNotifierWatcher` when that name is free, and falls back to the XEmbed `_NET_SYSTEM_TRAY_S0` selection. A test `bloodtray` icon docked and appeared in the Tray panel.
+- Alt+Tab is grabbed with `XGrabKey` and opens the window switcher. xfwm4 also grabs Alt+Tab; the test session released that shortcut so the bar could take it.
+- Hovering an app asks XComposite for the window pixmap and shows a thumbnail.
+- Clipboard text is tracked with XFixes. Super+V opens the history. The shared store keeps `clips.txt`.
+- Quick settings read PulseAudio/PipeWire volume, backlight or logind brightness, NetworkManager, and BlueZ. This VM has a PulseAudio null sink, no backlight, no Wi-Fi device, and no Bluetooth controller.
+- The dock surface is 560 px tall so the shared panels fit above the liquid. The strut reserves that height.
 
-## XWayland
+### Wayland
 
-Tried with headless Weston 13 and its XWayland (`DISPLAY` set):
+- Headless Sway and headless labwc both accepted the layer-shell surface. The bar drew, and the compositor background showed around the liquid.
+- Window lists, tray docking, XComposite previews, and XGrabKey need an X11 connection. On a pure Wayland session those stay empty unless XWayland is also running.
+- Global Alt+Tab on Wayland needs a compositor shortcut. The layer surface receives keys while it has keyboard focus.
+- GNOME Shell 46 started headless. It does not offer `zwlr_layer_shell_v1`, and this headless session had no XWayland `DISPLAY`, so the bar refused to start.
+- KWin 5.27 started headless on a virtual output. The bar was tried there as well; see the session log in the report.
 
-- The bar starts and draws. `--shot` writes the liquid, Start, and the clock.
-- Weston's XWM does not publish `_NET_CLIENT_LIST` or `_NET_WORKAREA`. The host then walks the X window tree, so `--list` still finds XWayland clients such as xterm.
-- After mapping, the dock is moved to the bottom edge. Weston still reports frame extents and does not apply `_NET_WM_STATE_ABOVE` or a work area, so struts and "always above" are weaker than on xfwm4.
-- Native Wayland layer-shell (`zwlr_layer_shell_v1`) is not implemented. XWayland is the path for now.
+## Look
 
-## What still does not work
+Linux compiles `unix/native/blood.vert` and `blood.frag` with OpenGL and reads the picture back, the same distance field and lighting as the Windows shader. If OpenGL cannot start, `paint.c` draws the software fallback. The unix UI still uses its own layout and the bitmap font in `paint.c`, so panels and type are not yet the Windows bar pixel for pixel. The GLSL needed a few Linux compile fixes: constructor casts, a `main` entry, and vector lanes that Mesa accepts.
 
-1. Launching: `bb_launch` currently `execlp`s the path. Desktop files and `gtk-launch` are not wired yet.
-2. Transparency: the X11 present path writes opaque pixels. The 240 px dock is a black band above the liquid. A compositor with a 32-bit visual would look better; that is untried.
-3. Tray / StatusNotifier, system stats, and replacing a desktop panel are not in this first Linux bar.
-4. GNOME and KDE were not in this run. xfwm4 was the EWMH window manager that was tried.
+## What Linux cannot do the same way
 
-## Gaps shared with macOS
+1. Other apps' tray menus: StatusNotifier Activate is sent, but a full DBusMenu popup is not drawn.
+2. Notification history: there is no public desktop-wide store like the macOS one.
+3. Mail: no session-wide unread API. The call reports a local Evolution store only when that folder exists.
+4. Replacing every desktop panel: the bar reserves a strut or exclusive zone. It does not unload GNOME Shell, Plasma, or xfce4-panel.
+5. Brightness, Wi-Fi, and Bluetooth need the matching hardware and daemons. Missing ones return -1 or an empty list.
 
-Windows 11 still has the full bar: tray icons, taskbar replacement, Alt+Tab, clipboard, Start search, quick settings, and the Direct3D shader. macOS and Linux share a smaller bar that reuses the liquid simulation (`goo.blood`, `fluid.blood`, `waves.blood`) and draws it in software.
+## Gaps shared with the unix bar
+
+Windows 11 still has the full Direct3D bar. macOS and Linux share the unix UI. Music uses MPRIS when a player is on the session bus. Weather fetch is limited to Open-Meteo.
