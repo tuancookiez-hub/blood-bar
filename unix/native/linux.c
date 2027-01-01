@@ -765,3 +765,36 @@ int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap) { return
 int bb_notes(uint8_t *buf, uint64_t cap) { return bb_linux_notes(buf, cap); }
 int bb_mail(uint8_t *buf, uint64_t cap) { return bb_linux_mail(buf, cap); }
 int bb_limits(uint8_t *buf, uint64_t cap) { return bb_linux_limits(buf, cap); }
+int bb_output(uint8_t *buf, uint64_t cap) { if (!buf || cap < 2) return 0; snprintf((char *)buf, cap, "Speakers"); return (int)strlen((char *)buf); }
+int bb_ymd(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 12) return 0;
+    time_t t = time(NULL); struct tm *m = localtime(&t);
+    snprintf((char *)buf, cap, "%d\t%d\t%d", m->tm_year + 1900, m->tm_mon + 1, m->tm_mday);
+    return (int)strlen((char *)buf);
+}
+int bb_dock(uint8_t *buf, uint64_t cap) {
+    if (!buf || cap < 2) return 0;
+    uint8_t raw[8192];
+    int n = bb_linux_pins_list(raw, sizeof raw);
+    int at = 0, used = 0;
+    if (n <= 0) n = bb_linux_installed(raw, sizeof raw);
+    raw[n < 0 ? 0 : (n < (int)sizeof raw ? n : (int)sizeof raw - 1)] = 0;
+    char *line = (char *)raw;
+    while (line && *line && used < 12) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *path = strrchr(line, '\t');
+        path = path ? path + 1 : line;
+        if (path[0]) {
+            int len = (int)strlen(path);
+            if ((uint64_t)at + (uint64_t)len + 2 >= cap) break;
+            memcpy(buf + at, path, (size_t)len);
+            at += len;
+            buf[at++] = '\n';
+            used++;
+        }
+        line = nl ? nl + 1 : NULL;
+    }
+    buf[at] = 0;
+    return at;
+}

@@ -28,7 +28,7 @@ priv struct Bar {
     store: Store
     w: i32, h: i32, scale: f64
     px: f64, py: f64, down: bool, right: bool
-    hover: i64, panel: i32, query: str, pick: i64, menu_app: i64
+    hover: i64, panel: i32, query: str, pick: i64, menu_app: i64, page: i64
     rgba: Vec<u8>, g: Vec<f32>, thumb: Vec<u8>
     last: f64, listed: f64, clip_seq: i32
     stats: str, wifi: str, bt: str
@@ -43,10 +43,11 @@ priv fn layout(mut b: Bar) {
     let gap = 8.0
     let app = 42.0
     let start_w = 36.0
-    let disk_w = 148.0
+    let disk_w = 176.0
     let mem_w = 128.0
     let cpu_w = 132.0
-    let clock_w = 168.0
+    let bat_now = b.stats.trim().split("\t")
+    let clock_w = if bat_now.len() > 3 && bat_now[3] != "-1" { 236.0 } else { 168.0 }
     let tray_w = 118.0
     let music_w = if b.song != "" && !b.song.starts_with("\t") { 220.0 } else { 0.0 }
     let limit_w = if b.limits != "" && b.limits != "none\n" { 120.0 } else { 0.0 }
@@ -72,15 +73,17 @@ priv fn layout(mut b: Bar) {
     if b.apps.len() == 0 { return }
     let apps = b.goo.blobs[3]
     let left = apps.x - apps.half + 5.0 + start_w
-    for i in 0..b.apps.len() { b.apps[i].x = left + app * (i.to_f64() + 0.5) }
+    let shown_n = shown.to_u64()
+    for i in 0..b.apps.len() { b.apps[i].x = if i < shown_n { left + app * (i.to_f64() + 0.5) } else { -9999.0 } }
 }
 
 priv fn panel_of(b: Bar) -> Panel {
     if b.panel == PANEL_NONE { return Panel {} }
     let top = b.goo.y - HALF
-    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 360.0 } else if b.panel == PANEL_SWITCH { 520.0 } else { 360.0 }
-    let tall = if b.panel == PANEL_START { 520.0 } else if b.panel == PANEL_QUICK { 430.0 } else if b.panel == PANEL_SWITCH { 280.0 } else { 240.0 }
-    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { b.goo.blobs[6].x } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else { b.w.to_f64() / b.scale / 2.0 }
+    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else { 400.0 }
+    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 280.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else { 280.0 }
+    let screen = b.w.to_f64() / b.scale
+    let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else { screen / 2.0 }
     Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
 }
 
@@ -96,6 +99,7 @@ priv fn pack(b: Bar) -> Vec<f32> {
 priv fn hit_app(b: Bar, x: f64, y: f64) -> i64 {
     if std.f64.abs(y - b.goo.y) > HALF + 8.0 { return -1i64 }
     for i in 0..b.apps.len() {
+        if b.apps[i].x < 0.0 { continue }
         if std.f64.abs(x - b.apps[i].x) < 16.0 { return i.to_i64() }
     }
     -1i64
@@ -129,6 +133,49 @@ priv fn write_at(mut b: Bar, x: i32, y: i32, text: str, color: u32) needs { Host
     Host.text(mut b.rgba, b.w, b.h, x, y, bytes_of(text).view_of(), color)
 }
 
+priv fn draw_switch_row(mut b: Bar, x: f64, y: f64, right: f64, title: str, note: str, on: bool, bone: u32, dim: u32, red: u32) needs { Host } {
+    let sc = b.scale
+    write_at(mut b, x.to_i32(), y.to_i32(), title, bone)
+    if note != "" { write_at(mut b, x.to_i32(), (y + 18.0 * sc).to_i32(), note, dim) }
+    Host.block(mut b.rgba, b.w, b.h, right - 44.0 * sc, y + 4.0 * sc, 40.0 * sc, 20.0 * sc, 10.0 * sc, if on { red } else { 0x40ffffffu32 })
+}
+
+priv fn draw_chips(mut b: Bar, x: f64, y: f64, names: Vec<str>, chosen: u64, red: u32, dim: u32) needs { Host } {
+    let sc = b.scale
+    let tx = x
+    for i in 0..names.len() {
+        let label = names[i].clone()
+        let tw = Host.text_width(bytes_of(label).view_of()).to_f64() + 16.0 * sc
+        Host.block(mut b.rgba, b.w, b.h, tx, y, tw, 26.0 * sc, 8.0 * sc, if i == chosen { red } else { 0x1cffffffu32 })
+        write_at(mut b, (tx + 8.0 * sc).to_i32(), (y + 6.0 * sc).to_i32(), label, if i == chosen { 0xff1a0305u32 } else { dim })
+        tx = tx + tw + 6.0 * sc
+    }
+}
+
+priv fn day_number(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2i64 { year - 1i64 } else { year }
+    let era = y / 400i64
+    let of_era = y - era * 400i64
+    let of_year = (153i64 * (month + (if month > 2i64 { -3i64 } else { 9i64 })) + 2i64) / 5i64 + day - 1i64
+    era * 146097i64 + of_era * 365i64 + of_era / 4i64 - of_era / 100i64 + of_year - 719468i64
+}
+priv fn weekday(day: i64) -> u64 { (((day + 3i64) % 7i64 + 7i64) % 7i64).to_u64() }
+priv fn month_length(year: i64, month: i64) -> i64 { day_number(if month == 12i64 { year + 1i64 } else { year }, if month == 12i64 { 1i64 } else { month + 1i64 }, 1i64) - day_number(year, month, 1i64) }
+
+priv fn read_ymd() -> str needs { Host } {
+    let buf = Vec.filled<u8>(32, 0u8)
+    host_text(buf, Host.ymd(mut buf))
+}
+priv fn read_output() -> str needs { Host } {
+    let buf = Vec.filled<u8>(128, 0u8)
+    host_text(buf, Host.output(mut buf))
+}
+priv fn fake_battery(stats: str) -> str {
+    let parts = stats.trim().split("\t")
+    if parts.len() < 6 { return stats.clone() }
+    "${parts[0]}\t${parts[1]}\t${parts[2]}\t76\t0\t${parts[5]}\t${if parts.len() > 6 { parts[6].clone() } else { "0" }}"
+}
+
 priv fn draw(mut b: Bar) needs { Host } {
     if !b.goo.pulled { b.goo.ty.x = b.goo.y }
     b.g = pack(b)
@@ -137,15 +184,16 @@ priv fn draw(mut b: Bar) needs { Host } {
     let dim = 0xffb9a7a0u32
     let red = 0xffc8262cu32
     let s = b.scale
-    let st = b.stats.split("\t")
+    let st = b.stats.trim().split("\t")
     let cpu = if st.len() > 0 { st[0].clone() } else { "0" }
     let mem = if st.len() > 1 { st[1].clone() } else { "0" }
     let bat = if st.len() > 3 { st[3].clone() } else { "-1" }
     let free = if st.len() > 6 { st[6].clone() } else { "0" }
     let y = b.goo.y
     let dx = (b.goo.blobs[0].x - b.goo.blobs[0].half + 14.0) * s
-    Host.mark(mut b.rgba, b.w, b.h, dx, (y - 10.0) * s, 16.0 * s, dim, 1i32)
-    write_at(mut b, (dx + 24.0 * s).to_i32(), ((y - 8.0) * s).to_i32(), "$free GB free", bone)
+    Host.sign(mut b.rgba, b.w, b.h, dx, (y - 10.0) * s, 16.0 * s, dim, 0xEDA2u32)
+    let disk_label = "${free} GB free"
+    write_at(mut b, (dx + 24.0 * s).to_i32(), ((y - 8.0) * s).to_i32(), disk_label, bone)
     let mx = (b.goo.blobs[1].x - b.goo.blobs[1].half + 14.0) * s
     Host.block(mut b.rgba, b.w, b.h, mx, (y - 9.5) * s, 35.0 * s, 15.0 * s, 2.6 * s, 0x99efe6dcu32)
     Host.block(mut b.rgba, b.w, b.h, mx + 1.3 * s, (y - 8.2) * s, 32.4 * s, 12.4 * s, 1.6 * s, 0xff0c0406u32)
@@ -160,7 +208,7 @@ priv fn draw(mut b: Bar) needs { Host } {
     write_at(mut b, (mx + 44.0 * s).to_i32(), ((y - 8.0) * s).to_i32(), "$mem%", bone)
     write_at(mut b, (mx + 44.0 * s + Host.text_width(bytes_of("88%").view_of()).to_f64() + 5.0).to_i32(), ((y - 8.0) * s).to_i32(), "mem", dim)
     let cx0 = (b.goo.blobs[2].x - b.goo.blobs[2].half + 14.0) * s
-    Host.mark(mut b.rgba, b.w, b.h, cx0, (y - 10.0) * s, 16.0 * s, dim, 2i32)
+    Host.sign(mut b.rgba, b.w, b.h, cx0, (y - 10.0) * s, 16.0 * s, dim, 0xEEA1u32)
     write_at(mut b, (cx0 + 23.0 * s).to_i32(), ((y - 8.0) * s).to_i32(), "$cpu%", bone)
     let load = (std.text.parse_u64(cpu) ?? 0).to_f64() / 100.0
     let spark = cx0 + 23.0 * s + Host.text_width(bytes_of("100%").view_of()).to_f64() + 8.0
@@ -180,7 +228,9 @@ priv fn draw(mut b: Bar) needs { Host } {
     Host.block(mut b.rgba, b.w, b.h, sx + 15.6 * s, sy + 16.0 * s, 2.4 * s, 6.8 * s, 1.2 * s, red)
     for i in 0..b.apps.len() {
         let a = b.apps[i].clone()
-        Host.icon(mut b.rgba, b.w, b.h, ((a.x - 12.0) * s).to_i32(), ((y - 12.0) * s).to_i32(), (24.0 * s).to_i32(), a.pid, red)
+        if a.x < 0.0 { continue }
+        if a.pid != 0i32 { Host.icon(mut b.rgba, b.w, b.h, ((a.x - 12.0) * s).to_i32(), ((y - 12.0) * s).to_i32(), (24.0 * s).to_i32(), a.pid, red) }
+        else if a.path != "" { Host.icon_file(mut b.rgba, b.w, b.h, ((a.x - 12.0) * s).to_i32(), ((y - 12.0) * s).to_i32(), (24.0 * s).to_i32(), bytes_of(a.path).view_of()) }
         if a.pinned || a.open { Host.block(mut b.rgba, b.w, b.h, (a.x - 6.0) * s, (y + 16.0) * s, 12.0 * s, 2.0 * s, 1.0 * s, if a.front { red } else { bone }) }
         if b.hover == i.to_i64() {
             let nw = Host.text_width(bytes_of(a.name).view_of())
@@ -207,20 +257,20 @@ priv fn draw(mut b: Bar) needs { Host } {
     let kx = (b.goo.blobs[6].x - b.goo.blobs[6].half + 14.0) * s
     let clock_x = kx
     if bat != "-1" {
-        Host.mark(mut b.rgba, b.w, b.h, clock_x, (y - 10.0) * s, 16.0 * s, bone, 3i32)
+        Host.sign(mut b.rgba, b.w, b.h, clock_x, (y - 10.0) * s, 16.0 * s, bone, 0xE83Fu32)
         write_at(mut b, (clock_x + 22.0 * s).to_i32(), ((y - 8.0) * s).to_i32(), "$bat%", bone)
         clock_x = clock_x + 58.0 * s
     }
-    Host.mark(mut b.rgba, b.w, b.h, clock_x, (y - 8.5) * s, 14.0 * s, dim, 4i32)
+    Host.sign(mut b.rgba, b.w, b.h, clock_x, (y - 10.0) * s, 16.0 * s, dim, 0xE715u32)
     clock_x = clock_x + 22.0 * s
     write_at(mut b, clock_x.to_i32(), ((y - 8.0) * s).to_i32(), read_date(), dim)
     clock_x = clock_x + Host.text_width(bytes_of(read_date()).view_of()).to_f64() + 7.0
     write_at(mut b, clock_x.to_i32(), ((y - 8.0) * s).to_i32(), read_clock(), bone)
     let tx = (b.goo.blobs[7].x - b.goo.blobs[7].half + 10.0) * s
-    Host.mark(mut b.rgba, b.w, b.h, tx, (y - 8.0) * s, 14.0 * s, bone, 8i32)
-    Host.mark(mut b.rgba, b.w, b.h, tx + 22.0 * s, (y - 9.0) * s, 16.0 * s, bone, 5i32)
-    Host.mark(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 6i32)
-    Host.mark(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 7i32)
+    Host.sign(mut b.rgba, b.w, b.h, tx, (y - 8.0) * s, 14.0 * s, bone, 0xE70Eu32)
+    Host.sign(mut b.rgba, b.w, b.h, tx + 22.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE701u32)
+    Host.sign(mut b.rgba, b.w, b.h, tx + 46.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE767u32)
+    Host.sign(mut b.rgba, b.w, b.h, tx + 70.0 * s, (y - 9.0) * s, 16.0 * s, bone, 0xE9E9u32)
     let top = panel_top(b)
     if b.panel == PANEL_START {
         let p = panel_of(b)
@@ -228,15 +278,26 @@ priv fn draw(mut b: Bar) needs { Host } {
         let left = (p.x - p.half + 18.0) * sc
         let top = (p.y - p.tall + 12.0) * sc
         Host.block(mut b.rgba, b.w, b.h, left, top, (p.half * 2.0 - 36.0) * sc, 36.0 * sc, 8.0 * sc, 0x30ffffffu32)
-        Host.mark(mut b.rgba, b.w, b.h, left + 10.0 * sc, top + 8.0 * sc, 18.0 * sc, dim, 9i32)
+        Host.sign(mut b.rgba, b.w, b.h, left + 10.0 * sc, top + 8.0 * sc, 18.0 * sc, dim, 0xE721u32)
         write_at(mut b, (left + 36.0 * sc).to_i32(), (top + 10.0 * sc).to_i32(), if b.query == "" { "Search apps, settings and the web" } else { b.query }, dim)
-        Host.mark(mut b.rgba, b.w, b.h, left, top + 48.0 * sc, 16.0 * sc, dim, 4i32)
+        Host.sign(mut b.rgba, b.w, b.h, left, top + 48.0 * sc, 16.0 * sc, dim, 0xE77Fu32)
         write_at(mut b, (left + 24.0 * sc).to_i32(), (top + 48.0 * sc).to_i32(), "Clipboard: what you copied earlier", dim)
+        write_at(mut b, (left + (p.half * 2.0 - 70.0) * sc).to_i32(), (top + 48.0 * sc).to_i32(), "Win+V", dim)
         write_at(mut b, left.to_i32(), (top + 78.0 * sc).to_i32(), "Pinned", bone)
-        let shown: u64 = 0
         let each = (p.half * 2.0 - 36.0) / 6.0
-        for a in b.installed {
-            if !fuzzy(a.name, b.query) { continue }
+        let pinned: Vec<UnixApp> = []
+        for path in b.store.pins {
+            for a in b.installed { if a.path == path { pinned.push(a.clone()) } }
+            for a in b.apps { if a.path == path && !pinned.any({ p => p.path == path }) { pinned.push(a.clone()) } }
+            if !pinned.any({ p => p.path == path }) {
+                let bits = path.split("/")
+                let last = if bits.len() > 0 { bits[bits.len() - 1].clone() } else { path.clone() }
+                let name = if last.ends_with(".app") { last[0..last.len() - 4].clone() } else { last }
+                pinned.push(UnixApp { pid: 0i32, front: false, name, path: path.clone(), x: 0.0, pinned: true, open: false })
+            }
+        }
+        let shown: u64 = 0
+        for a in pinned {
             if shown >= 12 { break }
             let col = shown % 6
             let row = shown / 6
@@ -248,106 +309,245 @@ priv fn draw(mut b: Bar) needs { Host } {
             write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), label, bone)
             shown += 1
         }
-        write_at(mut b, left.to_i32(), (top + 276.0 * sc).to_i32(), "All apps", bone)
-        Host.mark(mut b.rgba, b.w, b.h, left, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, 10i32)
+        let pin_rows = if shown == 0 { 0.0 } else { ((shown + 5) / 6).to_f64() }
+        let all_top = top + (100.0 + pin_rows * 84.0 + 8.0) * sc
+        write_at(mut b, left.to_i32(), all_top.to_i32(), "All apps", bone)
+        let all_shown: u64 = 0
+        for a in b.installed {
+            if !fuzzy(a.name, b.query) { continue }
+            if all_shown >= 12 { break }
+            let col = all_shown % 6
+            let row = all_shown / 6
+            let tx = left + each * col.to_f64() * sc
+            let ty = all_top + (22.0 + row.to_f64() * 84.0) * sc
+            Host.icon_file(mut b.rgba, b.w, b.h, (tx + each * sc / 2.0 - 18.0 * sc).to_i32(), (ty + 8.0 * sc).to_i32(), (36.0 * sc).to_i32(), bytes_of(a.path).view_of())
+            let nw = Host.text_width(bytes_of(a.name).view_of())
+            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), a.name, bone)
+            all_shown += 1
+        }
+        Host.sign(mut b.rgba, b.w, b.h, left, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, 0xE77Bu32)
         write_at(mut b, (left + 28.0 * sc).to_i32(), ((p.y + p.tall - 34.0) * sc).to_i32(), "Account", dim)
-        Host.mark(mut b.rgba, b.w, b.h, (p.x + p.half - 36.0) * sc, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, 10i32)
+        let powers: Vec<u32> = [0xE72Eu32, 0xE708u32, 0xF3B1u32, 0xE777u32, 0xE7E8u32]
+        for i in 0..5 { Host.sign(mut b.rgba, b.w, b.h, (p.x + p.half - 36.0 - (4 - i).to_f64() * 28.0) * sc, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, powers[i]) }
     }
     if b.panel == PANEL_CLOCK {
         let p = panel_of(b)
         let sc = b.scale
         let left = (p.x - p.half + 18.0) * sc
-        let top = (p.y - p.tall + 16.0) * sc
-        write_at(mut b, left.to_i32(), top.to_i32(), read_date(), bone)
-        write_at(mut b, left.to_i32(), (top + 22.0 * sc).to_i32(), "Calendar", dim)
-        write_at(mut b, left.to_i32(), (top + 44.0 * sc).to_i32(), "Timer  Stopwatch", dim)
-        let bat = if st.len() > 3 { st[3].clone() } else { "-1" }
-        write_at(mut b, left.to_i32(), (top + 66.0 * sc).to_i32(), "Battery $bat", dim)
-        write_at(mut b, left.to_i32(), (top + 88.0 * sc).to_i32(), if b.weather == "" { "Weather off" } else { b.weather }, dim)
-        write_at(mut b, left.to_i32(), (top + 110.0 * sc).to_i32(), "Mail  Notices  Limits", dim)
+        let top = (p.y - p.tall + 14.0) * sc
+        let hour = std.text.parse_u64(read_clock().split(":")[0]) ?? 12
+        let hello = if hour < 5 { "Good night" } else if hour < 12 { "Good morning" } else if hour < 18 { "Good afternoon" } else { "Good evening" }
+        write_at(mut b, left.to_i32(), top.to_i32(), hello, bone)
+        write_at(mut b, left.to_i32(), (top + 28.0 * sc).to_i32(), read_date(), dim)
+        write_at(mut b, left.to_i32(), (top + 58.0 * sc).to_i32(), "Start a timer", bone)
+        write_at(mut b, (left + 118.0 * sc).to_i32(), (top + 58.0 * sc).to_i32(), "counts down on the bar", dim)
+        let waits: Vec<str> = ["5 min", "15 min", "25 min", "60 min", "Custom"]
+        for i in 0..5 {
+            let tx = left + i.to_f64() * 68.0 * sc
+            Host.block(mut b.rgba, b.w, b.h, tx, top + 82.0 * sc, 62.0 * sc, 26.0 * sc, 8.0 * sc, 0x1cffffffu32)
+            write_at(mut b, (tx + 8.0 * sc).to_i32(), (top + 88.0 * sc).to_i32(), waits[i], dim)
+        }
+        write_at(mut b, left.to_i32(), (top + 118.0 * sc).to_i32(), "Hold back messages while it runs", bone)
+        Host.block(mut b.rgba, b.w, b.h, left + 300.0 * sc, top + 116.0 * sc, 40.0 * sc, 20.0 * sc, 10.0 * sc, 0x40ffffffu32)
+        write_at(mut b, left.to_i32(), (top + 148.0 * sc).to_i32(), "Start a stopwatch", bone)
+        Host.sign(mut b.rgba, b.w, b.h, left + 168.0 * sc, top + 148.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
+        let tabs: Vec<str> = ["Messages", "To do", "Day"]
+        for i in 0..3 {
+            let tx = left + i.to_f64() * 78.0 * sc
+            Host.block(mut b.rgba, b.w, b.h, tx, top + 176.0 * sc, 72.0 * sc, 26.0 * sc, 8.0 * sc, if i == 0 { red } else { 0x1cffffffu32 })
+            write_at(mut b, (tx + 8.0 * sc).to_i32(), (top + 182.0 * sc).to_i32(), tabs[i], if i == 0 { 0xff1a0305u32 } else { dim })
+        }
+        write_at(mut b, left.to_i32(), (top + 216.0 * sc).to_i32(), "Nothing new", dim)
+        let ymd = read_ymd().split("\t")
+        let year = if ymd.len() > 0 { (std.text.parse_u64(ymd[0]) ?? 2026).to_i64() } else { 2026i64 }
+        let month = if ymd.len() > 1 { (std.text.parse_u64(ymd[1]) ?? 12).to_i64() } else { 12i64 }
+        let today = if ymd.len() > 2 { (std.text.parse_u64(ymd[2]) ?? 1).to_i64() } else { 1i64 }
+        let months: Vec<str> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+        let month_name = if month >= 1i64 && month <= 12i64 { months[(month - 1i64).to_u64()].clone() } else { "December" }
+        let mx = left + 400.0 * sc
+        write_at(mut b, mx.to_i32(), top.to_i32(), "$month_name $year", bone)
+        Host.sign(mut b.rgba, b.w, b.h, mx + 250.0 * sc, top, 14.0 * sc, dim, 0xE76Bu32)
+        Host.sign(mut b.rgba, b.w, b.h, mx + 274.0 * sc, top, 14.0 * sc, dim, 0xE76Cu32)
+        let days: Vec<str> = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+        let cell = 42.0
+        for i in 0..7 { write_at(mut b, (mx + i.to_f64() * cell * sc).to_i32(), (top + 32.0 * sc).to_i32(), days[i], dim) }
+        let skip = weekday(day_number(year, month, 1i64))
+        let last = month_length(year, month)
+        for d in 0..last {
+            let n = d.to_u64() + skip
+            let col = n % 7
+            let row = n / 7
+            let lit = d + 1i64 == today
+            let dx = mx + col.to_f64() * cell * sc
+            let dy = top + (58.0 + row.to_f64() * 28.0) * sc
+            if lit { Host.block(mut b.rgba, b.w, b.h, dx + 4.0 * sc, dy, 28.0 * sc, 24.0 * sc, 8.0 * sc, red) }
+            write_at(mut b, (dx + 8.0 * sc).to_i32(), (dy + 4.0 * sc).to_i32(), "${d + 1}", if lit { 0xff1a0305u32 } else { bone })
+        }
+        if b.weather == "" {
+            Host.block(mut b.rgba, b.w, b.h, mx, top + 248.0 * sc, 220.0 * sc, 28.0 * sc, 8.0 * sc, 0x1cffffffu32)
+            write_at(mut b, (mx + 12.0 * sc).to_i32(), (top + 254.0 * sc).to_i32(), "Show the weather here", dim)
+        } else {
+            write_at(mut b, mx.to_i32(), (top + 250.0 * sc).to_i32(), b.weather, dim)
+        }
     }
     if b.panel == PANEL_MUSIC {
-        draw_panel_back(mut b, b.w.to_f64() / 2.0 - 160.0, top, 320.0, 90.0)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 16.0) * sc
         let bits = b.song.split("\t")
         let title = if bits.len() > 0 && bits[0] != "" { bits[0].clone() } else { "Nothing playing" }
         let artist = if bits.len() > 1 { bits[1].clone() } else { "" }
-        write_at(mut b, (b.w.to_f64() / 2.0 - 148.0).to_i32(), top.to_i32() + 8i32, title, bone)
-        write_at(mut b, (b.w.to_f64() / 2.0 - 148.0).to_i32(), top.to_i32() + 22i32, artist, dim)
-        write_at(mut b, (b.w.to_f64() / 2.0 - 148.0).to_i32(), top.to_i32() + 36i32, "Prev   Play   Next", dim)
+        Host.block(mut b.rgba, b.w, b.h, left, top, 64.0 * sc, 64.0 * sc, 8.0 * sc, 0x30ffffffu32)
+        write_at(mut b, (left + 76.0 * sc).to_i32(), (top + 8.0 * sc).to_i32(), title, bone)
+        write_at(mut b, (left + 76.0 * sc).to_i32(), (top + 32.0 * sc).to_i32(), artist, dim)
+        let knobs: Vec<str> = ["Back", "Play", "Next"]
+        let knob_signs: Vec<u32> = [0xE892u32, 0xE768u32, 0xE893u32]
+        for i in 0..3 {
+            let tx = left + i.to_f64() * 108.0 * sc
+            Host.block(mut b.rgba, b.w, b.h, tx, top + 84.0 * sc, 100.0 * sc, 32.0 * sc, 8.0 * sc, if i == 1 { red } else { 0x1cffffffu32 })
+            Host.sign(mut b.rgba, b.w, b.h, tx + 12.0 * sc, top + 92.0 * sc, 16.0 * sc, if i == 1 { 0xff1a0305u32 } else { bone }, knob_signs[i])
+            write_at(mut b, (tx + 36.0 * sc).to_i32(), (top + 92.0 * sc).to_i32(), knobs[i], if i == 1 { 0xff1a0305u32 } else { dim })
+        }
+        write_at(mut b, left.to_i32(), (top + 132.0 * sc).to_i32(), "Show the player", dim)
     }
     if b.panel == PANEL_MAIL {
-        draw_panel_back(mut b, 40.0, top, 300.0, 160.0)
-        write_at(mut b, 52i32, top.to_i32() + 8i32, "Mail", bone)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 16.0) * sc
+        write_at(mut b, left.to_i32(), top.to_i32(), "Inbox", bone)
         let row: u64 = 0
         for line in b.mail.lines() {
-            if row > 6 { break }
-            write_at(mut b, 52i32, top.to_i32() + 28i32 + (row * 16).to_i32(), line, dim)
+            if line == "" || line.starts_with("Mail") { continue }
+            if row > 5 { break }
+            write_at(mut b, left.to_i32(), (top + 36.0 * sc + row.to_f64() * 36.0 * sc).to_i32(), line, bone)
             row += 1
+        }
+        if row == 0 {
+            write_at(mut b, left.to_i32(), (top + 40.0 * sc).to_i32(), "No new mail", bone)
+            write_at(mut b, left.to_i32(), (top + 64.0 * sc).to_i32(), "Keep Gmail open, with its desktop notifications on", dim)
+            Host.block(mut b.rgba, b.w, b.h, left, top + 96.0 * sc, 160.0 * sc, 32.0 * sc, 8.0 * sc, 0x1cffffffu32)
+            write_at(mut b, (left + 16.0 * sc).to_i32(), (top + 104.0 * sc).to_i32(), "Open Gmail", bone)
         }
     }
     if b.panel == PANEL_NOTE {
-        draw_panel_back(mut b, 40.0, top, 320.0, 120.0)
-        write_at(mut b, 52i32, top.to_i32() + 8i32, "Notifications", bone)
-        write_at(mut b, 52i32, top.to_i32() + 28i32, b.notes, dim)
-        write_at(mut b, 52i32, top.to_i32() + 56i32, b.limits, dim)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 16.0) * sc
+        write_at(mut b, left.to_i32(), top.to_i32(), "Notifications", bone)
+        write_at(mut b, left.to_i32(), (top + 32.0 * sc).to_i32(), if b.notes == "" { "Nothing new" } else { b.notes }, dim)
     }
     if b.panel == PANEL_QUICK {
         let p = panel_of(b)
         let sc = b.scale
-        let left = (p.x - p.half + 14.0) * sc
-        let top = (p.y - p.tall + 14.0) * sc
-        let tile_w = (p.half - 18.0) * sc
-        let titles: Vec<str> = ["Network", "Bluetooth", "Sound", "Dark"]
-        let marks: Vec<i32> = [5i32, 5i32, 6i32, 7i32]
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 12.0) * sc
+        write_at(mut b, left.to_i32(), top.to_i32(), "Quick settings", bone)
+        Host.sign(mut b.rgba, b.w, b.h, (p.x + p.half - 36.0) * sc, top, 16.0 * sc, dim, 0xE70Fu32)
+        let tile_w = (p.half - 22.0) * sc
+        let wf = if b.wifi.lines().len() > 0 { b.wifi.lines()[0].split("\t") } else { [] }
+        let net = if wf.len() > 1 && wf[1] != "" && wf[0] != "0" { wf[1].clone() } else { "Choose a network" }
+        let bf = b.bt.trim().lines()
+        let tooth = if bf.len() == 0 || bf[0] == "?" || bf[0] == "" { "Not available" } else if bf[0] == "1" { if bf.len() > 1 { bf[1].split("\t")[0].clone() } else { "On" } } else { "Off" }
+        let sound = read_output()
+        let wide_titles: Vec<str> = ["Network", "Bluetooth", "Sound", "Power"]
+        let wide_subs: Vec<str> = [net, tooth.clone(), if sound == "" { "No output" } else { sound }, "Balanced"]
+        let wide_signs: Vec<u32> = [0xE701u32, 0xE702u32, 0xE767u32, 0xEC4Au32]
+        let wide_on: Vec<bool> = [wf.len() > 1 && wf[0] != "0" && wf[1] != "", tooth != "Off" && tooth != "Not available", b.vol > 0i32, false]
+        let wide_more: Vec<bool> = [false, true, true, true]
+        let grid = top + 28.0 * sc
         for i in 0..4 {
             let col = i % 2
             let row = i / 2
             let tx = left + col.to_f64() * (tile_w + 8.0 * sc)
-            let ty = top + row.to_f64() * 78.0 * sc
-            Host.block(mut b.rgba, b.w, b.h, tx, ty, tile_w, 70.0 * sc, 10.0 * sc, 0x38ffffffu32)
-            Host.mark(mut b.rgba, b.w, b.h, tx + 12.0 * sc, ty + 14.0 * sc, 18.0 * sc, bone, marks[i])
-            write_at(mut b, (tx + 38.0 * sc).to_i32(), (ty + 16.0 * sc).to_i32(), titles[i], bone)
+            let ty = grid + row.to_f64() * 70.0 * sc
+            let on = wide_on[i]
+            Host.block(mut b.rgba, b.w, b.h, tx, ty, tile_w, 62.0 * sc, 10.0 * sc, if on { 0x48c8262cu32 } else { 0x1cffffffu32 })
+            Host.block(mut b.rgba, b.w, b.h, tx + 11.0 * sc, ty + 13.0 * sc, 36.0 * sc, 36.0 * sc, 18.0 * sc, if on { red } else { 0x30ffffffu32 })
+            Host.sign(mut b.rgba, b.w, b.h, tx + 19.0 * sc, ty + 21.0 * sc, 16.0 * sc, if on { 0xff1a0305u32 } else { bone }, wide_signs[i])
+            write_at(mut b, (tx + 57.0 * sc).to_i32(), (ty + 12.0 * sc).to_i32(), wide_titles[i], bone)
+            write_at(mut b, (tx + 57.0 * sc).to_i32(), (ty + 32.0 * sc).to_i32(), wide_subs[i], dim)
+            if wide_more[i] { Host.sign(mut b.rgba, b.w, b.h, tx + tile_w - 26.0 * sc, ty + 24.0 * sc, 10.0 * sc, dim, 0xE76Cu32) }
         }
-        let sy = top + 168.0 * sc
-        write_at(mut b, left.to_i32(), sy.to_i32(), "Brightness", dim)
-        Host.block(mut b.rgba, b.w, b.h, left, sy + 22.0 * sc, (p.half * 2.0 - 28.0) * sc, 18.0 * sc, 9.0 * sc, 0x40ffffffu32)
-        Host.block(mut b.rgba, b.w, b.h, left, sy + 22.0 * sc, (p.half * 2.0 - 28.0) * sc * b.bright.to_f64() / 100.0, 18.0 * sc, 9.0 * sc, red)
-        write_at(mut b, left.to_i32(), (sy + 52.0 * sc).to_i32(), "Volume", dim)
-        Host.block(mut b.rgba, b.w, b.h, left, sy + 74.0 * sc, (p.half * 2.0 - 28.0) * sc, 18.0 * sc, 9.0 * sc, 0x40ffffffu32)
-        Host.block(mut b.rgba, b.w, b.h, left, sy + 74.0 * sc, (p.half * 2.0 - 28.0) * sc * b.vol.to_f64() / 100.0, 18.0 * sc, 9.0 * sc, red)
-        let small: Vec<str> = ["Quiet", "Focus", "Clipboard", "Settings", "Lock", "Night"]
-        for i in 0..6 {
-            let col = i % 3
-            let row = i / 3
-            let tx = left + col.to_f64() * ((p.half * 2.0 - 28.0) / 3.0) * sc
-            let ty = sy + (108.0 + row.to_f64() * 72.0) * sc
-            Host.block(mut b.rgba, b.w, b.h, tx, ty, ((p.half * 2.0 - 36.0) / 3.0) * sc, 64.0 * sc, 10.0 * sc, 0x28ffffffu32)
-            write_at(mut b, (tx + 8.0 * sc).to_i32(), (ty + 24.0 * sc).to_i32(), small[i], bone)
+        let fat_w = (p.half * 2.0 - 36.0) * sc
+        let bright_on = b.bright >= 0i32
+        let sy = grid + 148.0 * sc
+        if bright_on {
+            Host.block(mut b.rgba, b.w, b.h, left, sy, fat_w, 48.0 * sc, 8.0 * sc, 0x24ffffffu32)
+            Host.block(mut b.rgba, b.w, b.h, left, sy, std.f64.max(fat_w * b.bright.to_f64() / 100.0, 16.0 * sc), 48.0 * sc, 8.0 * sc, red)
+            Host.sign(mut b.rgba, b.w, b.h, left + 13.0 * sc, sy + 16.0 * sc, 16.0 * sc, if b.bright > 20i32 { 0xff1a0305u32 } else { bone }, 0xE706u32)
+            write_at(mut b, (left + 42.0 * sc).to_i32(), (sy + 16.0 * sc).to_i32(), "Brightness", if b.bright > 28i32 { 0xff1a0305u32 } else { bone })
+            write_at(mut b, (left + fat_w - 42.0 * sc).to_i32(), (sy + 16.0 * sc).to_i32(), "${b.bright}%", if b.bright > 90i32 { 0xff1a0305u32 } else { bone })
+        }
+        let vy = sy + if bright_on { 56.0 * sc } else { 0.0 }
+        Host.block(mut b.rgba, b.w, b.h, left, vy, fat_w, 48.0 * sc, 8.0 * sc, 0x24ffffffu32)
+        Host.block(mut b.rgba, b.w, b.h, left, vy, std.f64.max(fat_w * b.vol.to_f64() / 100.0, 16.0 * sc), 48.0 * sc, 8.0 * sc, red)
+        Host.sign(mut b.rgba, b.w, b.h, left + 13.0 * sc, vy + 16.0 * sc, 16.0 * sc, if b.vol > 20i32 { 0xff1a0305u32 } else { bone }, 0xE767u32)
+        write_at(mut b, (left + 42.0 * sc).to_i32(), (vy + 16.0 * sc).to_i32(), "Volume", if b.vol > 28i32 { 0xff1a0305u32 } else { bone })
+        write_at(mut b, (left + fat_w - 42.0 * sc).to_i32(), (vy + 16.0 * sc).to_i32(), "${b.vol}%", if b.vol > 90i32 { 0xff1a0305u32 } else { bone })
+        let small: Vec<str> = ["Quiet", "Focus", "Dark", "Microphone", "Pick a colour", "Clipboard", "Wallpaper", "Night light", "Cast", "Accessibility", "Settings", "Lock"]
+        let small_signs: Vec<u32> = [0xEA8Fu32, 0xE916u32, 0xE793u32, 0xE720u32, 0xEF3Cu32, 0xE77Fu32, 0xE91Bu32, 0xE708u32, 0xEC15u32, 0xE776u32, 0xE713u32, 0xE72Eu32]
+        let dark_on = Host.dark_get() == 1i32
+        let small_top = vy + 56.0 * sc
+        let each = (p.half * 2.0 - 36.0) / 4.0
+        for i in 0..12 {
+            let col = i % 4
+            let row = i / 4
+            let tx = left + col.to_f64() * each * sc
+            let ty = small_top + row.to_f64() * 72.0 * sc
+            let on = i == 2 && dark_on
+            Host.block(mut b.rgba, b.w, b.h, tx, ty, (each - 8.0) * sc, 64.0 * sc, 8.0 * sc, if on { red } else { 0x1cffffffu32 })
+            Host.sign(mut b.rgba, b.w, b.h, tx + (each / 2.0 - 10.0) * sc, ty + 12.0 * sc, 16.0 * sc, if on { 0xff1a0305u32 } else { bone }, small_signs[i])
+            let label = small[i].clone()
+            let nw = Host.text_width(bytes_of(label).view_of())
+            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 39.0 * sc).to_i32(), label, if on { 0xff1a0305u32 } else { dim })
         }
     }
     if b.panel == PANEL_CLIP {
         let p = panel_of(b)
         let sc = b.scale
         let left = (p.x - p.half + 18.0) * sc
-        write_at(mut b, left.to_i32(), ((p.y - p.tall + 16.0) * sc).to_i32(), "Clipboard", bone)
-        if b.store.clips.len() == 0 {
-            write_at(mut b, left.to_i32(), ((p.y - p.tall + 44.0) * sc).to_i32(), "Nothing copied yet", dim)
+        let top = (p.y - p.tall + 16.0) * sc
+        Host.block(mut b.rgba, b.w, b.h, left, top, (p.half * 2.0 - 36.0) * sc, 36.0 * sc, 8.0 * sc, 0x30ffffffu32)
+        Host.sign(mut b.rgba, b.w, b.h, left + 10.0 * sc, top + 8.0 * sc, 18.0 * sc, dim, 0xE721u32)
+        write_at(mut b, (left + 36.0 * sc).to_i32(), (top + 10.0 * sc).to_i32(), "Search what you copied", dim)
+        let tabs: Vec<str> = ["All", "Pinned", "Links", "Code", "Pictures"]
+        for i in 0..5 {
+            let tx = left + i.to_f64() * 72.0 * sc
+            Host.block(mut b.rgba, b.w, b.h, tx, top + 48.0 * sc, 66.0 * sc, 26.0 * sc, 8.0 * sc, if i == 0 { red } else { 0x1cffffffu32 })
+            write_at(mut b, (tx + 8.0 * sc).to_i32(), (top + 54.0 * sc).to_i32(), tabs[i], if i == 0 { 0xff1a0305u32 } else { dim })
         }
         for i in 0..std.num.min(b.store.clips.len(), 8) {
             let line = b.store.clips[i].clone()
-            let short = if line.len() > 36 { line[0..line.floor_char_boundary(36)].clone() } else { line }
-            write_at(mut b, left.to_i32(), ((p.y - p.tall + 44.0 + i.to_f64() * 22.0) * sc).to_i32(), short, dim)
+            let short = if line.len() > 48 { line[0..line.floor_char_boundary(48)].clone() } else { line }
+            let y = top + (88.0 + i.to_f64() * 34.0) * sc
+            Host.block(mut b.rgba, b.w, b.h, left, y, (p.half * 2.0 - 36.0) * sc, 30.0 * sc, 8.0 * sc, 0x1cffffffu32)
+            write_at(mut b, (left + 10.0 * sc).to_i32(), (y + 7.0 * sc).to_i32(), short, bone)
         }
+        write_at(mut b, left.to_i32(), (top + 370.0 * sc).to_i32(), "Enter pastes, Ctrl+Enter copies, Ctrl+P keeps, Del deletes", dim)
+        write_at(mut b, left.to_i32(), (top + 398.0 * sc).to_i32(), "Keep the last", dim)
+        let keeps: Vec<str> = ["5", "10", "20", "60"]
+        for i in 0..4 {
+            let tx = left + i.to_f64() * 48.0 * sc
+            Host.block(mut b.rgba, b.w, b.h, tx, top + 422.0 * sc, 40.0 * sc, 26.0 * sc, 8.0 * sc, if i == 1 { red } else { 0x1cffffffu32 })
+            write_at(mut b, (tx + 12.0 * sc).to_i32(), (top + 428.0 * sc).to_i32(), keeps[i], if i == 1 { 0xff1a0305u32 } else { dim })
+        }
+        write_at(mut b, left.to_i32(), (top + 458.0 * sc).to_i32(), "Pictures too", bone)
+        Host.block(mut b.rgba, b.w, b.h, (p.x + p.half - 62.0) * sc, top + 456.0 * sc, 40.0 * sc, 20.0 * sc, 10.0 * sc, 0x40ffffffu32)
+        write_at(mut b, left.to_i32(), (top + 486.0 * sc).to_i32(), "Clear all but the kept ones", dim)
     }
     if b.panel == PANEL_SWITCH {
         let p = panel_of(b)
         let sc = b.scale
+        write_at(mut b, ((p.x - p.half + 18.0) * sc).to_i32(), ((p.y - p.tall + 14.0) * sc).to_i32(), if b.wins.len() == 0 { "No window fits" } else { "Choose a window" }, bone)
         for i in 0..std.num.min(b.wins.len(), 4) {
-            let tx = (p.x - p.half + 16.0 + i.to_f64() * 124.0) * sc
-            let ty = (p.y - p.tall + 28.0) * sc
+            let tx = (p.x - p.half + 18.0 + i.to_f64() * 132.0) * sc
+            let ty = (p.y - p.tall + 44.0) * sc
             let _ = Host.preview(b.wins[i].id, mut b.thumb, 160i32, 90i32)
             Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, tx.to_i32(), ty.to_i32())
-            write_at(mut b, tx.to_i32(), (ty + 96.0 * sc).to_i32(), b.wins[i].title, if i.to_i64() == b.pick { bone } else { dim })
+            write_at(mut b, tx.to_i32(), (ty + 98.0 * sc).to_i32(), b.wins[i].title, if i.to_i64() == b.pick { bone } else { dim })
         }
     }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
@@ -377,12 +577,150 @@ priv fn draw(mut b: Bar) needs { Host } {
         }
     }
     if b.panel == PANEL_SET {
-        draw_panel_back(mut b, 40.0, top, 280.0, 140.0)
-        write_at(mut b, 52i32, top.to_i32() + 8i32, "Settings", bone)
-        write_at(mut b, 52i32, top.to_i32() + 28i32, if b.store.hide_dock { "Dock hidden" } else { "Dock shown" }, dim)
-        write_at(mut b, 52i32, top.to_i32() + 48i32, if b.store.top { "Bar at top" } else { "Bar at bottom" }, dim)
-        write_at(mut b, 52i32, top.to_i32() + 68i32, if b.store.previews { "Previews on" } else { "Previews off" }, dim)
-        write_at(mut b, 52i32, top.to_i32() + 88i32, if b.store.clip_on { "Clipboard on" } else { "Clipboard off" }, dim)
+        let p = panel_of(b)
+        let sc = b.scale
+        let left = (p.x - p.half + 18.0) * sc
+        let top = (p.y - p.tall + 14.0) * sc
+        let pages: Vec<str> = ["General", "Appearance", "Bar", "Start and search", "Notifications", "Shortcuts", "AI limits", "Privacy", "Clock", "Motion and type", "More options", "About"]
+        let signs: Vec<u32> = [0xE713u32, 0xE790u32, 0xE71Du32, 0xE721u32, 0xEA8Fu32, 0xE765u32, 0xE945u32, 0xEA18u32, 0xE823u32, 0xE945u32, 0xE712u32, 0xE946u32]
+        for i in 0..pages.len() {
+            let y = top + i.to_f64() * 36.0 * sc
+            if i.to_i64() == b.page { Host.block(mut b.rgba, b.w, b.h, left, y - 4.0 * sc, 178.0 * sc, 32.0 * sc, 8.0 * sc, 0x30ffffffu32) }
+            Host.sign(mut b.rgba, b.w, b.h, left + 8.0 * sc, y, 16.0 * sc, if i.to_i64() == b.page { bone } else { dim }, signs[i])
+            write_at(mut b, (left + 32.0 * sc).to_i32(), (y + 1.0 * sc).to_i32(), pages[i], if i.to_i64() == b.page { bone } else { dim })
+        }
+        let rx = left + 206.0 * sc
+        let page_name = if b.page >= 0i64 && b.page < pages.len().to_i64() { pages[b.page.to_u64()].clone() } else { "General" }
+        write_at(mut b, rx.to_i32(), top.to_i32(), page_name, bone)
+        let right = (p.x + p.half - 18.0) * sc
+        if b.page == 0i64 {
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Start with the Mac", "The bar is there as soon as you sign in", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 92.0 * sc, right, "Replace the Dock", "The Dock hides while this runs", b.store.hide_dock, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 144.0 * sc, right, "On every screen", "Each screen has a bar of its own", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 196.0 * sc, right, "Only the apps of that screen", "Off shows every open app on every screen", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 252.0 * sc).to_i32(), "Calendar files (.ics)", bone)
+            Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 252.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
+            write_at(mut b, rx.to_i32(), (top + 292.0 * sc).to_i32(), "Go through the onboarding again", bone)
+        } else if b.page == 1i64 {
+            write_at(mut b, rx.to_i32(), (top + 36.0 * sc).to_i32(), "Language", bone)
+            write_at(mut b, (rx + 120.0 * sc).to_i32(), (top + 36.0 * sc).to_i32(), "English", dim)
+            draw_chips(mut b, rx, top + 64.0 * sc, ["Blood", "Ink", "Mercury", "Honey", "Lava", "Water", "Glass"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 100.0 * sc).to_i32(), "Edge", bone)
+            draw_chips(mut b, rx + 70.0 * sc, top + 96.0 * sc, ["Bottom", "Top"], if b.store.top { 1 } else { 0 }, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 136.0 * sc).to_i32(), "Light", bone)
+            draw_chips(mut b, rx + 80.0 * sc, top + 132.0 * sc, ["Dark", "Light", "As the Mac"], 2, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 172.0 * sc).to_i32(), "Colour", bone)
+            draw_chips(mut b, rx + 80.0 * sc, top + 168.0 * sc, ["Blood", "Blue", "Venom", "Violet"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 208.0 * sc).to_i32(), "Size", bone)
+            draw_chips(mut b, rx + 80.0 * sc, top + 204.0 * sc, ["Small", "Normal", "Large", "Larger"], 1, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 244.0 * sc).to_i32(), "Roundness", bone)
+            write_at(mut b, (right - 24.0 * sc).to_i32(), (top + 244.0 * sc).to_i32(), "14", dim)
+            Host.block(mut b.rgba, b.w, b.h, rx, top + 268.0 * sc, right - rx, 8.0 * sc, 4.0 * sc, 0x40ffffffu32)
+            Host.block(mut b.rgba, b.w, b.h, rx, top + 268.0 * sc, (right - rx) * 14.0 / 24.0, 8.0 * sc, 4.0 * sc, red)
+            draw_switch_row(mut b, rx, top + 292.0 * sc, right, "Music in the colour of its album", "", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 340.0 * sc).to_i32(), "Wallpaper", bone)
+            Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 340.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
+        } else if b.page == 2i64 {
+            write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "Hide by itself", bone)
+            draw_chips(mut b, rx, top + 64.0 * sc, ["Never", "If in the way", "Always"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 104.0 * sc).to_i32(), "Touch the edge of the screen to bring it back", dim)
+            write_at(mut b, rx.to_i32(), (top + 136.0 * sc).to_i32(), "Customize the quick settings", bone)
+            Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 136.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
+            draw_switch_row(mut b, rx, top + 168.0 * sc, right, "Network beside the volume", "", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 216.0 * sc).to_i32(), "Islands", bone)
+            let islands: Vec<str> = ["Disk", "Memory", "Processor", "Music", "Claude limit", "Clock"]
+            for i in 0..6 { draw_switch_row(mut b, rx, top + (240.0 + i.to_f64() * 36.0) * sc, right, islands[i], "", true, bone, dim, red) }
+        } else if b.page == 3i64 {
+            write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "Type in Start to find programs and settings", dim)
+            let hints: Vec<(str, str)> = [("15% of 80", "works out a sum"), ("timer, timer 10, 5 min, timer 1h 30", "starts a timer"), ("focus 25", "a timer that keeps messages quiet"), ("yt lofi", "searches YouTube"), ("gh, wiki, maps, so", "search there"), ("example.com", "opens the page")]
+            for i in 0..6 {
+                write_at(mut b, rx.to_i32(), (top + (68.0 + i.to_f64() * 36.0) * sc).to_i32(), hints[i].0, bone)
+                write_at(mut b, rx.to_i32(), (top + (86.0 + i.to_f64() * 36.0) * sc).to_i32(), hints[i].1, dim)
+            }
+            draw_switch_row(mut b, rx, top + 292.0 * sc, right, "Find files", "By name, in your own folders. Nothing is written down", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 348.0 * sc).to_i32(), "Web searches open in your browser", dim)
+        } else if b.page == 4i64 {
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Show notifications", "From other programs, in the panel of the clock", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 96.0 * sc).to_i32(), "Messages appear", bone)
+            draw_chips(mut b, rx, top + 120.0 * sc, ["Above", "In the bar"], 0, red, dim)
+            draw_switch_row(mut b, rx, top + 160.0 * sc, right, "Do not disturb", "New ones wait quietly in that panel", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 212.0 * sc, right, "Offer login codes", "One click copies the code in a message", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 264.0 * sc, right, "Timer in the clock's panel", "", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 300.0 * sc, right, "Messages, to-do and day there", "", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 336.0 * sc, right, "Month there", "", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 380.0 * sc).to_i32(), "The Mac shows its own banners too", bone)
+            Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 380.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
+        } else if b.page == 5i64 {
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Command key", "Opens Blood Bar's Start. Also Cmd+1 to 9, Cmd+A, Cmd+B, Cmd+S", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 92.0 * sc, right, "Cmd+V", "What you copied", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 144.0 * sc, right, "Volume keys", "The bar shows the volume instead of the Mac", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 196.0 * sc, right, "Alt+Tab", "Every window as a live picture. Type to filter, Delete closes", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 248.0 * sc, right, "Cmd+Alt+Tab", "The same list, open until you are done sorting windows", false, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 304.0 * sc).to_i32(), "Which of them the bar takes. The others stay with the Mac", dim)
+            draw_chips(mut b, rx, top + 328.0 * sc, ["Cmd+1 to 9", "Cmd+A", "Cmd+B", "Cmd+S"], 0, red, dim)
+        } else if b.page == 6i64 {
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Show on the bar", "", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 88.0 * sc).to_i32(), "Numbers", bone)
+            draw_chips(mut b, rx + 90.0 * sc, top + 84.0 * sc, ["Used", "Left"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 124.0 * sc).to_i32(), "On the bar", bone)
+            draw_chips(mut b, rx + 90.0 * sc, top + 120.0 * sc, ["All", "Shortest", "Longest"], 0, red, dim)
+            draw_switch_row(mut b, rx, top + 160.0 * sc, right, "Codex too", "Reads the limits from its session files on this Mac", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 212.0 * sc, right, "Tell me about my limits", "At 80% and at 95%", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 268.0 * sc).to_i32(), "Read from what Claude Code keeps on this Mac", dim)
+            write_at(mut b, rx.to_i32(), (top + 292.0 * sc).to_i32(), "Numbers of your own: limits.json in the settings folder", dim)
+        } else if b.page == 7i64 {
+            write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "It goes online only for weather and lyrics, if you switch them on.", dim)
+            write_at(mut b, rx.to_i32(), (top + 64.0 * sc).to_i32(), "Notifications are only read if you switch them on, and not kept.", dim)
+            write_at(mut b, rx.to_i32(), (top + 88.0 * sc).to_i32(), "Keys are only watched if you switch a shortcut on.", dim)
+            draw_switch_row(mut b, rx, top + 120.0 * sc, right, "Remember what I copy", "Until the bar ends. What programs mark as private is skipped", b.store.clip_on, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 172.0 * sc, right, "Count screen time", "Per program, kept 30 days on this Mac. Under Processor", false, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 228.0 * sc).to_i32(), "Open the folder with my settings", bone)
+            Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 228.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
+        } else if b.page == 8i64 {
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Next appointment beside the date", "", false, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 88.0 * sc).to_i32(), "Time", bone)
+            draw_chips(mut b, rx + 80.0 * sc, top + 84.0 * sc, ["As the Mac", "12 hours", "24 hours"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 124.0 * sc).to_i32(), "Week begins", bone)
+            draw_chips(mut b, rx + 110.0 * sc, top + 120.0 * sc, ["As the Mac", "Monday", "Sunday"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 160.0 * sc).to_i32(), "Remind me", bone)
+            draw_chips(mut b, rx + 100.0 * sc, top + 156.0 * sc, ["Off", "10 min", "30 min", "1 hour"], 1, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 196.0 * sc).to_i32(), "Before appointments: your own and those from calendar files", dim)
+            draw_switch_row(mut b, rx, top + 228.0 * sc, right, "Weather under the month", "From open-meteo.com, asked when you open the calendar", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 280.0 * sc, right, "Mail on the clock", "Gmail counts only while open in your browser. No login, nothing goes online", false, bone, dim, red)
+        } else if b.page == 9i64 {
+            write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "Motion", bone)
+            draw_chips(mut b, rx + 80.0 * sc, top + 36.0 * sc, ["Lively", "Quick", "Calm"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 76.0 * sc).to_i32(), "Speed", bone)
+            draw_chips(mut b, rx + 80.0 * sc, top + 72.0 * sc, ["Slow", "Normal", "Fast"], 1, red, dim)
+            draw_switch_row(mut b, rx, top + 112.0 * sc, right, "Follow the Mac when animations are off", "Then nothing splashes, and panels are there at once", true, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 168.0 * sc).to_i32(), "Typeface", bone)
+            draw_chips(mut b, rx + 90.0 * sc, top + 164.0 * sc, ["Mac", "System"], 0, red, dim)
+            draw_switch_row(mut b, rx, top + 204.0 * sc, right, "Moving wave beside the song", "Uses more of the processor while music plays", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 256.0 * sc, right, "Microphone beside the speaker", "That island moves with your voice. Nothing is recorded", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 308.0 * sc, right, "Lyrics of the song", "Sends title and artist of what plays to lrclib.net", false, bone, dim, red)
+        } else if b.page == 10i64 {
+            write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "Messages stay", bone)
+            draw_chips(mut b, rx + 130.0 * sc, top + 36.0 * sc, ["4 s", "8 s", "15 s"], 1, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 76.0 * sc).to_i32(), "Search with", bone)
+            draw_chips(mut b, rx + 110.0 * sc, top + 72.0 * sc, ["Google", "Bing", "DuckDuckGo"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 112.0 * sc).to_i32(), "Focus lasts", bone)
+            draw_chips(mut b, rx + 110.0 * sc, top + 108.0 * sc, ["25 min", "45 min", "60 min"], 0, red, dim)
+            write_at(mut b, rx.to_i32(), (top + 148.0 * sc).to_i32(), "Colour of your own", bone)
+            draw_chips(mut b, rx + 150.0 * sc, top + 144.0 * sc, ["Off", "As the Mac", "Pick one"], 0, red, dim)
+            draw_switch_row(mut b, rx, top + 184.0 * sc, right, "All apps in Start", "", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 220.0 * sc, right, "Icons grow under the pointer", "", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 256.0 * sc, right, "Previews when pointing at an app", "", b.store.previews, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 292.0 * sc, right, "Keep windows clear of the bar", "", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 328.0 * sc, right, "Step aside for full screen", "", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 364.0 * sc, right, "Greet me by name", "", false, bone, dim, red)
+        } else {
+            write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "Blood bar", bone)
+            write_at(mut b, (rx + 90.0 * sc).to_i32(), (top + 40.0 * sc).to_i32(), "0.5.1", dim)
+            write_at(mut b, rx.to_i32(), (top + 72.0 * sc).to_i32(), "Written in Blood. The idea comes from Smooth by fursonek.", dim)
+            write_at(mut b, rx.to_i32(), (top + 96.0 * sc).to_i32(), "Free software under the GPL 3.0", dim)
+            Host.block(mut b.rgba, b.w, b.h, rx, top + 128.0 * sc, 280.0 * sc, 32.0 * sc, 8.0 * sc, 0x1cffffffu32)
+            write_at(mut b, (rx + 12.0 * sc).to_i32(), (top + 136.0 * sc).to_i32(), "Quit. The Dock comes back", bone)
+        }
     }
     let _ = Host.present(b.rgba.view_of(), b.w, b.h)
 }
@@ -413,21 +751,47 @@ priv fn open_app(a: UnixApp) needs { Host } {
 
 priv fn click(mut b: Bar) needs { Host } {
     if b.panel == PANEL_START {
-        let top = panel_top(b)
-        if b.py > top + 180.0 { let _ = Host.power(1i32); return }
-        let row = ((b.py - top - 28.0) / 16.0).to_i64()
-        let shown: u64 = 0
-        for a in b.installed {
-            if !fuzzy(a.name, b.query) { continue }
-            if shown.to_i64() == row { open_app(a); b.panel = PANEL_NONE; return }
-            shown += 1
+        let p = panel_of(b)
+        if b.py > p.y + p.tall - 48.0 {
+            if b.px > p.x + p.half - 160.0 { let _ = Host.power(1i32) }
+            return
         }
-        for line in b.files.lines() {
-            let f = line.split("\t")
-            if shown.to_i64() == row && f.len() > 1 { let _ = Host.launch(bytes_of(f[1]).view_of()); b.panel = PANEL_NONE; return }
-            shown += 1
+        if b.py > p.y - p.tall + 48.0 && b.py < p.y - p.tall + 72.0 { b.panel = PANEL_CLIP; return }
+        let left = p.x - p.half + 18.0
+        let each = (p.half * 2.0 - 36.0) / 6.0
+        let pinned: Vec<UnixApp> = []
+        for path in b.store.pins {
+            for a in b.installed { if a.path == path { pinned.push(a.clone()) } }
+            for a in b.apps { if a.path == path && !pinned.any({ q => q.path == path }) { pinned.push(a.clone()) } }
+            if !pinned.any({ q => q.path == path }) {
+                let bits = path.split("/")
+                let last = if bits.len() > 0 { bits[bits.len() - 1].clone() } else { path.clone() }
+                let name = if last.ends_with(".app") { last[0..last.len() - 4].clone() } else { last }
+                pinned.push(UnixApp { pid: 0i32, front: false, name, path: path.clone(), x: 0.0, pinned: true, open: false })
+            }
         }
-        if b.py > top + 160.0 && b.py < top + 180.0 { let _ = Host.launch(bytes_of("/System/Applications/System Settings.app").view_of()) }
+        let pin_rows = if pinned.len() == 0 { 0.0 } else { ((std.num.min(pinned.len(), 12) + 5) / 6).to_f64() }
+        let pin_top = p.y - p.tall + 100.0
+        if pinned.len() > 0 && b.py >= pin_top && b.py < pin_top + pin_rows * 84.0 {
+            let col = std.f64.clamp((b.px - left) / each, 0.0, 5.0).to_u64()
+            let row = ((b.py - pin_top) / 84.0).to_u64()
+            let i = row * 6 + col
+            if i < pinned.len() && i < 12 { open_app(pinned[i].clone()); b.panel = PANEL_NONE }
+            return
+        }
+        let all_top = pin_top + pin_rows * 84.0 + 30.0
+        if b.py >= all_top {
+            let col = std.f64.clamp((b.px - left) / each, 0.0, 5.0).to_u64()
+            let row = ((b.py - all_top) / 84.0).to_u64()
+            let want = row * 6 + col
+            let shown: u64 = 0
+            for a in b.installed {
+                if !fuzzy(a.name, b.query) { continue }
+                if shown == want { open_app(a); b.panel = PANEL_NONE; return }
+                shown += 1
+                if shown >= 12 { break }
+            }
+        }
         return
     }
     if b.panel == PANEL_CLIP {
@@ -457,12 +821,13 @@ priv fn click(mut b: Bar) needs { Host } {
         return
     }
     if b.panel == PANEL_SET {
-        let top = panel_top(b)
-        let row = ((b.py - top - 28.0) / 20.0).to_i64()
-        if row == 0i64 { b.store.hide_dock = !b.store.hide_dock }
-        if row == 1i64 { b.store.top = !b.store.top }
-        if row == 2i64 { b.store.previews = !b.store.previews }
-        if row == 3i64 { b.store.clip_on = !b.store.clip_on }
+        let p = panel_of(b)
+        if b.px < p.x - p.half + 196.0 {
+            let row = ((b.py - (p.y - p.tall + 14.0)) / 36.0).to_i64()
+            if row >= 0i64 && row < 12i64 { b.page = row }
+            return
+        }
+        if b.page == 0i64 && b.py > p.y - p.tall + 70.0 && b.py < p.y - p.tall + 110.0 { b.store.hide_dock = !b.store.hide_dock }
         b.store.save()
         let _ = Host.place(if b.store.top { 1i32 } else { 0i32 }, if b.store.hide_dock { 1i32 } else { 0i32 })
         return
@@ -520,8 +885,8 @@ pub fn main() -> u8 {
             for w in wins { std.sys.Stdio.eprintln("win\t${w.id}\t${w.title}") }
             return 0u8
         }
-        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings", "--music", "--mail", "--notes", "--weather", "--preview", "--stretch", "--clock", "--tray"]
-        for a in args { if !known.contains(a) && !a.starts_with("--shot=") && !a.starts_with("--frames=") { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
+        let known: Vec<str> = ["--list", "--start", "--quick", "--clip", "--switch", "--settings", "--music", "--mail", "--notes", "--weather", "--preview", "--stretch", "--battery", "--calendar", "--clock", "--tray"]
+        for a in args { if !known.contains(a) && !a.starts_with("--shot=") && !a.starts_with("--frames=") && !a.starts_with("--page=") { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
         let w: i32 = 0
         let h: i32 = 0
         let scale: f64 = 1.0
@@ -532,7 +897,7 @@ pub fn main() -> u8 {
             goo: Goo.new(h.to_f64() - 56.0), fluid: Fluid.new(w.to_f64() / 2.0, h.to_f64() - 80.0), waves: Waves.new()
             apps: [], installed: [], wins: [], tray: [], store
             w, h, scale, px: -9.0, py: -9.0, down: false, right: false
-            hover: -1i64, panel: PANEL_NONE, query: "", pick: 0i64, menu_app: -1i64
+            hover: -1i64, panel: PANEL_NONE, query: "", pick: 0i64, menu_app: -1i64, page: 0i64
             rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], thumb: Vec.filled<u8>(220 * 124 * 4, 0u8)
             last: Host.now(), listed: 0.0, clip_seq: Host.clip_seq()
             stats: "", wifi: "", bt: "", vol: 0i32, bright: 0i32
@@ -548,23 +913,26 @@ pub fn main() -> u8 {
         for a in args {
             if a.starts_with("--shot=") { shot = a.replace("--shot=", "") }
             if a.starts_with("--frames=") { frames_max = std.text.parse_u64(a.replace("--frames=", "")) ?? 0 }
+            if a.starts_with("--page=") { b.page = (std.text.parse_u64(a.replace("--page=", "")) ?? 0).to_i64() }
         }
         if shot != "" && frames_max == 0 { frames_max = 45 }
         if args.contains("--start") { b.panel = PANEL_START }
         if args.contains("--quick") { b.panel = PANEL_QUICK; b.wifi = read_wifi(); b.bt = read_bt() }
-        if args.contains("--clock") { b.panel = PANEL_CLOCK }
-        if args.contains("--tray") { b.panel = PANEL_TRAY }
         if args.contains("--clip") { b.panel = PANEL_CLIP }
         if args.contains("--switch") { b.panel = PANEL_SWITCH; b.wins = read_windows() }
         if args.contains("--settings") { b.panel = PANEL_SET }
+        if args.contains("--calendar") || args.contains("--clock") { b.panel = PANEL_CLOCK }
+        if args.contains("--tray") { b.panel = PANEL_TRAY }
+        if args.contains("--battery") { b.stats = fake_battery(b.stats); layout(mut b) }
         if args.contains("--music") { b.panel = PANEL_MUSIC; look_more(mut b) }
         if args.contains("--mail") { b.panel = PANEL_MAIL; look_more(mut b) }
         if args.contains("--notes") { b.panel = PANEL_NOTE; look_more(mut b) }
         if args.contains("--stretch") {
             b.px = b.goo.blobs[3].x
-            b.py = b.goo.y - 70.0
+            b.py = b.goo.y - HALF - 12.0
+            b.goo.stuck = true
             b.goo.aim(b.px, b.py, .Some(b.px))
-            for _ in 0..20 { b.goo.step(0.03) }
+            for _ in 0..40 { b.goo.step(0.016) }
         }
         if args.contains("--preview") && b.wins.len() > 0 {
             let _ = Host.preview(b.wins[0].id, mut b.thumb, 160i32, 90i32)
@@ -612,7 +980,7 @@ pub fn main() -> u8 {
             let now = Host.now()
             let dt = std.f64.clamp(now - b.last, 0.001, 0.05)
             b.last = now
-            if now - b.listed > 1.5 { refresh(mut b); b.listed = now }
+            if now - b.listed > 1.5 { refresh(mut b); if args.contains("--battery") { b.stats = fake_battery(b.stats); layout(mut b) }; b.listed = now }
             let seq = Host.clip_seq()
             if seq != b.clip_seq {
                 b.clip_seq = seq
@@ -622,7 +990,7 @@ pub fn main() -> u8 {
             }
             if args.contains("--stretch") {
                 b.px = b.goo.blobs[3].x
-                b.py = b.goo.y - 62.0
+                b.py = b.goo.y - HALF - 12.0
                 b.goo.stuck = true
             }
             let hot: Option<f64> = if b.hover >= 0i64 && b.hover.to_u64() < b.apps.len() { .Some(b.apps[b.hover.to_u64()].x) } else { .None }
@@ -642,8 +1010,10 @@ pub fn main() -> u8 {
             let mx: f64 = 0.0
             let my: f64 = 0.0
             let md: i32 = 0
-            Host.pointer(mut mx, mut my, mut md)
-            b.px = mx / b.scale; b.py = my / b.scale
+            if !args.contains("--stretch") {
+                Host.pointer(mut mx, mut my, mut md)
+                b.px = mx / b.scale; b.py = my / b.scale
+            }
             if !args.contains("--preview") { b.hover = hit_app(b, b.px, b.py) }
             if md != 0i32 && !b.down {
                 b.down = true

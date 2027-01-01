@@ -110,6 +110,13 @@ pub fn merge_bar(running: Vec<UnixApp>, installed: Vec<UnixApp>, store: Store) -
         if !found {
             let name = p.clone()
             for a in installed { if a.path == p { name = a.name.clone() } }
+            if name == p {
+                let bits = p.split("/")
+                if bits.len() > 0 {
+                    let last = bits[bits.len() - 1].clone()
+                    name = if last.ends_with(".app") { last[0..last.len() - 4].clone() } else { last }
+                }
+            }
             out.push(UnixApp { pid: 0i32, front: false, name, path: p.clone(), x: 0.0, pinned: true, open: false })
         }
     }

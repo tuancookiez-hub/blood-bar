@@ -11,6 +11,8 @@ The Windows bar draws `src/liquid/blood.hlsl`. The unix bar uses the same distan
 - The numbers are the 324 floats from `Goo.numbers`, laid out as `Bar` in the HLSL.
 - If the GPU path cannot start, `unix/native/paint.c` still draws a software picture. That fallback is not the Windows look.
 
+Marks use the Segoe Fluent Icons code points from Windows. `unix/native/signs.c` draws them from the bundled MIT font `unix/native/fonts/FluentSystemIcons-Regular.ttf`, on macOS and on Linux.
+
 Linux can keep `bb_paint` and feed it the same 324 numbers.
 
 - **macOS** implements them in `unix/native/mac.m`.
@@ -72,6 +74,7 @@ Text lists are UTF-8 lines, fields separated by tabs, written into a caller buff
 | `bb_notes` | notification store, if readable |
 | `bb_mail` | Mail unread count and subjects |
 | `bb_limits` | Claude Code `~/.claude.json` slices |
+| `bb_dock` | Dock (or first-run) pin paths, one per line |
 
 ## Permissions on macOS
 

@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <CoreAudio/CoreAudio.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <IOBluetooth/IOBluetooth.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
@@ -241,6 +242,20 @@ int bb_bt(uint8_t *buf, uint64_t cap) {
         }
     }
     return copy_out(buf, cap, out);
+}
+
+int bb_output(uint8_t *buf, uint64_t cap) {
+    AudioDeviceID dev = 0;
+    UInt32 size = sizeof dev;
+    AudioObjectPropertyAddress addr = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, &dev) != noErr || dev == 0) return copy_out(buf, cap, @"Speakers");
+    CFStringRef name = NULL;
+    size = sizeof name;
+    AudioObjectPropertyAddress named = { kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    if (AudioObjectGetPropertyData(dev, &named, 0, NULL, &size, &name) != noErr || !name) return copy_out(buf, cap, @"Speakers");
+    int n = copy_out(buf, cap, (__bridge NSString *)name);
+    CFRelease(name);
+    return n;
 }
 
 static int draw_image(CGImageRef img, uint8_t *rgba, int32_t w, int32_t h) {

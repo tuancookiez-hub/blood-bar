@@ -11,6 +11,13 @@ pub fn Store.load() -> Store needs { Host } {
     let s = Store { home: home.clone(), pins: [], gone: [], clips: [], hide_dock: false, top: false, clip_on: true, previews: true }
     s.pins = lines_of(host_read("$home/pins.txt"))
     s.gone = lines_of(host_read("$home/unpinned.txt"))
+    if s.pins.len() == 0 {
+        let buf = Vec.filled<u8>(8192, 0u8)
+        for path in host_text(buf, Host.dock(mut buf)).lines() {
+            if path != "" && !s.gone.contains(path) { s.pins.push(path.clone()) }
+        }
+        if s.pins.len() > 0 { s.save() }
+    }
     s.clips = lines_of(host_read("$home/clips.txt"))
     let conf = host_read("$home/settings.txt")
     for line in conf.lines() {

@@ -58,10 +58,14 @@ int bb_search(const uint8_t *q, uint64_t n, uint8_t *buf, uint64_t cap);
 int bb_notes(uint8_t *buf, uint64_t cap);
 int bb_mail(uint8_t *buf, uint64_t cap);
 int bb_limits(uint8_t *buf, uint64_t cap);
+int bb_output(uint8_t *buf, uint64_t cap);
+int bb_ymd(uint8_t *buf, uint64_t cap);
+int bb_dock(uint8_t *buf, uint64_t cap);
 
 void bb_block(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double bw, double bh, double round, uint32_t color);
 void bb_line(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x0, double y0, double x1, double y1, double thick, uint32_t color);
 void bb_mark(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double size, uint32_t color, int32_t kind);
 void bb_icon_file(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, int32_t x, int32_t y, int32_t size, const uint8_t *path, uint64_t n);
+void bb_sign(uint8_t *rgba, uint64_t rn, int32_t w, int32_t h, double x, double y, double size, uint32_t color, uint32_t code);
 
 #endif
