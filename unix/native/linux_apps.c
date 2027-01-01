@@ -405,17 +405,35 @@ int bb_linux_installed(uint8_t *buf, uint64_t cap) {
     return at;
 }
 
+static int desktop_exact(const DeskApp *a, const char *cls) {
+    if (strcasecmp(a->name, cls) == 0) return 1;
+    if (strcasecmp(a->id, cls) == 0) return 1;
+    /* Exec may be "xterm" or "xterm %u". Compare the program name only. */
+    char prog[128];
+    size_t n = 0;
+    while (a->exec[n] && a->exec[n] != ' ' && n + 1 < sizeof prog) { prog[n] = a->exec[n]; n++; }
+    prog[n] = 0;
+    const char *base = strrchr(prog, '/');
+    base = base ? base + 1 : prog;
+    return strcasecmp(base, cls) == 0;
+}
+
 int bb_linux_desktop_for_class(const char *cls, char *path, size_t cap, char *icon, size_t icap) {
     bb_linux_apps_init();
     if (!cls || !cls[0]) return 0;
+    int loose = -1;
     for (int i = 0; i < napps; i++) {
-        if (strcasestr(apps[i].id, cls) || strcasestr(apps[i].exec, cls) || strcasecmp(apps[i].name, cls) == 0) {
+        if (desktop_exact(&apps[i], cls)) {
             if (path && cap) snprintf(path, cap, "%s", apps[i].path);
             if (icon && icap) snprintf(icon, icap, "%s", apps[i].icon);
             return 1;
         }
+        if (loose < 0 && (strcasestr(apps[i].id, cls) || strcasestr(apps[i].name, cls))) loose = i;
     }
-    return 0;
+    if (loose < 0) return 0;
+    if (path && cap) snprintf(path, cap, "%s", apps[loose].path);
+    if (icon && icap) snprintf(icon, icap, "%s", apps[loose].icon);
+    return 1;
 }
 
 void bb_linux_overlay_icons(uint8_t *rgba, int w, int h) {

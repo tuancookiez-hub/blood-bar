@@ -6,6 +6,8 @@
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/extensions/Xfixes.h>
+#include <X11/extensions/shape.h>
 #include <sys/stat.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,6 +30,7 @@ static int hold_down;
 static int use_wayland;
 static int bar_top;
 static int strut_on = 1;
+static int strut_px = 56;
 
 static Atom atom(const char *n) { return XInternAtom(dpy, n, False); }
 
@@ -248,11 +251,11 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     XChangeProperty(dpy, win, motif, motif, 32, PropModeReplace, (unsigned char *)mwm, 5);
     long strut[12] = {0};
     if (bar_top) {
-        strut[2] = win_h;
+        strut[2] = strut_px;
         strut[8] = 0;
         strut[9] = screen_w - 1;
     } else {
-        strut[3] = win_h; /* bottom */
+        strut[3] = strut_px; /* bottom: only the bar, not the tall panel surface */
         strut[10] = 0;
         strut[11] = screen_w - 1;
     }
@@ -371,7 +374,8 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
             Atom wm_delete = atom("WM_DELETE_WINDOW");
             if ((Atom)e.xclient.data.l[0] == wm_delete) { *kind = 6; return 1; }
         }
-        if (e.type == DestroyNotify) { *kind = 6; return 1; }
+        if (e.type == DestroyNotify && e.xdestroywindow.window == win) { *kind = 6; return 1; }
+        if (e.xany.window != win) continue;
     }
     return 0;
 }
@@ -566,21 +570,35 @@ static void put_pixel32(int x, int y, uint8_t r, uint8_t g, uint8_t b, uint8_t a
     }
 }
 
+static int shaped_top = -1;
+
+static void shape_input(const uint8_t *rgba, int w, int h) {
+    if (!dpy || !win || !rgba) return;
+    int top = h;
+    int bar = h > strut_px ? h - strut_px : 0;
+    for (int y = 0; y < bar && top == h; y++) {
+        for (int x = 0; x < w; x++) {
+            if (rgba[((size_t)y * (size_t)w + (size_t)x) * 4 + 3] > 12) { top = y; break; }
+        }
+    }
+    if (top > bar) top = bar;
+    if (top == shaped_top) return;
+    shaped_top = top;
+    XRectangle rect = { 0, (short)top, (unsigned short)w, (unsigned short)(h - top) };
+    XserverRegion region = XFixesCreateRegion(dpy, &rect, 1);
+    XFixesSetWindowShapeRegion(dpy, win, ShapeInput, 0, 0, region);
+    XFixesDestroyRegion(dpy, region);
+}
+
 int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     if (use_wayland) return bb_wl_present(rgba, n, w, h);
     if (!dpy || !img || !rgba || n < (uint64_t)w * (uint64_t)h * 4) return -1;
-    uint8_t *copy = malloc((size_t)w * (size_t)h * 4);
-    const uint8_t *src = rgba;
-    if (copy) {
-        memcpy(copy, rgba, (size_t)w * (size_t)h * 4);
-        /* Shared UI draws theme icons through bb_icon. */
-        src = copy;
-    }
+    shape_input(rgba, w, h);
     int fast = img->bits_per_pixel == 32 &&
                img->red_mask == 0xff0000 && img->green_mask == 0xff00 && img->blue_mask == 0xff;
     for (int y = 0; y < h && y < win_h; y++) {
         for (int x = 0; x < w && x < win_w; x++) {
-            const uint8_t *p = src + ((size_t)y * (size_t)w + (size_t)x) * 4;
+            const uint8_t *p = rgba + ((size_t)y * (size_t)w + (size_t)x) * 4;
             uint8_t r = p[0], g = p[1], b = p[2], a = p[3];
             if (!use_argb && a < 16) { r = g = b = 0; }
             if (fast) {
@@ -593,7 +611,6 @@ int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
             }
         }
     }
-    free(copy);
     XPutImage(dpy, win, gc, img, 0, 0, 0, 0, (unsigned)win_w, (unsigned)win_h);
     XFlush(dpy);
     return 0;
@@ -603,8 +620,8 @@ static void apply_struts(void) {
     if (!dpy || !win) return;
     long strut[12] = {0};
     if (strut_on) {
-        if (bar_top) { strut[2] = win_h; strut[8] = 0; strut[9] = screen_w - 1; }
-        else { strut[3] = win_h; strut[10] = 0; strut[11] = screen_w - 1; }
+        if (bar_top) { strut[2] = strut_px; strut[8] = 0; strut[9] = screen_w - 1; }
+        else { strut[3] = strut_px; strut[10] = 0; strut[11] = screen_w - 1; }
     }
     XChangeProperty(dpy, win, atom("_NET_WM_STRUT_PARTIAL"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)strut, 12);
     XChangeProperty(dpy, win, atom("_NET_WM_STRUT"), XA_CARDINAL, 32, PropModeReplace, (unsigned char *)strut, 4);

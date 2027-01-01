@@ -54,7 +54,7 @@ Version: $ver
 Section: utils
 Priority: optional
 Architecture: amd64
-Depends: libx11-6, libxcomposite1, libxfixes3, libdbus-1-3, libgdk-pixbuf-2.0-0, librsvg2-common, libwayland-client0, libegl1, libgl1, libfreetype6, libfontconfig1
+Depends: libx11-6, libxcomposite1, libxfixes3, libxext6, libdbus-1-3, libgdk-pixbuf-2.0-0, librsvg2-common, libwayland-client0, libegl1, libgl1, libfreetype6, libfontconfig1
 Maintainer: Blood Bar <blood-bar@users.noreply.github.com>
 Description: A taskbar made of liquid blood
  Blood Bar is a dock-style bar for Linux with the same liquid as the Windows bar.

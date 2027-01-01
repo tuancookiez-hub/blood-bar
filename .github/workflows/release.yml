@@ -16,6 +16,8 @@ on:
       - 'b.ps1'
       - 'package.blood'
       - 'unix/package.blood'
+      - 'unix/src/**'
+      - 'unix/native/**'
 
 permissions:
   contents: write
@@ -80,7 +82,7 @@ jobs:
       - name: Install build libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libx11-dev libxcomposite-dev libxfixes-dev libdbus-1-dev libgdk-pixbuf-2.0-dev librsvg2-common libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev clang dpkg-dev
+          sudo apt-get install -y libx11-dev libxcomposite-dev libxfixes-dev libxext-dev libdbus-1-dev libgdk-pixbuf-2.0-dev librsvg2-common libwayland-dev libegl-dev libgl-dev libfreetype-dev libfontconfig1-dev clang dpkg-dev
       - name: Install Blood 0.0.28
         run: sh tools/install-blood.sh
       - name: Package AppImage and deb

@@ -39,6 +39,8 @@ priv struct Bar {
 
 priv fn px(b: Bar, v: f64) -> f64 { v * b.scale }
 
+priv fn on_linux() -> bool needs { Host } { host_read("/etc/os-release").len() > 0 }
+
 priv fn layout(mut b: Bar) {
     let wide = b.w.to_f64() / b.scale
     let gap = 8.0
@@ -81,8 +83,8 @@ priv fn layout(mut b: Bar) {
 priv fn panel_of(b: Bar) -> Panel {
     if b.panel == PANEL_NONE { return Panel {} }
     let top = b.goo.y - HALF
-    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 560.0 } else { 400.0 }
-    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 280.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { 320.0 } else { 280.0 }
+    let wide = if b.panel == PANEL_START { 620.0 } else if b.panel == PANEL_QUICK { 424.0 } else if b.panel == PANEL_SWITCH { 560.0 } else if b.panel == PANEL_CLOCK { 770.0 } else if b.panel == PANEL_SET { 720.0 } else if b.panel == PANEL_CLIP { 620.0 } else if b.panel == PANEL_MUSIC { 360.0 } else if b.panel == PANEL_MAIL { 420.0 } else if b.panel == PANEL_WELCOME { 760.0 } else { 400.0 }
+    let tall = if b.panel == PANEL_START { 560.0 } else if b.panel == PANEL_QUICK { 560.0 } else if b.panel == PANEL_SWITCH { 280.0 } else if b.panel == PANEL_CLOCK { 520.0 } else if b.panel == PANEL_SET { 492.0 } else if b.panel == PANEL_CLIP { 520.0 } else if b.panel == PANEL_WELCOME { 196.0 } else { 280.0 }
     let screen = b.w.to_f64() / b.scale
     let from = if b.panel == PANEL_START { b.goo.blobs[3].x - b.goo.blobs[3].half + 23.0 } else if b.panel == PANEL_CLOCK || b.panel == PANEL_QUICK { std.f64.min(b.goo.blobs[6].x, screen - wide / 2.0 - 12.0) } else if b.panel == PANEL_TRAY { b.goo.blobs[7].x } else { screen / 2.0 }
     Panel { x: from, y: top - 12.0 - tall / 2.0, half: wide / 2.0, tall: tall / 2.0, from }
@@ -231,11 +233,11 @@ priv fn draw(mut b: Bar) needs { Host } {
         if b.hover == i.to_i64() {
             let nw = Host.text_width(bytes_of(a.name).view_of())
             write_at(mut b, (a.x * s - nw.to_f64() / 2.0).to_i32(), ((y - HALF - 22.0) * s).to_i32(), a.name, bone)
-            if b.store.previews && a.pid != 0i32 {
+            if b.store.previews && a.pid != 0i32 && b.panel == PANEL_NONE {
                 for w in b.wins {
                     if w.pid == a.pid {
-                        let _ = Host.preview(w.id, mut b.thumb, 220i32, 124i32)
-                        Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 220i32, 124i32, ((a.x - 110.0) * s).to_i32(), ((y - HALF - 150.0) * s).to_i32())
+                        let rc = Host.preview(w.id, mut b.thumb, 220i32, 124i32)
+                        if rc == 0i32 { Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 220i32, 124i32, ((a.x - 110.0) * s).to_i32(), ((y - HALF - 150.0) * s).to_i32()) }
                         break
                     }
                 }
@@ -278,7 +280,7 @@ priv fn draw(mut b: Bar) needs { Host } {
         write_at(mut b, (left + 36.0 * sc).to_i32(), (top + 10.0 * sc).to_i32(), if b.query == "" { "Search apps, settings and the web" } else { b.query }, dim)
         Host.sign(mut b.rgba, b.w, b.h, left, top + 48.0 * sc, 16.0 * sc, dim, 0xE77Fu32)
         write_at(mut b, (left + 24.0 * sc).to_i32(), (top + 48.0 * sc).to_i32(), "Clipboard: what you copied earlier", dim)
-        write_at(mut b, (left + (p.half * 2.0 - 70.0) * sc).to_i32(), (top + 48.0 * sc).to_i32(), "Win+V", dim)
+        write_at(mut b, (left + (p.half * 2.0 - 86.0) * sc).to_i32(), (top + 48.0 * sc).to_i32(), if on_linux() { "Super+V" } else { "Cmd+V" }, dim)
         write_at(mut b, left.to_i32(), (top + 78.0 * sc).to_i32(), "Pinned", bone)
         let each = (p.half * 2.0 - 36.0) / 6.0
         let pinned: Vec<UnixApp> = []
@@ -317,8 +319,9 @@ priv fn draw(mut b: Bar) needs { Host } {
             let tx = left + each * col.to_f64() * sc
             let ty = all_top + (22.0 + row.to_f64() * 84.0) * sc
             Host.icon_file(mut b.rgba, b.w, b.h, (tx + each * sc / 2.0 - 18.0 * sc).to_i32(), (ty + 8.0 * sc).to_i32(), (36.0 * sc).to_i32(), bytes_of(a.path).view_of())
-            let nw = Host.text_width(bytes_of(a.name).view_of())
-            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), a.name, bone)
+            let label = if a.name.len() > 12 { "${a.name[0..a.name.floor_char_boundary(11)]}…" } else { a.name.clone() }
+            let nw = Host.text_width(bytes_of(label).view_of())
+            write_at(mut b, (tx + each * sc / 2.0 - nw.to_f64() / 2.0).to_i32(), (ty + 50.0 * sc).to_i32(), label, bone)
             all_shown += 1
         }
         Host.sign(mut b.rgba, b.w, b.h, left, (p.y + p.tall - 36.0) * sc, 16.0 * sc, bone, 0xE77Bu32)
@@ -541,8 +544,9 @@ priv fn draw(mut b: Bar) needs { Host } {
         for i in 0..std.num.min(b.wins.len(), 4) {
             let tx = (p.x - p.half + 18.0 + i.to_f64() * 132.0) * sc
             let ty = (p.y - p.tall + 44.0) * sc
-            let _ = Host.preview(b.wins[i].id, mut b.thumb, 160i32, 90i32)
-            Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, tx.to_i32(), ty.to_i32())
+            let rc = Host.preview(b.wins[i].id, mut b.thumb, 160i32, 90i32)
+            if rc == 0i32 { Host.blit(mut b.rgba, b.w, b.h, b.thumb.view_of(), 160i32, 90i32, tx.to_i32(), ty.to_i32()) }
+            else { Host.block(mut b.rgba, b.w, b.h, tx, ty, 160.0 * sc, 90.0 * sc, 6.0 * sc, 0x30ffffffu32) }
             write_at(mut b, tx.to_i32(), (ty + 98.0 * sc).to_i32(), b.wins[i].title, if i.to_i64() == b.pick { bone } else { dim })
         }
     }
@@ -556,8 +560,14 @@ priv fn draw(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_STATS {
         draw_panel_back(mut b, b.goo.blobs[1].x - 20.0, top, 220.0, 120.0)
-        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 8i32, "This Mac", bone)
-        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 28i32, b.stats, dim)
+        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 8i32, "This computer", bone)
+        let bits = b.stats.split("\t")
+        let cpu = if bits.len() > 0 { bits[0].clone() } else { "0" }
+        let mem = if bits.len() > 1 { bits[1].clone() } else { "0" }
+        let disk = if bits.len() > 2 { bits[2].clone() } else { "0" }
+        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 28i32, "Processor $cpu%", dim)
+        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 46i32, "Memory $mem%", dim)
+        write_at(mut b, (b.goo.blobs[1].x - 8.0).to_i32(), top.to_i32() + 64i32, "Disk $disk%", dim)
     }
     if b.panel == PANEL_TRAY {
         let p = panel_of(b)
@@ -590,8 +600,8 @@ priv fn draw(mut b: Bar) needs { Host } {
         write_at(mut b, rx.to_i32(), top.to_i32(), page_name, bone)
         let right = (p.x + p.half - 18.0) * sc
         if b.page == 0i64 {
-            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Start with the Mac", "The bar is there as soon as you sign in", false, bone, dim, red)
-            draw_switch_row(mut b, rx, top + 92.0 * sc, right, "Replace the Dock", "The Dock hides while this runs", b.store.hide_dock, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Start with this computer", "The bar is there as soon as you sign in", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 92.0 * sc, right, "Hide the desktop panel", "The panel hides while this runs", b.store.hide_dock, bone, dim, red)
             draw_switch_row(mut b, rx, top + 144.0 * sc, right, "On every screen", "Each screen has a bar of its own", true, bone, dim, red)
             draw_switch_row(mut b, rx, top + 196.0 * sc, right, "Only the apps of that screen", "Off shows every open app on every screen", true, bone, dim, red)
             write_at(mut b, rx.to_i32(), (top + 252.0 * sc).to_i32(), "Calendar files (.ics)", bone)
@@ -604,7 +614,7 @@ priv fn draw(mut b: Bar) needs { Host } {
             write_at(mut b, rx.to_i32(), (top + 100.0 * sc).to_i32(), "Edge", bone)
             draw_chips(mut b, rx + 70.0 * sc, top + 96.0 * sc, ["Bottom", "Top"], if b.store.top { 1 } else { 0 }, red, dim)
             write_at(mut b, rx.to_i32(), (top + 136.0 * sc).to_i32(), "Light", bone)
-            draw_chips(mut b, rx + 80.0 * sc, top + 132.0 * sc, ["Dark", "Light", "As the Mac"], 2, red, dim)
+            draw_chips(mut b, rx + 80.0 * sc, top + 132.0 * sc, ["Dark", "Light", "As the system"], 2, red, dim)
             write_at(mut b, rx.to_i32(), (top + 172.0 * sc).to_i32(), "Colour", bone)
             draw_chips(mut b, rx + 80.0 * sc, top + 168.0 * sc, ["Blood", "Blue", "Venom", "Violet"], 0, red, dim)
             write_at(mut b, rx.to_i32(), (top + 208.0 * sc).to_i32(), "Size", bone)
@@ -644,40 +654,41 @@ priv fn draw(mut b: Bar) needs { Host } {
             draw_switch_row(mut b, rx, top + 264.0 * sc, right, "Timer in the clock's panel", "", true, bone, dim, red)
             draw_switch_row(mut b, rx, top + 300.0 * sc, right, "Messages, to-do and day there", "", true, bone, dim, red)
             draw_switch_row(mut b, rx, top + 336.0 * sc, right, "Month there", "", true, bone, dim, red)
-            write_at(mut b, rx.to_i32(), (top + 380.0 * sc).to_i32(), "The Mac shows its own banners too", bone)
+            write_at(mut b, rx.to_i32(), (top + 380.0 * sc).to_i32(), "The system shows its own banners too", bone)
             Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 380.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
         } else if b.page == 5i64 {
-            draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Command key", "Opens Blood Bar's Start. Also Cmd+1 to 9, Cmd+A, Cmd+B, Cmd+S", true, bone, dim, red)
-            draw_switch_row(mut b, rx, top + 92.0 * sc, right, "Cmd+V", "What you copied", true, bone, dim, red)
-            draw_switch_row(mut b, rx, top + 144.0 * sc, right, "Volume keys", "The bar shows the volume instead of the Mac", true, bone, dim, red)
+            let linux = on_linux()
+            draw_switch_row(mut b, rx, top + 40.0 * sc, right, if linux { "Super key" } else { "Command key" }, if linux { "Opens Blood Bar's Start. Also Super+1 to 9" } else { "Opens Blood Bar's Start. Also Cmd+1 to 9, Cmd+A, Cmd+B, Cmd+S" }, true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 92.0 * sc, right, if linux { "Super+V" } else { "Cmd+V" }, "What you copied", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 144.0 * sc, right, "Volume keys", "The bar shows the volume instead of the system", true, bone, dim, red)
             draw_switch_row(mut b, rx, top + 196.0 * sc, right, "Alt+Tab", "Every window as a live picture. Type to filter, Delete closes", true, bone, dim, red)
-            draw_switch_row(mut b, rx, top + 248.0 * sc, right, "Cmd+Alt+Tab", "The same list, open until you are done sorting windows", false, bone, dim, red)
-            write_at(mut b, rx.to_i32(), (top + 304.0 * sc).to_i32(), "Which of them the bar takes. The others stay with the Mac", dim)
-            draw_chips(mut b, rx, top + 328.0 * sc, ["Cmd+1 to 9", "Cmd+A", "Cmd+B", "Cmd+S"], 0, red, dim)
+            draw_switch_row(mut b, rx, top + 248.0 * sc, right, if linux { "Super+Alt+Tab" } else { "Cmd+Alt+Tab" }, "The same list, open until you are done sorting windows", false, bone, dim, red)
+            write_at(mut b, rx.to_i32(), (top + 304.0 * sc).to_i32(), "Which of them the bar takes. The others stay with the system", dim)
+            draw_chips(mut b, rx, top + 328.0 * sc, if linux { ["Super+1 to 9", "Super+A", "Super+B", "Super+S"] } else { ["Cmd+1 to 9", "Cmd+A", "Cmd+B", "Cmd+S"] }, 0, red, dim)
         } else if b.page == 6i64 {
             draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Show on the bar", "", true, bone, dim, red)
             write_at(mut b, rx.to_i32(), (top + 88.0 * sc).to_i32(), "Numbers", bone)
             draw_chips(mut b, rx + 90.0 * sc, top + 84.0 * sc, ["Used", "Left"], 0, red, dim)
             write_at(mut b, rx.to_i32(), (top + 124.0 * sc).to_i32(), "On the bar", bone)
             draw_chips(mut b, rx + 90.0 * sc, top + 120.0 * sc, ["All", "Shortest", "Longest"], 0, red, dim)
-            draw_switch_row(mut b, rx, top + 160.0 * sc, right, "Codex too", "Reads the limits from its session files on this Mac", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 160.0 * sc, right, "Codex too", "Reads the limits from its session files on this computer", false, bone, dim, red)
             draw_switch_row(mut b, rx, top + 212.0 * sc, right, "Tell me about my limits", "At 80% and at 95%", true, bone, dim, red)
-            write_at(mut b, rx.to_i32(), (top + 268.0 * sc).to_i32(), "Read from what Claude Code keeps on this Mac", dim)
+            write_at(mut b, rx.to_i32(), (top + 268.0 * sc).to_i32(), "Read from what Claude Code keeps on this computer", dim)
             write_at(mut b, rx.to_i32(), (top + 292.0 * sc).to_i32(), "Numbers of your own: limits.json in the settings folder", dim)
         } else if b.page == 7i64 {
             write_at(mut b, rx.to_i32(), (top + 40.0 * sc).to_i32(), "It goes online only for weather and lyrics, if you switch them on.", dim)
             write_at(mut b, rx.to_i32(), (top + 64.0 * sc).to_i32(), "Notifications are only read if you switch them on, and not kept.", dim)
             write_at(mut b, rx.to_i32(), (top + 88.0 * sc).to_i32(), "Keys are only watched if you switch a shortcut on.", dim)
             draw_switch_row(mut b, rx, top + 120.0 * sc, right, "Remember what I copy", "Until the bar ends. What programs mark as private is skipped", b.store.clip_on, bone, dim, red)
-            draw_switch_row(mut b, rx, top + 172.0 * sc, right, "Count screen time", "Per program, kept 30 days on this Mac. Under Processor", false, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 172.0 * sc, right, "Count screen time", "Per program, kept 30 days on this computer. Under Processor", false, bone, dim, red)
             write_at(mut b, rx.to_i32(), (top + 228.0 * sc).to_i32(), "Open the folder with my settings", bone)
             Host.sign(mut b.rgba, b.w, b.h, right - 18.0 * sc, top + 228.0 * sc, 14.0 * sc, dim, 0xE76Cu32)
         } else if b.page == 8i64 {
             draw_switch_row(mut b, rx, top + 40.0 * sc, right, "Next appointment beside the date", "", false, bone, dim, red)
             write_at(mut b, rx.to_i32(), (top + 88.0 * sc).to_i32(), "Time", bone)
-            draw_chips(mut b, rx + 80.0 * sc, top + 84.0 * sc, ["As the Mac", "12 hours", "24 hours"], 0, red, dim)
+            draw_chips(mut b, rx + 80.0 * sc, top + 84.0 * sc, ["As the system", "12 hours", "24 hours"], 0, red, dim)
             write_at(mut b, rx.to_i32(), (top + 124.0 * sc).to_i32(), "Week begins", bone)
-            draw_chips(mut b, rx + 110.0 * sc, top + 120.0 * sc, ["As the Mac", "Monday", "Sunday"], 0, red, dim)
+            draw_chips(mut b, rx + 110.0 * sc, top + 120.0 * sc, ["As the system", "Monday", "Sunday"], 0, red, dim)
             write_at(mut b, rx.to_i32(), (top + 160.0 * sc).to_i32(), "Remind me", bone)
             draw_chips(mut b, rx + 100.0 * sc, top + 156.0 * sc, ["Off", "10 min", "30 min", "1 hour"], 1, red, dim)
             write_at(mut b, rx.to_i32(), (top + 196.0 * sc).to_i32(), "Before appointments: your own and those from calendar files", dim)
@@ -688,9 +699,9 @@ priv fn draw(mut b: Bar) needs { Host } {
             draw_chips(mut b, rx + 80.0 * sc, top + 36.0 * sc, ["Lively", "Quick", "Calm"], 0, red, dim)
             write_at(mut b, rx.to_i32(), (top + 76.0 * sc).to_i32(), "Speed", bone)
             draw_chips(mut b, rx + 80.0 * sc, top + 72.0 * sc, ["Slow", "Normal", "Fast"], 1, red, dim)
-            draw_switch_row(mut b, rx, top + 112.0 * sc, right, "Follow the Mac when animations are off", "Then nothing splashes, and panels are there at once", true, bone, dim, red)
+            draw_switch_row(mut b, rx, top + 112.0 * sc, right, "Follow the system when animations are off", "Then nothing splashes, and panels are there at once", true, bone, dim, red)
             write_at(mut b, rx.to_i32(), (top + 168.0 * sc).to_i32(), "Typeface", bone)
-            draw_chips(mut b, rx + 90.0 * sc, top + 164.0 * sc, ["Mac", "System"], 0, red, dim)
+            draw_chips(mut b, rx + 90.0 * sc, top + 164.0 * sc, ["Bundled", "System"], 0, red, dim)
             draw_switch_row(mut b, rx, top + 204.0 * sc, right, "Moving wave beside the song", "Uses more of the processor while music plays", false, bone, dim, red)
             draw_switch_row(mut b, rx, top + 256.0 * sc, right, "Microphone beside the speaker", "That island moves with your voice. Nothing is recorded", false, bone, dim, red)
             draw_switch_row(mut b, rx, top + 308.0 * sc, right, "Lyrics of the song", "Sends title and artist of what plays to lrclib.net", false, bone, dim, red)
@@ -702,7 +713,7 @@ priv fn draw(mut b: Bar) needs { Host } {
             write_at(mut b, rx.to_i32(), (top + 112.0 * sc).to_i32(), "Focus lasts", bone)
             draw_chips(mut b, rx + 110.0 * sc, top + 108.0 * sc, ["25 min", "45 min", "60 min"], 0, red, dim)
             write_at(mut b, rx.to_i32(), (top + 148.0 * sc).to_i32(), "Colour of your own", bone)
-            draw_chips(mut b, rx + 150.0 * sc, top + 144.0 * sc, ["Off", "As the Mac", "Pick one"], 0, red, dim)
+            draw_chips(mut b, rx + 150.0 * sc, top + 144.0 * sc, ["Off", "As the system", "Pick one"], 0, red, dim)
             draw_switch_row(mut b, rx, top + 184.0 * sc, right, "All apps in Start", "", true, bone, dim, red)
             draw_switch_row(mut b, rx, top + 220.0 * sc, right, "Icons grow under the pointer", "", true, bone, dim, red)
             draw_switch_row(mut b, rx, top + 256.0 * sc, right, "Previews when pointing at an app", "", b.store.previews, bone, dim, red)
@@ -715,7 +726,7 @@ priv fn draw(mut b: Bar) needs { Host } {
             write_at(mut b, rx.to_i32(), (top + 72.0 * sc).to_i32(), "Written in Blood. The idea comes from Smooth by fursonek.", dim)
             write_at(mut b, rx.to_i32(), (top + 96.0 * sc).to_i32(), "Free software under the GPL 3.0", dim)
             Host.block(mut b.rgba, b.w, b.h, rx, top + 128.0 * sc, 280.0 * sc, 32.0 * sc, 8.0 * sc, 0x1cffffffu32)
-            write_at(mut b, (rx + 12.0 * sc).to_i32(), (top + 136.0 * sc).to_i32(), "Quit. The Dock comes back", bone)
+            write_at(mut b, (rx + 12.0 * sc).to_i32(), (top + 136.0 * sc).to_i32(), "Quit. The desktop panel comes back", bone)
         }
     }
     if b.panel == PANEL_WELCOME {
@@ -725,15 +736,15 @@ priv fn draw(mut b: Bar) needs { Host } {
         let top = (p.y - p.tall + 22.0) * sc
         let titles: Vec<str> = ["Welcome to Blood Bar", "The bar", "Start and windows", "You can change this later"]
         let lines: Vec<str> = [
-            "This is the first start. Blood Bar sits on the desktop and does not replace the system panel.",
-            "Point at the liquid and it follows. Click Start to open apps. Right-click the bar for settings.",
-            "Alt+Tab switches windows. Super+V opens what you copied. The clock opens the calendar.",
-            "Right-click the bar, then Settings, to go through this welcome again."
+            "First start. The bar sits on the desktop and leaves the system panel in place.",
+            "Point at the liquid and it follows. Start opens apps. Right-click an app to pin it.",
+            if on_linux() { "Alt+Tab switches windows. Super+V opens the clipboard. The clock opens the calendar." } else { "Alt+Tab switches windows. Cmd+V opens the clipboard. The clock opens the calendar." },
+            "Right-click the empty bar for settings, and to open this welcome again."
         ]
         let step = if b.welcome_step < 0i64 { 0u64 } else if b.welcome_step > 3i64 { 3u64 } else { b.welcome_step.to_u64() }
         write_at(mut b, left.to_i32(), top.to_i32(), titles[step], bone)
         write_at(mut b, left.to_i32(), (top + 36.0 * sc).to_i32(), lines[step], dim)
-        write_at(mut b, left.to_i32(), (top + 78.0 * sc).to_i32(), "Shortcuts, look, and the islands can wait. This welcome is the first start.", dim)
+        write_at(mut b, left.to_i32(), (top + 78.0 * sc).to_i32(), "Step ${step + 1} of 4", dim)
         let next = if step >= 3 { "Done" } else { "Next" }
         Host.block(mut b.rgba, b.w, b.h, (p.x + p.half - 120.0) * sc, (p.y + p.tall - 52.0) * sc, 88.0 * sc, 32.0 * sc, 8.0 * sc, red)
         write_at(mut b, ((p.x + p.half - 98.0) * sc).to_i32(), ((p.y + p.tall - 44.0) * sc).to_i32(), next, bone)
@@ -769,6 +780,12 @@ priv fn open_app(a: UnixApp) needs { Host } {
 }
 
 priv fn click(mut b: Bar) needs { Host } {
+    let was = b.panel
+    if b.panel != PANEL_NONE && b.panel != PANEL_WELCOME {
+        let p = panel_of(b)
+        let outside = b.px < p.x - p.half || b.px > p.x + p.half || b.py < p.y - p.tall || b.py > p.y + p.tall
+        if outside { b.panel = PANEL_NONE }
+    }
     if b.panel == PANEL_START {
         let p = panel_of(b)
         if b.py > p.y + p.tall - 48.0 {
@@ -858,7 +875,7 @@ priv fn click(mut b: Bar) needs { Host } {
     }
     if b.panel == PANEL_WELCOME {
         let p = panel_of(b)
-        if b.px > p.x + p.half - 130.0 && b.py > p.y + p.tall - 60.0 {
+        if b.px > p.x + p.half - 120.0 && b.px < p.x + p.half - 24.0 && b.py > p.y + p.tall - 56.0 && b.py < p.y + p.tall - 16.0 {
             if b.welcome_step >= 3i64 {
                 b.store.welcomed = true
                 b.store.save()
@@ -866,7 +883,7 @@ priv fn click(mut b: Bar) needs { Host } {
             } else { b.welcome_step = b.welcome_step + 1i64 }
             return
         }
-        if b.welcome_step > 0i64 && b.px < p.x - p.half + 90.0 && b.py > p.y + p.tall - 60.0 { b.welcome_step = b.welcome_step - 1i64 }
+        if b.welcome_step > 0i64 && b.px > p.x - p.half + 20.0 && b.px < p.x - p.half + 90.0 && b.py > p.y + p.tall - 56.0 && b.py < p.y + p.tall - 16.0 { b.welcome_step = b.welcome_step - 1i64 }
         return
     }
     if b.panel == PANEL_MENU && b.menu_app >= 0i64 && b.menu_app.to_u64() < b.apps.len() {
@@ -885,11 +902,12 @@ priv fn click(mut b: Bar) needs { Host } {
         if row >= 0i64 && row.to_u64() < b.tray.len() { let _ = Host.tray_click(b.tray[row.to_u64()].id) }
         return
     }
-    if in_blob(b, 3, b.px, b.py) && b.px < b.goo.blobs[3].x - b.goo.blobs[3].half + 36.0 { b.panel = if b.panel == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
-    if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if b.panel == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
-    if in_blob(b, 7, b.px, b.py) { b.panel = if b.panel == PANEL_QUICK { PANEL_NONE } else { PANEL_QUICK }; return }
-    if in_blob(b, 6, b.px, b.py) { b.panel = if b.panel == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
-    if in_blob(b, 5, b.px, b.py) { b.panel = if b.panel == PANEL_NOTE { PANEL_NONE } else { PANEL_NOTE }; look_more(mut b); return }
+    if in_blob(b, 3, b.px, b.py) && b.px < b.goo.blobs[3].x - b.goo.blobs[3].half + 36.0 { b.panel = if was == PANEL_START { PANEL_NONE } else { PANEL_START }; b.query = ""; return }
+    if in_blob(b, 0, b.px, b.py) || in_blob(b, 1, b.px, b.py) || in_blob(b, 2, b.px, b.py) { b.panel = if was == PANEL_STATS { PANEL_NONE } else { PANEL_STATS }; return }
+    if in_blob(b, 7, b.px, b.py) && b.px < b.goo.blobs[7].x - b.goo.blobs[7].half + 28.0 { b.panel = if was == PANEL_TRAY { PANEL_NONE } else { PANEL_TRAY }; return }
+    if in_blob(b, 7, b.px, b.py) { b.panel = if was == PANEL_QUICK { PANEL_NONE } else { PANEL_QUICK }; return }
+    if in_blob(b, 6, b.px, b.py) { b.panel = if was == PANEL_CLOCK { PANEL_NONE } else { PANEL_CLOCK }; return }
+    if in_blob(b, 5, b.px, b.py) { b.panel = if was == PANEL_NOTE { PANEL_NONE } else { PANEL_NOTE }; look_more(mut b); return }
     if b.panel == PANEL_CLOCK {
         let top = panel_top(b)
         if b.py > top + 80.0 && b.py < top + 100.0 { b.panel = PANEL_MAIL; look_more(mut b); return }
@@ -993,7 +1011,12 @@ pub fn main() -> u8 {
             let key: i32 = 0
             while Host.poll(mut kind, mut x, mut y, mut key) != 0i32 {
                 if kind == QUIT { Host.restore(); Host.close(); return 0u8 }
-                if kind == RIGHT { b.panel = PANEL_SET }
+                if kind == RIGHT {
+                    b.px = x / b.scale
+                    b.py = y / b.scale
+                    b.menu_app = hit_app(b, b.px, b.py)
+                    b.panel = if b.menu_app >= 0i64 { PANEL_MENU } else { PANEL_SET }
+                }
                 if kind == SWITCH {
                     if key == 2i32 {
                         if b.pick >= 0i64 && b.pick.to_u64() < b.wins.len() { let _ = Host.activate_window(b.wins[b.pick.to_u64()].id) }

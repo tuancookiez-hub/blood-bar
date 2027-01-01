@@ -35,6 +35,8 @@ static int ptr_down;
 static int pending_kind, pending_key;
 static double pending_x, pending_y;
 static int closed;
+static uint32_t mods_depressed;
+static int switch_held_wl;
 
 static void registry_global(void *data, struct wl_registry *reg, uint32_t name, const char *iface, uint32_t version) {
     (void)data; (void)version;
@@ -104,6 +106,7 @@ static void ptr_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t 
         pending_x = ptr_x; pending_y = ptr_y;
     } else if (button == BTN_RIGHT && state == WL_POINTER_BUTTON_STATE_PRESSED) {
         pending_kind = 17;
+        pending_x = ptr_x; pending_y = ptr_y;
     }
 }
 static void ptr_axis(void *d, struct wl_pointer *p, uint32_t t, uint32_t axis, wl_fixed_t v) {
@@ -122,14 +125,27 @@ static void kb_enter(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surfa
 static void kb_leave(void *d, struct wl_keyboard *k, uint32_t s, struct wl_surface *surf) {
     (void)d; (void)k; (void)s; (void)surf;
 }
+static unsigned wl_x_state(void) {
+    unsigned state = 0;
+    if (mods_depressed & 1u) state |= 1u;   /* ShiftMask */
+    if (mods_depressed & 8u) state |= 8u;   /* Mod1Mask, Alt */
+    if (mods_depressed & 64u) state |= 64u; /* Mod4Mask, Super */
+    return state;
+}
 static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t t, uint32_t key, uint32_t state) {
     (void)d; (void)k; (void)serial; (void)t;
-    if (state != WL_KEYBOARD_KEY_STATE_PRESSED) return;
+    if (state != WL_KEYBOARD_KEY_STATE_PRESSED) {
+        if ((key == KEY_LEFTALT || key == KEY_RIGHTALT) && switch_held_wl) {
+            switch_held_wl = 0;
+            bb_linux_queue_event(18, 2);
+        }
+        return;
+    }
     pending_kind = 13; pending_key = (int)key;
     if (key == KEY_Q) pending_kind = 6;
     {
         unsigned long ks = 0;
-        unsigned state = 0;
+        unsigned mods = wl_x_state();
         if (key == KEY_TAB) ks = 0xff09;
         else if (key == KEY_ESC) ks = 0xff1b;
         else if (key == KEY_ENTER) ks = 0xff0d;
@@ -146,11 +162,15 @@ static void kb_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t t, 
         else if (key == KEY_V) ks = 'v';
         else if (key == KEY_EQUAL) ks = '=';
         else if (key == KEY_MINUS) ks = '-';
-        if (ks) bb_linux_features_hotkey(ks, 0);
+        if (ks && bb_linux_features_hotkey(ks, mods)) {
+            if (ks == 0xff09) switch_held_wl = 1;
+            pending_kind = 0;
+        }
     }
 }
 static void kb_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
-    (void)d; (void)k; (void)s; (void)dep; (void)lat; (void)lock; (void)grp;
+    (void)d; (void)k; (void)s; (void)lat; (void)lock; (void)grp;
+    mods_depressed = dep;
 }
 static const struct wl_keyboard_listener keyboard_listener = {
     kb_keymap, kb_enter, kb_leave, kb_key, kb_mods
@@ -218,7 +238,7 @@ int bb_wl_open(int32_t *w, int32_t *h, double *scale) {
                                             ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
                                             ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
     zwlr_layer_surface_v1_set_size(layer, 0, (uint32_t)buf_h);
-    zwlr_layer_surface_v1_set_exclusive_zone(layer, buf_h);
+    zwlr_layer_surface_v1_set_exclusive_zone(layer, 56);
     if (zwlr_layer_surface_v1_get_version(layer) >= 4)
         zwlr_layer_surface_v1_set_keyboard_interactivity(layer, 1);
     wl_surface_commit(surface);
@@ -267,7 +287,7 @@ int bb_wl_place(int32_t top) {
     uint32_t anchor = ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT |
                       (top ? ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP : ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM);
     zwlr_layer_surface_v1_set_anchor(layer, anchor);
-    zwlr_layer_surface_v1_set_exclusive_zone(layer, buf_h);
+    zwlr_layer_surface_v1_set_exclusive_zone(layer, 56);
     wl_surface_commit(surface);
     wl_display_flush(wl_dpy);
     return 0;
@@ -279,18 +299,11 @@ void bb_wl_pointer(double *x, double *y, int32_t *down) {
 
 int bb_wl_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
     if (!active || !shm_data || !rgba || n < (uint64_t)w * (uint64_t)h * 4) return -1;
-    uint8_t *copy = malloc((size_t)w * (size_t)h * 4);
-    const uint8_t *src = rgba;
-    if (copy) {
-        memcpy(copy, rgba, (size_t)w * (size_t)h * 4);
-        /* Shared UI draws theme icons through bb_icon. */
-        src = copy;
-    }
     int cw = w < buf_w ? w : buf_w;
     int ch = h < buf_h ? h : buf_h;
     for (int y = 0; y < ch; y++) {
         for (int x = 0; x < cw; x++) {
-            const uint8_t *p = src + ((size_t)y * (size_t)w + (size_t)x) * 4;
+            const uint8_t *p = rgba + ((size_t)y * (size_t)w + (size_t)x) * 4;
             uint8_t *d = shm_data + y * stride + x * 4;
             uint8_t a = p[3];
             d[0] = (uint8_t)((p[2] * a) / 255);
@@ -299,7 +312,20 @@ int bb_wl_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
             d[3] = a;
         }
     }
-    free(copy);
+    {
+        int top = buf_h;
+        int bar = buf_h > 56 ? buf_h - 56 : 0;
+        for (int y = 0; y < bar && top == buf_h; y++) {
+            for (int x = 0; x < buf_w; x++) {
+                if (rgba[((size_t)y * (size_t)w + (size_t)x) * 4 + 3] > 12) { top = y; break; }
+            }
+        }
+        if (top > bar) top = bar;
+        struct wl_region *region = wl_compositor_create_region(compositor);
+        wl_region_add(region, 0, top, buf_w, buf_h - top);
+        wl_surface_set_input_region(surface, region);
+        wl_region_destroy(region);
+    }
     wl_surface_attach(surface, buffer, 0, 0);
     wl_surface_damage_buffer(surface, 0, 0, buf_w, buf_h);
     wl_surface_commit(surface);

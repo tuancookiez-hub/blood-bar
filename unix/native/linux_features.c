@@ -872,7 +872,11 @@ int bb_linux_tray(uint8_t *buf, uint64_t cap) {
     for (int i = 0; i < nsni; i++) {
         char line[192];
         /* Negative ids mark StatusNotifier items so click can tell them apart. */
-        snprintf(line, sizeof line, "%d\t%s\n", -(i + 1), sni_items[i]);
+        const char *label = sni_items[i];
+        const char *slash = strrchr(label, '/');
+        if (slash && slash[1]) label = slash + 1;
+        if (strcmp(label, "nm_applet") == 0 || strcmp(label, "nm-applet") == 0) label = "Network";
+        snprintf(line, sizeof line, "%d\t%s\n", -(i + 1), label);
         at = append_line(buf, cap, at, line);
     }
     buf[at] = 0;
@@ -942,11 +946,15 @@ static void put_preview_pixel(XImage *im, unsigned long pix, uint8_t *d) {
 }
 
 static int image_mostly_blank(const uint8_t *rgba, int w, int h) {
-    int lit = 0, n = w * h;
+    int lit = 0, diff = 0, n = w * h;
+    int r0 = rgba[0], g0 = rgba[1], b0 = rgba[2];
     for (int i = 0; i < n; i++) {
         const uint8_t *p = rgba + (size_t)i * 4;
         if (p[0] > 12 || p[1] > 12 || p[2] > 12) lit++;
+        if (abs(p[0] - r0) > 12 || abs(p[1] - g0) > 12 || abs(p[2] - b0) > 12) diff++;
     }
+    /* A failed capture is a flat sheet. A real window, even a white terminal, has edges and text. */
+    if (diff < 12) return 1;
     return lit * 40 < n;
 }
 
@@ -970,26 +978,28 @@ int bb_linux_preview(int32_t wid, uint8_t *out, int w, int h) {
     XWindowAttributes attr;
     if (!XGetWindowAttributes(dpy, target, &attr) || attr.width <= 0 || attr.height <= 0) return -1;
     memset(out, 0, (size_t)w * (size_t)h * 4);
+    /* Read the window first. With a compositor the named pixmap is often a flat sheet. */
+    XImage *im = XGetImage(dpy, target, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
+    if (im) {
+        int ok = scale_preview(im, attr.width, attr.height, out, w, h);
+        XDestroyImage(im);
+        if (ok == 0 && !image_mostly_blank(out, w, h)) return 0;
+    }
     int ev = 0, err = 0;
     if (XCompositeQueryExtension(dpy, &ev, &err)) {
         XCompositeRedirectWindow(dpy, target, CompositeRedirectAutomatic);
         Pixmap pm = XCompositeNameWindowPixmap(dpy, target);
         if (pm) {
-            XImage *im = XGetImage(dpy, pm, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
+            XImage *cim = XGetImage(dpy, pm, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
             XFreePixmap(dpy, pm);
-            if (im) {
-                int ok = scale_preview(im, attr.width, attr.height, out, w, h);
-                XDestroyImage(im);
+            if (cim) {
+                int ok = scale_preview(cim, attr.width, attr.height, out, w, h);
+                XDestroyImage(cim);
                 if (ok == 0 && !image_mostly_blank(out, w, h)) return 0;
             }
         }
     }
-    /* Without a compositor the named pixmap is often empty. Read the window itself. */
-    XImage *im = XGetImage(dpy, target, 0, 0, (unsigned)attr.width, (unsigned)attr.height, AllPlanes, ZPixmap);
-    if (!im) return -1;
-    int ok = scale_preview(im, attr.width, attr.height, out, w, h);
-    XDestroyImage(im);
-    return ok;
+    return -1;
 }
 
 static void grab_one(Display *dpy, KeySym sym, unsigned mods) {
