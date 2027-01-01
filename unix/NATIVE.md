@@ -91,7 +91,7 @@ Text lists are UTF-8 lines, fields separated by tabs, written into a caller buff
 - **Accessibility:** the Cmd+Tab switcher (`CGEventTap`) and raising some windows.
 - **Screen Recording:** live window previews (`CGWindowListCreateImage`).
 - **Bluetooth:** listing devices on recent macOS. Run `unix/macos/bundle.sh` so the app has `NSBluetoothAlwaysUsageDescription`.
-- **Apple Events:** Music, Spotify and Mail.
+- **Apple Events:** Music, Spotify and Mail. A closed Music or Mail app is not treated as a missing grant.
 - **Full Disk Access:** the notification store under `~/Library/Group Containers/group.com.apple.usernotifications`.
 
 Without those grants the bar still runs. Previews say that Screen Recording is needed, and the switcher does not steal Cmd+Tab.

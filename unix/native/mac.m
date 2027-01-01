@@ -673,6 +673,8 @@ static int events_one(NSString *bundle, int ask) {
     OSStatus st = AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, ask ? true : false);
     if (st == noErr) return 1;
     if (st == errAEEventNotPermitted) return -1;
+    /* A closed Music or Mail returns procNotFound. That is not a missing grant. */
+    if (!ask && st == procNotFound) return 1;
     return 0;
 }
 
