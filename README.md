@@ -140,6 +140,8 @@ powershell -ExecutionPolicy Bypass -File b.ps1 dist
 
 - It is in daily use on one PC. Installing, trying, replacing the taskbar, crashing and removing it were also tried on two clean virtual machines: Windows 11 on ARM and
   Windows Server 2025.
+- **Windows 10:** versions up to 0.5.2 show empty boxes there instead of icons. The next one draws them, tried on Windows Server 2022, which is close to Windows 10. Windows 10
+  itself was never tried. The counts on app icons do not work there, and the song panel may not know which player it is, so its volume slider can be missing.
 - Wi-Fi, Bluetooth and battery are built, but untried.
 - It is not signed.
 

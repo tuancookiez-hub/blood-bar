@@ -200,7 +200,7 @@ pub struct Screen {
     // How large the user wants it, beside what Windows says of the screen.
     size: f64 = 1.0
     // The typeface, when it is not the usual one. And the soft wallpaper for the glass: where the window begins on it, and how much of it a pixel is.
-    face: str = "", wall: u64 = 0, wall_view: u64 = 0, wall_x: f64 = 0.0, wall_y: f64 = 0.0, wall_across: f64 = 0.0, wall_down: f64 = 0.0
+    face: str = "", signs: str = "", wall: u64 = 0, wall_view: u64 = 0, wall_x: f64 = 0.0, wall_y: f64 = 0.0, wall_across: f64 = 0.0, wall_down: f64 = 0.0
     // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
     // For tests: where the pointer is said to be.
     pretend: Option<(f64, f64)> = .None, dropped: Vec<u64> = []
@@ -671,10 +671,22 @@ fn Screen.colour(s: Screen, given: u32) needs { Com, std.Unsafe } {
     let _ = Com.c1(at(s.ink, 8), s.ink, s.m + 128)
 }
 
+/// The font of the signs. Windows 10 has an older one, with the same numbers.
+priv const OLD_SIGNS: str = "Segoe MDL2 Assets"
+fn Screen.signs_from(mut s: Screen) -> str needs { Com, std.Unsafe } {
+    if s.signs == "" && s.writer != 0 {
+        let list = lo_fonts(s)
+        s.signs = if list == 0 || lo_installed(s, list, "Segoe Fluent Icons") { "Segoe Fluent Icons" } else { OLD_SIGNS }
+        let_go(list)
+    }
+    s.signs.clone()
+}
+/// The one sign of the bar that the older font does not have is the processor.
+pub fn sign_in(font: str, code: u32) -> u32 { if font == OLD_SIGNS && code == 0xEEA1u32 { 0xE9D9u32 } else { code } }
 fn Screen.style(mut s: Screen, size: f64, weight: i32, icon: i32, align: i32) -> u64 needs { Com, std.Unsafe } {
     for t in s.styles { if t.size == size && t.weight == weight && t.icon == icon && t.align == align { return t.format } }
     let (font, none) = (s.m + 2048, s.m + 2040)
-    let _ = put_text(font, 100, if icon == 1i32 { "Segoe Fluent Icons" } else if s.face != "" { s.face.clone() } else { "Segoe UI Variable Text" })
+    let _ = put_text(font, 100, if icon == 1i32 { s.signs_from() } else if s.face != "" { s.face.clone() } else { "Segoe UI Variable Text" })
     put(none, 0u32)
     if Com.text_format(at(s.writer, 15), s.writer, font, 0, weight.to_u64(), 0, 5, size.to_f32(), none, s.m + 512) < 0i32 { return 0 }
     let f = get_long(s.m + 512)
@@ -687,7 +699,7 @@ fn Screen.style(mut s: Screen, size: f64, weight: i32, icon: i32, align: i32) ->
 /// `align`: 0 begins at the left, 1 is in the middle, 2 ends at the right.
 pub fn Screen.write(mut s: Screen, x: f64, y: f64, w: f64, h: f64, size: f64, weight: i32, align: i32, c: u32, text: str) needs { Com, std.Unsafe } { s.letters(x, y, w, h, size, weight, 0i32, align, c, text) }
 /// A sign from the font Windows draws its own with.
-pub fn Screen.sign(mut s: Screen, x: f64, y: f64, size: f64, c: u32, code: u32) needs { Com, std.Unsafe } { s.letters(x, y, size + 4.0, size + 4.0, size, 400i32, 1i32, 1i32, c, std.text.from_scalar(code)) }
+pub fn Screen.sign(mut s: Screen, x: f64, y: f64, size: f64, c: u32, code: u32) needs { Com, std.Unsafe } { s.letters(x, y, size + 4.0, size + 4.0, size, 400i32, 1i32, 1i32, c, std.text.from_scalar(sign_in(s.signs_from(), code))) }
 fn Screen.letters(mut s: Screen, x: f64, y: f64, w: f64, h: f64, size: f64, weight: i32, icon: i32, align: i32, c: u32, text: str) needs { Com, std.Unsafe } {
     let f = s.style(size, weight, icon, align)
     if s.pen == 0 || f == 0 || text.len() == 0 { return }

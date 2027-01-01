@@ -53,3 +53,8 @@ test "the limit in the log of Grok" {
     if grok_in(["${head}\"monthlyLimit\":{\"val\":2000},\"used\":{\"val\":500},\"billingPeriodStart\":\"2026-12-01T00:00:00Z\",\"billingPeriodEnd\":\"2027-01-01T00:00:00Z\"}}}"]) is .Some(a) { assert a.windows[0].0 == "month" && a.windows[0].1.used == 25.0 } else { assert false }
     assert grok_in([other]) is .None && grok_in(["${head}}}}"]) is .None
 }
+
+test "a sign that Windows 10 does not have is another one there" {
+    assert sign_in("Segoe MDL2 Assets", 0xEEA1u32) == 0xE9D9u32 && sign_in("Segoe Fluent Icons", 0xEEA1u32) == 0xEEA1u32
+    assert sign_in("Segoe MDL2 Assets", 0xE950u32) == 0xE950u32
+}
