@@ -201,6 +201,8 @@ pub struct Screen {
     size: f64 = 1.0
     // The typeface, when it is not the usual one. And the soft wallpaper for the glass: where the window begins on it, and how much of it a pixel is.
     face: str = "", wall: u64 = 0, wall_view: u64 = 0, wall_x: f64 = 0.0, wall_y: f64 = 0.0, wall_across: f64 = 0.0, wall_down: f64 = 0.0
+    // Segoe Fluent Icons on Windows 11, otherwise Segoe MDL2 Assets, which older Windows still has.
+    icon_face: str = ""
     // Without the Windows taskbar the whole screen counts, not the part that is left for windows.
     // For tests: where the pointer is said to be.
     pretend: Option<(f64, f64)> = .None, dropped: Vec<u64> = []
@@ -296,6 +298,7 @@ pub fn Screen.open(side: str) -> Result<Screen, i32> needs { Os, Com, std.Unsafe
     s.put_windows()
     if Os.writer(0u32, put_id(m, ID_WRITER), m + 512) < 0i32 { return .Err(5i32) }
     s.writer = get_long(m + 512)
+    s.icon_face = icon_face_of(s)
     if !s.prepare() { return .Err(s.trouble) }
     let _ = put_text(text, 200, "SHELLHOOK")
     s.shell = Os.message_name(text)
@@ -671,10 +674,22 @@ fn Screen.colour(s: Screen, given: u32) needs { Com, std.Unsafe } {
     let _ = Com.c1(at(s.ink, 8), s.ink, s.m + 128)
 }
 
+/// Windows 11 has Segoe Fluent Icons. Older Windows still draws the same signs from Segoe MDL2 Assets.
+priv fn icon_face_of(s: Screen) -> str needs { Com, std.Unsafe } {
+    if s.writer == 0 { return "Segoe Fluent Icons" }
+    put_long(s.m + 512, 0)
+    if Com.c2(at(s.writer, 3), s.writer, s.m + 512, 0) < 0i32 { return "Segoe Fluent Icons" }
+    let list = get_long(s.m + 512)
+    let _ = put_text(s.m + 1024, 100, "Segoe Fluent Icons")
+    put_long(s.m + 520, 0)
+    let there = Com.c3(at(list, 5), list, s.m + 1024, s.m + 520, s.m + 516) >= 0i32 && get(s.m + 516) != 0u32
+    let_go(list)
+    if there { "Segoe Fluent Icons" } else { "Segoe MDL2 Assets" }
+}
 fn Screen.style(mut s: Screen, size: f64, weight: i32, icon: i32, align: i32) -> u64 needs { Com, std.Unsafe } {
     for t in s.styles { if t.size == size && t.weight == weight && t.icon == icon && t.align == align { return t.format } }
     let (font, none) = (s.m + 2048, s.m + 2040)
-    let _ = put_text(font, 100, if icon == 1i32 { "Segoe Fluent Icons" } else if s.face != "" { s.face.clone() } else { "Segoe UI Variable Text" })
+    let _ = put_text(font, 100, if icon == 1i32 { if s.icon_face != "" { s.icon_face.clone() } else { "Segoe Fluent Icons" } } else if s.face != "" { s.face.clone() } else { "Segoe UI Variable Text" })
     put(none, 0u32)
     if Com.text_format(at(s.writer, 15), s.writer, font, 0, weight.to_u64(), 0, 5, size.to_f32(), none, s.m + 512) < 0i32 { return 0 }
     let f = get_long(s.m + 512)
