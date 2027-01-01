@@ -26,6 +26,8 @@ static char permit_cache[256];
 static double permit_at;
 static int bar_shown;
 static int bar_placed;
+static int bar_frame_ready;
+static double bar_guard_until;
 static int bt_seen = -2;
 static CBCentralManager *radio;
 static id radio_watch;
@@ -73,6 +75,8 @@ static int bluetooth_state(void);
 @implementation BBRadioWatch
 - (void)centralManagerDidUpdateState:(CBCentralManager *)central {
     (void)central;
+    /* The prompt just finished. Drop the welcome cache and remember the new grant. */
+    bt_seen = bluetooth_state();
     permit_forget();
 }
 @end
@@ -104,9 +108,49 @@ static void bluetooth_poll(void) {
     }
 }
 
+static int dock_showing(void);
+static void dock_pause(void);
+
+static void conceal_bar(void) {
+    if (!win) return;
+    [win setAlphaValue:0];
+    [win orderOut:nil];
+}
+
+static int dock_settled_hidden(void) {
+    int hidden = 0;
+    for (int i = 0; i < 50; i++) {
+        if (!dock_showing()) {
+            hidden++;
+            if (hidden >= 8) return 1;
+        } else {
+            hidden = 0;
+        }
+        dock_pause();
+    }
+    return !dock_showing();
+}
+
 static void show_bar(void) {
-    if (!win || bar_shown || !bar_placed) return;
+    if (!win || bar_shown || !bar_placed || !bar_frame_ready) return;
+    /* The first Metal frame is already in the window. Keep it ordered out until
+       Dock autohide has taken the system strip away. */
+    if (dock_hidden && !dock_settled_hidden()) {
+        conceal_bar();
+        return;
+    }
     bar_shown = 1;
+    bar_guard_until = bb_now() + 1.8;
+    [win setAlphaValue:0];
+    [win orderFrontRegardless];
+    [win displayIfNeeded];
+    /* Ordering the overlay front can slide the Dock up again. Stay invisible
+       until that strip leaves, then reveal the frame that is already drawn. */
+    if (dock_hidden && !dock_settled_hidden()) {
+        bar_shown = 0;
+        conceal_bar();
+        return;
+    }
     [win setAlphaValue:1];
     [win makeKeyAndOrderFront:nil];
 }
@@ -201,6 +245,11 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
                                       styleMask:NSWindowStyleMaskBorderless
                                         backing:NSBackingStoreBuffered
                                           defer:NO];
+    /* Stay invisible from the first moment the window exists. */
+    [win setAlphaValue:0];
+    [win orderOut:nil];
+    bar_frame_ready = 0;
+    bar_guard_until = 0;
     [win setLevel:NSFloatingWindowLevel];
     [win setOpaque:NO];
     [win setBackgroundColor:[NSColor clearColor]];
@@ -215,6 +264,7 @@ int bb_open(int32_t *w, int32_t *h, double *scale) {
     [win orderOut:nil];
     bar_shown = 0;
     bar_placed = 0;
+    bar_frame_ready = 0;
     place_window();
     bluetooth_listen();
     status = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
@@ -236,6 +286,7 @@ void bb_close(void) {
     win = nil;
     bar_shown = 0;
     bar_placed = 0;
+    bar_frame_ready = 0;
 }
 
 static void point_of(NSEvent *e, double *x, double *y) {
@@ -252,6 +303,16 @@ int bb_poll(int32_t *kind, double *x, double *y, int32_t *key) {
     [win setIgnoresMouseEvents:prompt_or_settings_up() ? YES : NO];
     dock_keep_hidden();
     bluetooth_poll();
+    /* Showing the overlay can slide an autohidden Dock back up for a moment.
+       Keep the bar invisible until that strip leaves again. */
+    if (bar_shown && dock_hidden && bb_now() < bar_guard_until) {
+        if (dock_showing()) {
+            [win setAlphaValue:0];
+        } else if ([win alphaValue] < 1) {
+            [win setAlphaValue:1];
+            [win orderFrontRegardless];
+        }
+    }
     if (level_dropped) {
         /* Accessory apps often never become inactive, so waiting for that
            left the welcome stuck behind Finder after Settings closed. */
@@ -388,6 +449,7 @@ int bb_present(const uint8_t *rgba, uint64_t n, int32_t w, int32_t h) {
         [view setImage:img];
         [view display];
         [win displayIfNeeded];
+        bar_frame_ready = 1;
         show_bar();
     }
     return 0;
@@ -422,10 +484,11 @@ static int dock_showing(void) {
     for (CFIndex i = 0; i < n; i++) {
         NSDictionary *info = (__bridge NSDictionary *)CFArrayGetValueAtIndex(list, i);
         if (![info[(id)kCGWindowOwnerName] isEqualToString:@"Dock"]) continue;
-        CGRect bounds = CGRectZero;
-        CGRectMakeWithDictionaryRepresentation((__bridge CFDictionaryRef)info[(id)kCGWindowBounds], &bounds);
-        /* Dock also owns the full-screen wallpaper. The bar itself is a short strip. */
-        if (bounds.size.height > 40 && bounds.size.height < 180 && bounds.size.width > 200) { shown = 1; break; }
+        /* The icon strip is a full-screen Dock window on current macOS. The wallpaper
+           window stays up after autohide, so height alone cannot tell them apart. */
+        int layer = [info[(id)kCGWindowLayer] intValue];
+        NSString *name = info[(id)kCGWindowName] ?: @"";
+        if (layer == 20 || [name isEqualToString:@"Dock"]) { shown = 1; break; }
     }
     CFRelease(list);
     return shown;
@@ -439,6 +502,38 @@ static void dock_keep_hidden(void) {
     if (dock_showing()) dock_autohide(1);
 }
 
+static int dock_running(void) {
+    return [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.dock"].count > 0 ? 1 : 0;
+}
+
+static void dock_pause(void) {
+    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.04]];
+}
+
+static void dock_wait_hidden(void) {
+    /* killall returns when the old Dock dies. The replacement often appears for a
+       moment before autohide takes effect, so wait until that strip stays gone. */
+    for (int i = 0; i < 40 && !dock_running(); i++) dock_pause();
+    int saw = 0;
+    int hidden = 0;
+    for (int i = 0; i < 80; i++) {
+        if (!dock_running()) {
+            hidden = 0;
+            dock_pause();
+            continue;
+        }
+        if (dock_showing()) {
+            saw = 1;
+            hidden = 0;
+        } else {
+            hidden++;
+            /* Either the Dock flashed and then hid, or it stayed hidden after launch. */
+            if (hidden >= 8 && (saw || i >= 24)) return;
+        }
+        dock_pause();
+    }
+}
+
 int bb_place(int32_t top, int32_t hide_dock) {
     bar_top = top;
     if (hide_dock && !dock_hidden) {
@@ -447,6 +542,7 @@ int bb_place(int32_t top, int32_t hide_dock) {
         dock_delay_was = dock[@"autohide-delay"] ? [dock[@"autohide-delay"] doubleValue] : 0.5;
         dock_autohide(1);
         dock_hidden = 1;
+        dock_wait_hidden();
     } else if (!hide_dock && dock_hidden) {
         bb_restore();
     }
@@ -805,6 +901,15 @@ int bb_events_ok(void) { return events_state(0) > 0 ? 1 : 0; }
 
 static int bluetooth_state(void) {
     if (@available(macOS 10.15, *)) {
+        /* Class authorization can lag the prompt. The manager's own state updates
+           as soon as the user answers, so prefer that once the manager exists. */
+        if (radio) {
+            if (radio.state == CBManagerStateUnauthorized) return -1;
+            if (radio.state == CBManagerStatePoweredOn || radio.state == CBManagerStatePoweredOff || radio.state == CBManagerStateResetting || radio.state == CBManagerStateUnsupported) {
+                if (CBCentralManager.authorization != CBManagerAuthorizationNotDetermined) return CBCentralManager.authorization == CBManagerAuthorizationAllowedAlways ? 1 : -1;
+                return 1;
+            }
+        }
         CBManagerAuthorization auth = CBCentralManager.authorization;
         if (auth == CBManagerAuthorizationAllowedAlways) return 1;
         if (auth == CBManagerAuthorizationDenied || auth == CBManagerAuthorizationRestricted) return -1;
@@ -885,10 +990,14 @@ int bb_permit_ask(int32_t kind) {
     if (kind == 3) return events_state(1) > 0 ? 1 : 0;
     if (kind == 4) {
         bluetooth_ask();
-        /* The prompt is asynchronous. Poll until the user answers or the sheet stays up. */
-        for (int i = 0; i < 40 && bluetooth_state() == 0; i++) {
+        /* The prompt is asynchronous. Keep reading CBManager.authorization until
+           the user answers, then drop the cached welcome text. */
+        for (int i = 0; i < 200 && bluetooth_state() == 0; i++) {
+            bluetooth_poll();
             [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
         }
+        bluetooth_listen();
+        bluetooth_poll();
         permit_forget();
         return bluetooth_state() > 0 ? 1 : 0;
     }
