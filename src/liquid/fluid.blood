@@ -3,7 +3,7 @@
 namespace bloodbar
 
 @derive(Copy)
-pub struct Drop { x: f64, y: f64, vx: f64, vy: f64, near: f64 = 0.0, crowd: f64 = 0.0 }
+pub struct Drop { x: f64, y: f64, vx: f64, vy: f64, near: f64 = 0.0, crowd: f64 = 0.0, dye: f64 = 0.0 }
 
 /// The surface is worked out on a grid of this many points, this far apart.
 pub const COLS: u64 = 512
@@ -21,14 +21,15 @@ priv const SIZE: f64 = 11.0
 @derive(Copy)
 pub struct Spill { weight: f64 = 1150.0, air: f64 = 0.8, hold: f64 = 1700.0, apart: f64 = 5200.0, bounce: f64 = 0.0, burst: f64 = 1.0, spray: f64 = 1.0 }
 
-pub struct Fluid { flow: Spill = Spill {}, drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64, down: bool }
+/// `dye` is 1 while drops leave the island of the music: they keep its colour on their way.
+pub struct Fluid { dye: f64 = 0.0, flow: Spill = Spill {}, drops: Vec<Drop>, grid: Vec<u16>, seed: u32, owed: f64, left: f64, top: f64, down: bool }
 
 /// Where the pointer is, and how fast it moves.
 @derive(Copy)
 pub struct Hand { x: f64, y: f64, vx: f64 }
 
 pub fn Fluid.new(middle: f64, bar_top: f64) -> Fluid {
-    Fluid { drops: [], grid: Vec.filled<u16>(COLS * ROWS, 0u16), seed: 7u32, owed: 0.0, left: middle - COLS.to_f64() * CELL / 2.0, top: bar_top - 172.0, down: false }
+    Fluid { drops: [], grid: Vec.filled<u16>(COLS * ROWS * 2, 0u16), seed: 7u32, owed: 0.0, left: middle - COLS.to_f64() * CELL / 2.0, top: bar_top - 172.0, down: false }
 }
 /// Chance, from 0 to 1. The same every time, so tests can rely on it.
 @overflow(wrap)
@@ -36,7 +37,7 @@ priv fn Fluid.chance(mut f: Fluid) -> f64 {
     f.seed = f.seed * 1664525u32 + 1013904223u32
     (f.seed >> 8u32).to_f64() / 16777216.0
 }
-pub fn Fluid.pour(mut f: Fluid, x: f64, y: f64, vx: f64, vy: f64) { if f.drops.len() < MOST { f.drops.push(Drop { x, y, vx, vy }) } }
+pub fn Fluid.pour(mut f: Fluid, x: f64, y: f64, vx: f64, vy: f64) { if f.drops.len() < MOST { let dye = f.dye; f.drops.push(Drop { x, y, vx, vy, dye }) } }
 
 /// A click: drops jump out of the bar around `x`.
 pub fn Fluid.splash(mut f: Fluid, x: f64, y: f64, count: u64) {
@@ -155,7 +156,7 @@ fn Fluid.follow(mut f: Fluid) {
     if b < a || (a - edge >= f.left && b + edge <= f.left + wide) { return }
     f.left = f.left + std.f64.floor(((a + b - wide) / 2.0 - f.left) / CELL + 0.5) * CELL
 }
-/// Works out how much blood is at each point of the grid. Its outermost points stay empty: what is there is what the picture shows everywhere beyond it.
+/// Works out how much blood is at each point of the grid, and in its second half how much of that is dyed. Its outermost points stay empty: what is there is what the picture shows everywhere beyond it.
 pub fn Fluid.spread(mut f: Fluid) {
     f.follow()
     for i in 0..f.grid.len() { f.grid[i] = 0u16 }
@@ -174,6 +175,7 @@ pub fn Fluid.spread(mut f: Fluid) {
                 if w > 0.0 {
                     let at = row * COLS + col
                     f.grid[at] = std.f64.min(65535.0, f.grid[at].to_f64() + w * w * much * 65535.0 / FULL).to_u16()
+                    if p.dye > 0.5 { let to = at + COLS * ROWS; f.grid[to] = std.f64.min(65535.0, f.grid[to].to_f64() + w * w * much * 65535.0 / FULL).to_u16() }
                 }
             }
         }

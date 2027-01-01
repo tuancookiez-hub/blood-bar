@@ -61,6 +61,37 @@ if q:
     e = q[0]; x, y = (e[0] + e[2]) // 2, e[1]; move(300, 300); time.sleep(2); rest = grab(x, y); f, shots = reach(x, y, rest); strip("pull-welcome", shots); say(f"the bar can be drawn out while the welcome is open: {f}", still or f > 8)
 click(p[0] + 150, p[1] + 7 + 40 + 17, 1.5); picture("languages"); p2 = max(boxes(), key=lambda q: (q[2] - q[0]) * (q[3] - q[1])); print("list", p2)
 click(p2[0] + 100, p2[1] + 7 + 40 + 36 + 34 * 3 + 17, 1.5); picture("chosen"); say(f"a language is chosen from the list: {[l for l in text().splitlines() if 'language' in l]}", "x language = " in text() and "x language = en" not in text())
+# A song with a green cover: what comes off its island is green as well, also in another liquid.
+import colorsys, math, struct, wave
+Image.new("RGB", (300, 300), (20, 200, 60)).save(out + "/cover.png")
+with wave.open(out + "/song.wav", "wb") as f: f.setparams((1, 2, 22050, 0, "NONE", "")); f.writeframes(b"".join(struct.pack("<h", int(900 * math.sin(i / 9))) for i in range(22050 * 120)))
+open(out + "/song.html", "w").write('<title>Trial</title><audio id=a src=song.wav autoplay loop controls></audio><script>navigator.mediaSession.metadata=new MediaMetadata({title:"Green song",artist:"Nobody",artwork:[{src:"http://127.0.0.1:8077/cover.png",sizes:"300x300",type:"image/png"}]});a.play()</script>')
+web = subprocess.Popen([sys.executable, "-m", "http.server", "8077", "--bind", "127.0.0.1", "--directory", out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+subprocess.Popen([r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "--no-first-run", "--autoplay-policy=no-user-gesture-required", "--window-size=700,400", "--window-position=20,20", f"--user-data-dir={os.environ['RUNNER_TEMP']}/edge", "http://127.0.0.1:8077/song.html"]); time.sleep(15)
+def green(im):
+    """Of the strong colours above the bar that were not there before: how many are green, and how many red."""
+    g_ = r_ = 0
+    for (a, b) in zip(im.crop((0, 0, im.width, 118)).getdata(), rest.crop((0, 0, im.width, 118)).getdata()):
+        if sum(abs(x - y) for x, y in zip(a, b)) < 70: continue
+        h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in a))
+        if s > .45 and v > .12: g_ += .22 < h < .48; r_ += h < .06 or h > .94
+    return g_, r_
+for k in ("blood", "honey"):
+    begin(f"x liquid = {k}\n"); time.sleep(4); song = small()[-2]; x, y = (song[0] + song[2]) // 2 - 40, song[1]; move(300, 300); time.sleep(3); rest = grab(x, y, 700); move(x, y + 24); time.sleep(.7)
+    for up in range(0, 60, 4): move(x, y - up); time.sleep(.03)
+    shots = [grab(x, y, 700)]
+    for up in range(60, 260, 20): move(x, y - up); time.sleep(.012)
+    for _ in range(4): time.sleep(.05); shots.append(grab(x, y, 700))
+    strip(f"music-{k}", shots); l = [green(i) for i in shots]; print(k, l)
+    if k == "blood" and not still: say(f"what comes off the song is green, not red: {l}", sum(a for a, _ in l[1:]) > 3 * sum(b for _, b in l[1:]) and sum(a for a, _ in l[1:]) > 60)
+subprocess.run(["taskkill", "/F", "/IM", "msedge.exe"], capture_output=True); web.kill()
+# A piece that is held gives way.
+for k in ("honey", "lava"):
+    begin(f"x liquid = {k}\n"); q = small()[0]; x, y = (q[0] + q[2]) // 2, q[1]; move(300, 300); time.sleep(2); rest = grab(x, y); move(x, y + 24); time.sleep(.7)
+    for up in range(0, 36, 3): move(x, y - up); time.sleep(.03)
+    time.sleep(.3); one = grab(x, y); shots = [one]
+    for _ in range(5): time.sleep(.7); shots.append(grab(x, y))
+    strip(f"held-{k}", shots); box = (180, 90, 280, 122); a, b = differs(one, rest, box), differs(shots[-1], rest, box); say(f"{k}: what is held does not stand for ever: {a:.1f} -> {b:.1f}", still or b < a * .5)
 seen = {}
 for n in range(5):
     begin(f"glass = on\nx glass colour = {n}\n"); e = small()[0]; move(300, 300); time.sleep(2); i = ImageGrab.grab(bbox=(e[0] + 8, e[3] - 12, e[2] - 8, e[3] - 7)).convert("RGB"); seen[n] = tuple(round(c) for c in ImageStat.Stat(i).mean); grab((e[0] + e[2]) // 2 + 200, e[1], 900).save(f"{out}/glass-{n}.png")

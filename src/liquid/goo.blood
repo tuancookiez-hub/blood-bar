@@ -72,6 +72,8 @@ pub struct Goo {
     thick: f64 = 1.0
     // How fast it dries when it is left alone. 0 is never.
     sets: f64 = 1.0
+    // So many seconds a piece that is drawn out stands while the pointer rests. 0 is as long as the pointer does.
+    tires: f64 = 0.0, held: f64 = 0.0, at_x: f64 = 0.0, at_y: f64 = 0.0
 }
 
 /// Seconds until blood that is left alone begins to clot, and how long that takes.
@@ -113,6 +115,7 @@ pub fn Goo.aim(mut g: Goo, px: f64, py: f64, hot: Option<f64>) {
     } else if pulls {
         // The pointer draws a piece of the bar itself out. What goes into it is missing beside it.
         g.alone = 0.0
+        if !g.pulled || std.f64.abs(px - g.at_x) + std.f64.abs(py - g.at_y) > 3.0 { g.held = 0.0; g.at_x = px; g.at_y = py }
         if !g.pulled { g.pulled = true; let at = g.footing(px); g.foot.put(at); g.tx.put(px); g.ty.put(g.y - HALF + 3.0) }
         g.foot.to = g.footing(px)
         g.tx.to = px
@@ -188,6 +191,11 @@ pub fn Goo.step(mut g: Goo, dt: f64) {
         if g.pulled { g.foot.x = std.f64.clamp(g.foot.x, g.tx.x - LEAN, g.tx.x + LEAN); g.dent_x = g.foot.x }
         g.open.step(d, k); g.side.step(d, k); g.glass.step(d, k)
     }
+    if g.pulled && g.tires > 0.0 {
+        g.held = g.held + dt
+        // Its own weight is too much for it. Only who touches the bar again draws out the next.
+        if g.held > g.tires { g.let_loose(true); g.stuck = false }
+    }
     g.beat_t = g.beat_t + dt
     if g.beat_t > 1.6 { g.beat = 0.0 }
     g.age(dt)
@@ -203,7 +211,7 @@ pub fn Goo.age(mut g: Goo, dt: f64) {
 pub fn Goo.dries(g: Goo) -> bool { g.sets > 0.0 && !g.stuck && g.clot < 1.0 }
 
 pub fn Goo.rests(g: Goo) -> bool {
-    g.beat == 0.0 && (!g.stuck || g.clot == 0.0) && g.ax.rests() && g.ay.rests() && g.ar.rests() && g.fx.rests() && g.film.rests() && g.foot.rests() && g.tx.rests() && g.ty.rests() && g.dent.rests() && g.glass.rests() && g.open.rests() && g.side.rests()
+    g.beat == 0.0 && !(g.pulled && g.tires > 0.0) && (!g.stuck || g.clot == 0.0) && g.ax.rests() && g.ay.rests() && g.ar.rests() && g.fx.rests() && g.film.rests() && g.foot.rests() && g.tx.rests() && g.ty.rests() && g.dent.rests() && g.glass.rests() && g.open.rests() && g.side.rests()
 }
 
 /// The highest point the liquid reaches now, with room for its shadow.

@@ -417,7 +417,7 @@ fn Screen.build(mut s: Screen) -> bool needs { Os, Com, std.Unsafe } {
     if !s.ok(Com.c2(at(s.device, 22), s.device, m, out)) { return false }
     s.raster = get_long(out)
     // The grid of the free blood, read with soft steps between its points.
-    let grid: Vec<u32> = [COLS.to_u32(), ROWS.to_u32(), 1u32, 1u32, 56u32, 1u32, 0u32, 0u32, 8u32, 0u32, 0u32]
+    let grid: Vec<u32> = [COLS.to_u32(), ROWS.to_u32() * 2u32, 1u32, 1u32, 56u32, 1u32, 0u32, 0u32, 8u32, 0u32, 0u32]
     for i in 0..11u64 { put(m + i * 4, grid[i]) }
     if !s.ok(Com.c3(at(s.device, 5), s.device, m, 0, out)) { return false }
     s.blood = get_long(out)

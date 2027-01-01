@@ -4,20 +4,21 @@ namespace bloodbar
 
 /// `ground` and `edge` are only for its picture in the settings, `accent` is for text and marks. `pace` is how fast it follows the pointer, `stick`
 /// how far it can be drawn out before it breaks, `goo` how far it reaches to join itself, `wobble` how much it is held back (small: it trembles),
-/// and `sets` how fast it dries or cools when it is left alone; 0 is never. `flow` is how its drops fly, `swing` how its surface does.
-pub struct Liquid { key: str, name: str, ground: u32, edge: u32, accent: u32, pace: f64, stick: f64, goo: f64, wobble: f64, sets: f64, flow: Spill, swing: Swing }
+/// and `sets` how fast it dries or cools when it is left alone; 0 is never. `tires` is how long a piece that is
+/// drawn out stands while the pointer rests; 0 is as long as the pointer does. `flow` is how its drops fly, `swing` how its surface does.
+pub struct Liquid { key: str, name: str, ground: u32, edge: u32, accent: u32, pace: f64, stick: f64, goo: f64, wobble: f64, sets: f64, tires: f64, flow: Spill, swing: Swing }
 pub const LIQUIDS: Vec<Liquid> = [
-    Liquid { key: "blood", name: "Blood", ground: 0xff3c0103u32, edge: 0xffc8262cu32, accent: 0xffff5a5cu32, pace: 1.0, stick: 66.0, goo: 12.0, wobble: 1.0, sets: 1.0, flow: Spill {}, swing: Swing {} },
-    // Drifts: its drops hang in the air like ink in water, and it draws out into long wisps.
-    Liquid { key: "ink", name: "Ink", ground: 0xff06060cu32, edge: 0xff4a4aa8u32, accent: 0xffa9b8ffu32, pace: 0.85, stick: 92.0, goo: 9.0, wobble: 1.0, sets: 0.5, flow: Spill { weight: 330.0, air: 2.6, hold: 700.0, apart: 2600.0, burst: 1.1, spray: 0.8 }, swing: Swing { run: 14.0, tires: 3.0, lifts: 0.35 } },
+    Liquid { key: "blood", name: "Blood", ground: 0xff3c0103u32, edge: 0xffc8262cu32, accent: 0xffff5a5cu32, pace: 1.0, stick: 66.0, goo: 12.0, wobble: 1.0, sets: 1.0, tires: 0.0, flow: Spill {}, swing: Swing {} },
+    // Drifts: its drops are light, and it draws out into long wisps.
+    Liquid { key: "ink", name: "Ink", ground: 0xff06060cu32, edge: 0xff4a4aa8u32, accent: 0xffa9b8ffu32, pace: 0.85, stick: 92.0, goo: 9.0, wobble: 1.0, sets: 0.5, tires: 0.9, flow: Spill { weight: 900.0, air: 1.7, hold: 700.0, apart: 2600.0, burst: 1.1, spray: 0.8 }, swing: Swing { run: 14.0, tires: 3.0, lifts: 0.35 } },
     // Heavy and held together: it breaks early, trembles, and its beads bounce.
-    Liquid { key: "mercury", name: "Mercury", ground: 0xff262a30u32, edge: 0xffe4eaf0u32, accent: 0xffdbe4eeu32, pace: 1.45, stick: 38.0, goo: 18.0, wobble: 0.16, sets: 0.0, flow: Spill { weight: 1900.0, air: 0.3, hold: 4200.0, apart: 6800.0, bounce: 0.5, burst: 0.8, spray: 1.1 }, swing: Swing { run: 46.0, tires: 4.2, lifts: 0.45 } },
+    Liquid { key: "mercury", name: "Mercury", ground: 0xff262a30u32, edge: 0xffe4eaf0u32, accent: 0xffdbe4eeu32, pace: 1.45, stick: 38.0, goo: 18.0, wobble: 0.16, sets: 0.0, tires: 0.35, flow: Spill { weight: 1900.0, air: 0.3, hold: 4200.0, apart: 6800.0, bounce: 0.5, burst: 0.8, spray: 1.1 }, swing: Swing { run: 46.0, tires: 4.2, lifts: 0.45 } },
     // Thick: long threads that sink back slowly, and hardly a splash.
-    Liquid { key: "honey", name: "Honey", ground: 0xff4a2204u32, edge: 0xffe8961cu32, accent: 0xffffc24au32, pace: 0.42, stick: 150.0, goo: 16.0, wobble: 1.3, sets: 0.0, flow: Spill { weight: 420.0, air: 3.4, hold: 2600.0, apart: 5200.0, burst: 0.25, spray: 0.45 }, swing: Swing {} },
+    Liquid { key: "honey", name: "Honey", ground: 0xff4a2204u32, edge: 0xffe8961cu32, accent: 0xffffc24au32, pace: 0.42, stick: 150.0, goo: 16.0, wobble: 1.3, sets: 0.0, tires: 1.6, flow: Spill { weight: 1150.0, air: 1.9, hold: 2600.0, apart: 5200.0, burst: 0.25, spray: 0.45 }, swing: Swing {} },
     // Under a crust: slow, heavy, snaps off in lumps, and is hard again soon.
-    Liquid { key: "lava", name: "Lava", ground: 0xff1c1412u32, edge: 0xffff6a14u32, accent: 0xffff8a3au32, pace: 0.5, stick: 44.0, goo: 7.0, wobble: 1.4, sets: 2.6, flow: Spill { weight: 1500.0, air: 1.2, hold: 3600.0, apart: 5200.0, burst: 0.5, spray: 0.85 }, swing: Swing { run: 5.0, tires: 3.4, lifts: 0.5 } },
+    Liquid { key: "lava", name: "Lava", ground: 0xff1c1412u32, edge: 0xffff6a14u32, accent: 0xffff8a3au32, pace: 0.5, stick: 44.0, goo: 7.0, wobble: 1.4, sets: 2.6, tires: 0.6, flow: Spill { weight: 1500.0, air: 1.2, hold: 3600.0, apart: 5200.0, burst: 0.5, spray: 0.85 }, swing: Swing { run: 5.0, tires: 3.4, lifts: 0.5 } },
     // Thin: waves run along it, it splashes wide, and it cannot be drawn out far.
-    Liquid { key: "water", name: "Water", ground: 0xff0b3344u32, edge: 0xff6cc8dcu32, accent: 0xff74dcf6u32, pace: 1.35, stick: 30.0, goo: 8.0, wobble: 0.5, sets: 0.0, flow: Spill { weight: 1350.0, air: 0.5, hold: 420.0, apart: 3000.0, burst: 1.9, spray: 1.25 }, swing: Swing { run: 34.0, tires: 1.3, lifts: 1.0 } },
+    Liquid { key: "water", name: "Water", ground: 0xff0b3344u32, edge: 0xff6cc8dcu32, accent: 0xff74dcf6u32, pace: 1.35, stick: 30.0, goo: 8.0, wobble: 0.5, sets: 0.0, tires: 0.25, flow: Spill { weight: 1350.0, air: 0.5, hold: 420.0, apart: 3000.0, burst: 1.9, spray: 1.25 }, swing: Swing { run: 34.0, tires: 1.3, lifts: 1.0 } },
 ]
 priv const LIQUID_KEY: str = "liquid"
 pub const WATER: u64 = 5
@@ -40,11 +41,14 @@ priv fn liquid_feel(mut b: Bar) {
     b.goo.feel = Feel { goo: l.goo, stick: l.stick }
     b.goo.thick = l.pace
     b.goo.sets = l.sets
+    b.goo.tires = l.tires
     b.goo.ay.z = 0.95 * l.wobble
     b.goo.ty.z = 0.85 * std.f64.max(l.wobble, 0.3)
     b.goo.dent.z = l.wobble
     b.fluid.flow = l.flow
 }
+/// Drops that leave the bar at `x` take the colour of the music along, when they come from its island.
+priv fn dye_at(mut b: Bar, x: f64) { let (from, wide) = b.parts[4]; b.fluid.dye = if wide > 0.0 && x >= from - 4.0 && x <= from + wide + 4.0 { 1.0 } else { 0.0 } }
 /// What the pointer, clicks and falling drops do to the surface.
 priv fn waves_step(mut b: Bar, dt: f64, fell: (f64, f64)) {
     let swing = LIQUIDS[liquid_of(b.conf)].swing
@@ -104,4 +108,41 @@ test "each liquid moves in its own way, and blood as it always did" {
     assert glass_of(c) == 3 && glass_of(Config.new()) == 0
     c.put("glass colour", "99")
     assert glass_of(c) == 4
+}
+test "nothing hangs in the air: what comes off any liquid is home soon" {
+    for l in LIQUIDS {
+        let f = Fluid.new(600.0, 480.0)
+        f.flow = l.flow
+        f.tear(600.0, 455.0, 610.0, 480.0 - std.f64.min(l.stick, 110.0))
+        f.splash(600.0, 480.0, 26)
+        for _ in 0..240u64 { let _ = f.step([Blob { x: 600.0, half: 400.0 }], 480.0, 1.0 / 180.0) }
+        let high = f.drops.len() == 0 || f.high() > 440.0
+        assert high
+        for _ in 0..360u64 { let _ = f.step([Blob { x: 600.0, half: 400.0 }], 480.0, 1.0 / 180.0) }
+        assert f.drops.len() == 0
+    }
+}
+test "a piece that is held tires and comes off, but not one of blood" {
+    for (tires, there) in [(0.6f64, false), (0.0, true)] {
+        let g = Goo.new(500.0)
+        g.blobs = [Blob { x: 200.0, half: 100.0 }]
+        g.tires = tires
+        g.aim(200.0, 500.0, .None)
+        for _ in 0..30 { g.step(0.016) }
+        g.aim(200.0, 440.0, .None)
+        for _ in 0..30 { g.step(0.016) }
+        assert g.pulled
+        for _ in 0..40 { g.step(0.016) }
+        assert g.pulled == there
+    }
+}
+test "drops keep the colour of where they left" {
+    let f = Fluid.new(600.0, 480.0)
+    f.pour(500.0, 400.0, 0.0, 0.0)
+    f.dye = 1.0
+    f.pour(700.0, 400.0, 0.0, 0.0)
+    f.spread()
+    let (row, half) = (((400.0 - f.top) / CELL).to_u64() * COLS, COLS * ROWS)
+    let (a, b) = (row + ((500.0 - f.left) / CELL).to_u64(), row + ((700.0 - f.left) / CELL).to_u64())
+    assert f.grid[a] > 15000u16 && f.grid[a + half] == 0u16 && f.grid[b] > 15000u16 && f.grid[b + half] == f.grid[b]
 }

@@ -186,6 +186,12 @@ float surge(float x, float4 Z, bool voice, out float steep) {
     steep = ((c - a) * 0.5 + h * (a - 2 * b + c) + h * h * 0.5 * (e - 3 * c + 3 * b - a)) * run * ends;
     return ((a + 4 * b + c) + h * (3 * (c - a) + h * (3 * (a - 2 * b + c) + h * (e - 3 * c + 3 * b - a)))) / 6 * ends;
 }
+// How much free blood is at `p`, or with `dyed` 1 how much of it came from the island of the music. That is the lower half of the picture.
+float loose(float2 p, float dyed) {
+    float2 at = ((p - L.xy) / L.z + 0.5) / float2(512, 96);
+    at.y = (clamp(at.y, 0.5 / 96, 95.5 / 96) + dyed) * 0.5;
+    return 3 * free_blood.SampleLevel(smooth_, at, 0);
+}
 // The surface that swings, at `x`.
 float ripple(float x) {
     float s = clamp((x - WS.x) / WS.y, 0, 62.99); uint i = (uint)s; float h = s - i; h *= h * (3 - 2 * h);
@@ -226,8 +232,7 @@ float field(float2 p, out float thin) {
         if (T.w < T.y + 6) d = join(d, drawn(p), 16);
         if (L.w > 0.5) {
             // How much free blood is here, taken as a distance to its surface.
-            float2 at = ((p - L.xy) / L.z + 0.5) / float2(512, 96);
-            float much = 3 * free_blood.SampleLevel(smooth_, at, 0);
+            float much = loose(p, 0);
             // Where there is none the surface is far away, or its shadow would lie over everything.
             // Inside it rises like a dome, so that light plays on a drop as it does on the bar.
             float s = much < 0.4 ? lerp(60, (0.40 - much) * 11, saturate(much / 0.12)) : -15 * (1 - exp((0.40 - much) * 0.75));
@@ -388,6 +393,11 @@ float4 ps(float4 at : SV_Position) : SV_Target {
             float foot = smoothstep(5, -7, abs(T.x - B[4].x) - B[4].z);
             float strandMask = 1 - smoothstep(1, 12, drawn(p));
             tint = lerp(foot * strandMask, island, rim);
+        }
+        // What came off takes the colour along, wherever it flies, and other drops do not get it.
+        if (L.w > 0.5) {
+            float much = loose(p, 0);
+            tint = lerp(tint, saturate(loose(p, 1) / max(much, 0.02)), smoothstep(0.04, 0.30, much) * (1 - island * rim));
         }
         if (Q.w < 0.5) c = lerp(c, c.g + max(c.r - c.g, 0) * V.yzw * 1.3, 0.9 * tint);
         else c = lerp(c, dot(c, float3(0.3, 0.5, 0.2)) * V.yzw * 1.7, 0.6 * tint);

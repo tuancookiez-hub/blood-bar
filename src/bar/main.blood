@@ -642,7 +642,7 @@ priv fn press(mut b: Bar, x: f64) {
     if opens_here(b) { b.goo.pulse(x, 0.35); return }
     b.goo.pulse(x, 1.0)
     b.goo.hit(x, 170.0)
-    if b.goo.glass.to < 0.5 && lo_lively(b) { b.fluid.splash(x, b.goo.y - HALF, 26); b.waves.push(x, -260.0 * LIQUIDS[liquid_of(b.conf)].swing.lifts) }
+    if b.goo.glass.to < 0.5 && lo_lively(b) { dye_at(mut b, x); b.fluid.splash(x, b.goo.y - HALF, 26); b.waves.push(x, -260.0 * LIQUIDS[liquid_of(b.conf)].swing.lifts) }
 }
 
 priv fn moving(b: Bar) -> bool { b.carry.window != 0i64 || b.tray_moves || !b.parting.rests() || !b.sink.rests() || !b.goo.rests() || !b.glide.rests() || b.fluid.drops.len() > 0 || !b.waves.rests() || b.apps.any({ a => !a.grow.rests() || !a.plate.rests() || !a.slide.rests() || a.hop > 0.0 }) || ba_moving(b) || br_moving(b) || pl_moving(b) || switch_moves(b) }
@@ -665,7 +665,9 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
         b.pace = b.pace + (vx - b.pace) * std.f64.min(1.0, dt * 30.0)
         let above = top - b.my
         let hand = Hand { x: b.px, y: b.my, vx: b.pace }
-        if b.goo.torn { b.fluid.tear(b.goo.cut_x, b.goo.cut_y, b.goo.end_x, b.goo.end_y) }
+        if b.goo.torn { let foot = b.goo.foot.x; dye_at(mut b, foot); b.fluid.tear(b.goo.cut_x, b.goo.cut_y, b.goo.end_x, b.goo.end_y) }
+        let px = b.px
+        dye_at(mut b, px)
         b.fluid.stir(hand, top, b.goo.stuck && above <= 4.0, dt)
         let (x, speed) = b.fluid.step(b.goo.blobs, top, dt)
         waves_step(mut b, dt, (x, speed))
