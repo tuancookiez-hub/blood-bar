@@ -149,7 +149,7 @@ The bar sits above the Dock. Click an icon to bring that app forward, Start for 
 
 ### Linux
 
-You need Blood 0.0.28, Clang, and X11 development headers. See [unix/LINUX.md](unix/LINUX.md) for what still needs a real desktop run.
+You need Blood 0.0.28, Clang, and X11 development headers. See [unix/LINUX.md](unix/LINUX.md) for what was tried on Xvfb with xfwm4, and for XWayland.
 
 ```sh
 sudo apt install libx11-dev   # or the equivalent for your distribution
@@ -168,13 +168,13 @@ On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| Liquid bar, pointer stick and pull | yes | yes | built, needs a desktop run |
-| Open apps and windows | yes | yes, running apps | built, EWMH client list |
-| Switch or launch an app | yes | yes | built, `_NET_ACTIVE_WINDOW` |
-| Clock and date | yes | yes | built |
+| Liquid bar, pointer stick and pull | yes | yes | yes |
+| Open apps and windows | yes | yes, running apps | yes, EWMH client list |
+| Switch or launch an app | yes | yes | switch yes, `_NET_ACTIVE_WINDOW`; launch is a path only |
+| Clock and date | yes | yes | yes |
 | Start / app list | yes, with search | open apps only | open windows only |
 | Tray icons | yes | no equivalent of the Windows tray | StatusNotifier not yet |
-| Replace the system bar | yes, with a guard | sits above the Dock | X11 dock and strut |
+| Replace the system bar | yes, with a guard | sits above the Dock | X11 dock and strut, tried on xfwm4 |
 | Taskbar pins, badges, live previews | yes | no | no |
 | Alt+Tab, clipboard, quick settings | yes | no | no |
 | System stats, music, weather | yes | no | no |
