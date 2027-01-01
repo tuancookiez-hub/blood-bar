@@ -17,13 +17,12 @@ blood build --release -o "$out/bloodbar"
 
 stage="$out/linux-stage"
 rm -rf "$stage"
-mkdir -p "$stage/usr/bin/native/fonts" "$stage/usr/share/applications" \
+mkdir -p "$stage/usr/bin/native/icons" "$stage/usr/share/applications" \
   "$stage/usr/share/icons/hicolor/256x256/apps" "$stage/usr/share/bloodbar"
 cp "$out/bloodbar" "$stage/usr/bin/bloodbar"
 chmod 755 "$stage/usr/bin/bloodbar"
 cp "$unix/native/blood.vert" "$unix/native/blood.frag" "$stage/usr/bin/"
-cp "$unix/native/fonts/FluentSystemIcons-Regular.ttf" "$stage/usr/bin/native/fonts/"
-cp "$unix/native/fonts/LICENSE-FluentSystemIcons.txt" "$stage/usr/share/bloodbar/"
+cp "$unix/native/icons/"*.svg "$unix/native/icons/LICENSE.txt" "$stage/usr/bin/native/icons/"
 cp "$root/LICENSE" "$stage/usr/share/bloodbar/LICENSE"
 cp "$unix/linux/bloodbar.desktop" "$stage/usr/share/applications/bloodbar.desktop"
 # The Windows icon holds PNG frames. The 256 px frame is the Linux icon.
@@ -55,7 +54,7 @@ Version: $ver
 Section: utils
 Priority: optional
 Architecture: amd64
-Depends: libx11-6, libxcomposite1, libxfixes3, libdbus-1-3, libgdk-pixbuf-2.0-0, libwayland-client0, libegl1, libgl1, libfreetype6, libfontconfig1
+Depends: libx11-6, libxcomposite1, libxfixes3, libdbus-1-3, libgdk-pixbuf-2.0-0, librsvg2-common, libwayland-client0, libegl1, libgl1, libfreetype6, libfontconfig1
 Maintainer: Blood Bar <blood-bar@users.noreply.github.com>
 Description: A taskbar made of liquid blood
  Blood Bar is a dock-style bar for Linux with the same liquid as the Windows bar.
