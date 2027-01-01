@@ -1,0 +1,4 @@
+/// Shared measures for the macOS and Linux bar. The liquid files expect `ISLANDS`.
+namespace bloodbar
+
+pub const ISLANDS: u64 = 10

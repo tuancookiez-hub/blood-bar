@@ -1,0 +1,209 @@
+/// Blood Bar on macOS and Linux. The liquid is the same simulation as on Windows.
+namespace bloodbar
+
+priv const HELP: str = "bloodbar [option]
+  (nothing)     show the bar
+  --list        print open apps and windows
+  --shot FILE   draw some frames, save a PPM, and end
+  --frames N    end after N frames
+  --quit        end (the unix bar has no other copy to signal yet)"
+
+priv struct Bar {
+    goo: Goo, fluid: Fluid, waves: Waves
+    apps: Vec<UnixApp>
+    w: i32, h: i32, scale: f64
+    px: f64, py: f64, down: bool
+    hover: i64, start_open: bool, clock_open: bool
+    rgba: Vec<u8>, g: Vec<f32>
+    last: f64, listed: f64
+}
+
+priv fn bytes_of(s: str) -> Vec<u8> {
+    let b = std.bytes.of_str(s)
+    b.push_byte(0u8)
+    b
+}
+
+priv fn layout(mut b: Bar) {
+    let wide = b.w.to_f64()
+    let start_half = 70.0
+    let clock_half = 88.0
+    let apps_half = std.f64.max(120.0, (wide - 2.0 * start_half - 2.0 * clock_half - 80.0) / 2.0)
+    let y = b.h.to_f64() - 56.0
+    b.goo.y = y
+    b.goo.blobs = [
+        Blob { x: 24.0 + start_half, half: start_half },
+        Blob { x: wide / 2.0, half: apps_half },
+        Blob { x: wide - 24.0 - clock_half, half: clock_half }
+    ]
+    let n = b.apps.len()
+    if n == 0 { return }
+    let left = wide / 2.0 - apps_half + 28.0
+    let room = apps_half * 2.0 - 56.0
+    let step = std.f64.min(42.0, room / n.to_f64())
+    for i in 0..n { b.apps[i].x = left + step * i.to_f64() + step / 2.0 }
+}
+
+priv fn pack(b: Bar) -> Vec<f32> {
+    let g = Vec.filled<f32>(19 + 30, 0.0f32)
+    g[0] = b.goo.y.to_f32()
+    g[1] = b.goo.round.to_f32()
+    g[2] = b.goo.feel.goo.to_f32()
+    g[3] = b.goo.clot.to_f32()
+    g[4] = b.goo.film.x.to_f32()
+    g[5] = b.goo.blobs.len().to_f32()
+    g[6] = b.goo.ax.x.to_f32(); g[7] = b.goo.ay.x.to_f32(); g[8] = b.goo.ar.x.to_f32(); g[9] = b.goo.fx.x.to_f32()
+    g[10] = b.goo.foot.x.to_f32(); g[11] = b.goo.tx.x.to_f32(); g[12] = b.goo.ty.x.to_f32()
+    g[13] = b.goo.dent_x.to_f32(); g[14] = b.goo.dent.x.to_f32(); g[15] = if b.goo.pulled { 1.0f32 } else { 0.0f32 }
+    g[16] = b.goo.beat_x.to_f32(); g[17] = b.goo.beat_t.to_f32(); g[18] = b.goo.beat.to_f32()
+    for i in 0..b.goo.blobs.len() {
+        g[19 + i * 3] = b.goo.blobs[i].x.to_f32()
+        g[20 + i * 3] = b.goo.blobs[i].half.to_f32()
+        g[21 + i * 3] = HALF.to_f32()
+    }
+    g
+}
+
+priv fn hit_app(b: Bar, x: f64, y: f64) -> i64 {
+    if std.f64.abs(y - b.goo.y) > HALF + 8.0 { return -1i64 }
+    for i in 0..b.apps.len() {
+        if std.f64.abs(x - b.apps[i].x) < 16.0 { return i.to_i64() }
+    }
+    -1i64
+}
+
+priv fn in_blob(b: Bar, i: u64, x: f64, y: f64) -> bool {
+    if i >= b.goo.blobs.len() { return false }
+    let o = b.goo.blobs[i]
+    std.f64.abs(x - o.x) < o.half && std.f64.abs(y - b.goo.y) < HALF + 4.0
+}
+
+priv fn draw(mut b: Bar) needs { Host } {
+    b.g = pack(b)
+    Host.paint(mut b.rgba, b.w, b.h, b.g.view_of())
+    let bone = 0xffefe6dcu32
+    let dim = 0xffb9a7a0u32
+    let start = bytes_of("Start")
+    let sw = Host.text_width(start.view_of())
+    Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[0].x - sw.to_f64() / 2.0).to_i32(), (b.goo.y - 4.0).to_i32(), start.view_of(), bone)
+    for i in 0..b.apps.len() {
+        let a = b.apps[i].clone()
+        let tint = if a.front { 0xffc8262cu32 } else { 0xff6a3030u32 }
+        Host.icon(mut b.rgba, b.w, b.h, (a.x - 12.0).to_i32(), (b.goo.y - 12.0).to_i32(), 24i32, a.pid, tint)
+        let letter = if a.name.len() > 0 { a.name[0..a.name.floor_char_boundary(1)].clone() } else { "?" }
+        let mark = bytes_of(letter)
+        Host.text(mut b.rgba, b.w, b.h, (a.x - 4.0).to_i32(), (b.goo.y - 4.0).to_i32(), mark.view_of(), bone)
+        if b.hover == i.to_i64() {
+            let name = bytes_of(a.name)
+            let nw = Host.text_width(name.view_of())
+            Host.text(mut b.rgba, b.w, b.h, (a.x - nw.to_f64() / 2.0).to_i32(), (b.goo.y - HALF - 18.0).to_i32(), name.view_of(), bone)
+        }
+    }
+    let clock = bytes_of(read_clock())
+    let cw = Host.text_width(clock.view_of())
+    Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[2].x - cw.to_f64() / 2.0).to_i32(), (b.goo.y - 10.0).to_i32(), clock.view_of(), bone)
+    let date = bytes_of(read_date())
+    let dw = Host.text_width(date.view_of())
+    Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[2].x - dw.to_f64() / 2.0).to_i32(), (b.goo.y + 2.0).to_i32(), date.view_of(), dim)
+    if b.start_open {
+        let y0 = (b.goo.y - HALF - 28.0 - b.apps.len().to_f64() * 16.0).to_i32()
+        Host.text(mut b.rgba, b.w, b.h, 36i32, y0, bytes_of("Open apps").view_of(), bone)
+        for i in 0..b.apps.len() {
+            Host.text(mut b.rgba, b.w, b.h, 36i32, y0 + 16i32 + (i * 16).to_i32(), bytes_of(b.apps[i].name).view_of(), if b.apps[i].front { bone } else { dim })
+        }
+    }
+    if b.clock_open {
+        Host.text(mut b.rgba, b.w, b.h, (b.goo.blobs[2].x - 70.0).to_i32(), (b.goo.y - HALF - 36.0).to_i32(), bytes_of(read_date()).view_of(), bone)
+    }
+    let _ = Host.present(b.rgba.view_of(), b.w, b.h)
+}
+
+priv fn refresh(mut b: Bar) needs { Host } {
+    b.apps = read_apps()
+    layout(mut b)
+}
+
+pub fn main() -> u8 {
+        provide { Host, std.sys.SystemEnv, std.sys.SystemStdio } {
+        let args = std.os.args()
+        if args.contains("--quit") { return 0u8 }
+        if args.contains("--list") {
+            let apps = read_apps()
+            for a in apps { std.sys.Stdio.eprintln("${a.pid}\t${a.name}\t${a.path}") }
+            return 0u8
+        }
+        for a in args { if !a.starts_with("--shot=") && !a.starts_with("--frames=") && a != "--list" { if a.starts_with("-") { std.sys.Stdio.eprintln(HELP); return 0u8 } } }
+        let w: i32 = 0
+        let h: i32 = 0
+        let scale: f64 = 1.0
+        if Host.open(mut w, mut h, mut scale) != 0i32 { std.sys.Stdio.eprintln("The bar could not start"); return 1u8 }
+        let b = Bar {
+            goo: Goo.new(h.to_f64() - 56.0), fluid: Fluid.new(w.to_f64() / 2.0, h.to_f64() - 80.0), waves: Waves.new()
+            apps: [], w, h, scale, px: -9.0, py: -9.0, down: false, hover: -1i64, start_open: false, clock_open: false
+            rgba: Vec.filled<u8>((w * h * 4).to_u64(), 0u8), g: [], last: Host.now(), listed: 0.0
+        }
+        refresh(mut b)
+        let shot = ""
+        let frames_max: u64 = 0
+        for a in args {
+            if a.starts_with("--shot=") { shot = a.replace("--shot=", "") }
+            if a.starts_with("--frames=") { frames_max = std.text.parse_u64(a.replace("--frames=", "")) ?? 0 }
+        }
+        if shot != "" && frames_max == 0 { frames_max = 45 }
+        let frames: u64 = 0
+        loop {
+            let kind: i32 = 0
+            let x: f64 = 0.0
+            let y: f64 = 0.0
+            let key: i32 = 0
+            while Host.poll(mut kind, mut x, mut y, mut key) != 0i32 {
+                if kind == QUIT { Host.close(); return 0u8 }
+                if kind == MOVE || kind == DOWN || kind == UP || kind == RIGHT { b.px = x; b.py = y }
+                if kind == LEAVE { b.px = -9.0; b.py = -9.0; b.hover = -1i64 }
+                if kind == MOVE || kind == DOWN { b.hover = hit_app(b, b.px, b.py) }
+                if kind == DOWN || kind == UP { b.px = x; b.py = y }
+                if kind == RIGHT { Host.close(); return 0u8 }
+            }
+            let now = Host.now()
+            let dt = std.f64.clamp(now - b.last, 0.001, 0.05)
+            b.last = now
+            if now - b.listed > 1.5 { refresh(mut b); b.listed = now }
+            let hot: Option<f64> = if b.hover >= 0i64 && b.hover.to_u64() < b.apps.len() { .Some(b.apps[b.hover.to_u64()].x) } else { .None }
+            b.goo.aim(b.px, b.py, hot)
+            b.goo.step(dt)
+            draw(mut b)
+            frames += 1
+            if frames_max > 0 && frames >= frames_max {
+                if shot != "" {
+                    let path = bytes_of(shot)
+                    let _ = Host.save_ppm(path.view_of(), b.rgba.view_of(), b.w, b.h)
+                    std.sys.Stdio.eprintln("wrote $shot")
+                }
+                Host.close()
+                return 0u8
+            }
+            let mx: f64 = 0.0
+            let my: f64 = 0.0
+            let md: i32 = 0
+            Host.pointer(mut mx, mut my, mut md)
+            b.px = mx; b.py = my
+            b.hover = hit_app(b, b.px, b.py)
+            if md != 0i32 && !b.down {
+                b.down = true
+                b.goo.pulse(b.px, 1.0)
+                b.goo.hit(b.px, 40.0)
+            }
+            if md == 0i32 && b.down {
+                b.down = false
+                if in_blob(b, 0, b.px, b.py) { b.start_open = !b.start_open; b.clock_open = false }
+                else if in_blob(b, 2, b.px, b.py) { b.clock_open = !b.clock_open; b.start_open = false }
+                else if b.hover >= 0i64 {
+                    let i = b.hover.to_u64()
+                    if i < b.apps.len() { let _ = Host.activate(b.apps[i].pid) }
+                }
+            }
+            Host.sleep(16u32)
+        }
+        0u8
+    }
+}

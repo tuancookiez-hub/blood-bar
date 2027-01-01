@@ -1,0 +1,33 @@
+/// Open apps as the host lists them: pid, 1 if in front, name, path.
+namespace bloodbar
+
+pub struct UnixApp { pid: i32, front: bool, name: str, path: str, x: f64 }
+
+pub fn parse_apps(text: str) -> Vec<UnixApp> {
+    let out: Vec<UnixApp> = []
+    for line in text.lines() {
+        if line == "" { continue }
+        let f = line.split("\t")
+        if f.len() < 3 { continue }
+        let pid = std.text.parse_i64(f[0]) ?? 0i64
+        let path = if f.len() > 3 { f[3].clone() } else { f[2].clone() }
+        out.push(UnixApp { pid: pid.to_i32(), front: f[1] == "1", name: f[2].clone(), path, x: 0.0 })
+    }
+    out
+}
+
+pub fn read_apps() -> Vec<UnixApp> needs { Host } {
+    let buf = Vec.filled<u8>(16384, 0u8)
+    let n = Host.apps(mut buf)
+    parse_apps(host_text(buf, n))
+}
+
+pub fn read_clock() -> str needs { Host } {
+    let buf = Vec.filled<u8>(64, 0u8)
+    host_text(buf, Host.clock(mut buf))
+}
+
+pub fn read_date() -> str needs { Host } {
+    let buf = Vec.filled<u8>(64, 0u8)
+    host_text(buf, Host.date(mut buf))
+}

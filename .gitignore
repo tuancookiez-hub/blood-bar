@@ -6,6 +6,8 @@
 *.exp
 out/
 dist/
+unix/.blood/
+*.ppm
 !design/icon/*.png
 # Pictures of a real desktop stay out until each was looked at.
 design/*.png

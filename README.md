@@ -5,8 +5,17 @@
 </picture>
 </h1>
 
-**Blood Bar is a taskbar for Windows 11 made of liquid blood.** It sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
-Use it beside the Windows taskbar, or in its place. Not a fan of blood? Make it ink, mercury, honey, lava, water or clear glass.
+<p align="center">
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-8B1A1A" alt="Platforms: Windows, macOS and Linux">
+  <img src="https://img.shields.io/github/license/tuancookiez-hub/blood-bar?color=8B1A1A" alt="License: GPL-3.0">
+  <img src="https://img.shields.io/badge/written%20in-Blood-8B1A1A" alt="Written in Blood">
+  <img src="https://img.shields.io/github/v/release/tuancookiez-hub/blood-bar?color=8B1A1A" alt="Latest release">
+  <img src="https://img.shields.io/github/last-commit/tuancookiez-hub/blood-bar?color=8B1A1A" alt="Last commit">
+</p>
+
+**Blood Bar is a taskbar made of liquid blood.** On Windows 11 it sticks to your pointer, stretches, and snaps back. It opens up when a message comes, and melts shut again.
+Use it beside the Windows taskbar, or in its place. macOS and Linux have a dock-style bar with the same liquid, open apps, Start, and the clock.
+Not a fan of blood? On Windows, make it ink, mercury, honey, lava, water or clear glass.
 
 One file of 3.3 MB. Free, open source, and it only goes online if you switch on the weather or the lyrics.
 
@@ -108,7 +117,9 @@ There is no updater, so new versions are on the [releases page](https://github.c
 
 <h2 id="build-it"><img src="docs/assets/build.webp" width="100%" alt="Build it"></h2>
 
-It is written in [Blood](https://blood-lang.org), all but the shader that draws the liquid, `src/liquid/blood.hlsl`. No browser inside, no game engine, no C.
+It is written in [Blood](https://blood-lang.org), all but the shader that draws the liquid, `src/liquid/blood.hlsl`. No browser inside, no game engine. The Windows build uses no C. The macOS and Linux hosts call Cocoa and X11 from a small C layer in `unix/native`.
+
+### Windows
 
 You need Windows 11, Blood 0.0.28, LLVM 21, the Visual Studio 2022 build tools and the Windows SDK. `b.ps1` holds the folders of the author's PC; change them to yours.
 
@@ -119,6 +130,55 @@ powershell -ExecutionPolicy Bypass -File b.ps1 test
 powershell -ExecutionPolicy Bypass -File b.ps1 dist
 .\dist\bloodbar.exe --try
 ```
+
+### macOS
+
+You need macOS 15 or later on Apple silicon, Blood 0.0.28, and the Xcode command-line tools.
+
+```sh
+git clone https://github.com/tuancookiez-hub/blood-bar
+cd blood-bar/unix
+export PATH="$HOME/.blood/bin:$PATH"
+blood test --all-reaching
+blood build --release -o ../dist/bloodbar
+../dist/bloodbar --list
+../dist/bloodbar
+```
+
+The bar sits above the Dock. Click an icon to bring that app forward, Start for the list of open apps, the clock for the date. Right-click or `q` ends it. `--shot FILE` draws a few frames and writes a PPM.
+
+### Linux
+
+You need Blood 0.0.28, Clang, and X11 development headers. See [unix/LINUX.md](unix/LINUX.md) for what still needs a real desktop run.
+
+```sh
+sudo apt install libx11-dev   # or the equivalent for your distribution
+cd blood-bar/unix
+export PATH="$HOME/.blood/bin:$PATH"
+blood check
+blood test --all-reaching
+blood build --release -o ../dist/bloodbar
+../dist/bloodbar --list
+../dist/bloodbar
+```
+
+On Wayland, start it with XWayland (`DISPLAY` set). Native layer-shell is not in this build yet.
+
+### What each system has
+
+| | Windows | macOS | Linux |
+|---|---|---|---|
+| Liquid bar, pointer stick and pull | yes | yes | built, needs a desktop run |
+| Open apps and windows | yes | yes, running apps | built, EWMH client list |
+| Switch or launch an app | yes | yes | built, `_NET_ACTIVE_WINDOW` |
+| Clock and date | yes | yes | built |
+| Start / app list | yes, with search | open apps only | open windows only |
+| Tray icons | yes | no equivalent of the Windows tray | StatusNotifier not yet |
+| Replace the system bar | yes, with a guard | sits above the Dock | X11 dock and strut |
+| Taskbar pins, badges, live previews | yes | no | no |
+| Alt+Tab, clipboard, quick settings | yes | no | no |
+| System stats, music, weather | yes | no | no |
+| Direct3D liquid shader | yes | software picture of the same field | software picture of the same field |
 
 | Where | What |
 |---|---|
@@ -131,6 +191,7 @@ powershell -ExecutionPolicy Bypass -File b.ps1 dist
 | `src/arrange` | Alt+Tab, layouts, and windows pulled out of the bar |
 | `src/settings` | settings, colours and the onboarding |
 | `src/system` | windows and files, the keys, the guard of the taskbar, installing and starting |
+| `unix` | the macOS and Linux bar: shared liquid copies, Cocoa and X11 hosts |
 | `tests` | `b.ps1 test` runs them |
 | `tools` | trials with real clicks, for throwaway computers only |
 

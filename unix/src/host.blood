@@ -1,0 +1,36 @@
+/// Native host: a window, the apps that are open, and the clock.
+namespace bloodbar
+
+pub extern service Host {
+    fn open(mut w: i32, mut h: i32, mut scale: f64) -> i32 = "bb_open";
+    fn close() = "bb_close";
+    fn poll(mut kind: i32, mut x: f64, mut y: f64, mut key: i32) -> i32 = "bb_poll";
+    fn pointer(mut x: f64, mut y: f64, mut down: i32) = "bb_pointer";
+    fn sleep(ms: u32) = "bb_sleep";
+    fn now() -> f64 = "bb_now";
+    fn screen(mut w: i32, mut h: i32) -> i32 = "bb_screen";
+    fn apps(mut buf: [u8]) -> i32 = "bb_apps";
+    fn activate(pid: i32) -> i32 = "bb_activate";
+    fn launch(path: [u8]) -> i32 = "bb_launch";
+    fn clock(mut buf: [u8]) -> i32 = "bb_clock";
+    fn date(mut buf: [u8]) -> i32 = "bb_date";
+    fn paint(mut rgba: [u8], w: i32, h: i32, g: [f32]) = "bb_paint";
+    fn text(mut rgba: [u8], w: i32, h: i32, x: i32, y: i32, s: [u8], color: u32) = "bb_text";
+    fn text_width(s: [u8]) -> i32 = "bb_text_width";
+    fn icon(mut rgba: [u8], w: i32, h: i32, x: i32, y: i32, size: i32, pid: i32, tint: u32) = "bb_icon";
+    fn present(rgba: [u8], w: i32, h: i32) -> i32 = "bb_present";
+    fn save_ppm(path: [u8], rgba: [u8], w: i32, h: i32) -> i32 = "bb_save_ppm";
+}
+
+priv const MOVE: i32 = 1
+priv const LEAVE: i32 = 2
+priv const DOWN: i32 = 3
+priv const UP: i32 = 4
+priv const QUIT: i32 = 6
+priv const RIGHT: i32 = 17
+
+pub fn host_text(buf: Vec<u8>, n: i32) -> str {
+    if n <= 0i32 { return "" }
+    let take = std.num.min(n.to_u64(), buf.len())
+    std.text.from_utf8_slice(buf.view_of()[0..take]) catch { _ => "" }
+}

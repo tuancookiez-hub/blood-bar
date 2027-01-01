@@ -1,0 +1,8 @@
+namespace bloodbar
+
+test "apps come from the host lines" {
+    let apps = parse_apps("12\t1\tFinder\t/System/Library/CoreServices/Finder.app\n44\t0\tSafari\t/Applications/Safari.app\n")
+    assert apps.len() == 2
+    assert apps[0].name == "Finder" && apps[0].front
+    assert apps[1].pid == 44i32 && !apps[1].front
+}

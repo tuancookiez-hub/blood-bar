@@ -1,0 +1,62 @@
+/// Copied from src/liquid so this package can compile it. Keep in step with that file.
+/// The surface of the bar as something that swings: a push at one place runs to both sides, comes back from the ends and dies away.
+/// Water does it best. No Windows in here, so all of it is tested.
+namespace bloodbar
+
+pub const WAVES: u64 = 64
+/// No swell is higher, or lower, than this.
+priv const WAVE_MOST: f64 = 9.0
+
+/// `run` is how fast a swell goes from one point to the next, `tires` how fast it dies away, `lifts` how much a push does. Without `lifts` nothing swings.
+@derive(Copy)
+pub struct Swing { run: f64 = 0.0, tires: f64 = 1.0, lifts: f64 = 0.0 }
+pub struct Waves { h: Vec<f64>, v: Vec<f64>, left: f64, gap: f64 }
+pub fn Waves.new() -> Waves { Waves { h: Vec.filled<f64>(WAVES, 0.0), v: Vec.filled<f64>(WAVES, 0.0), left: 0.0, gap: 20.0 } }
+/// It lies along all islands.
+pub fn Waves.lie(mut w: Waves, blobs: Vec<Blob>) {
+    let (a, b): (f64, f64) = (1.0e9, -1.0e9)
+    for o in blobs { if o.x > -4000.0 { a = std.f64.min(a, o.x - o.half); b = std.f64.max(b, o.x + o.half) } }
+    if b > a { w.left = a; w.gap = std.f64.max((b - a) / (WAVES - 1).to_f64(), 1.0) }
+}
+/// Something pushes the surface at `x`, up when `hard` is above 0.
+pub fn Waves.push(mut w: Waves, x: f64, hard: f64) {
+    let at = (x - w.left) / w.gap
+    for i in 0..WAVES { let off = (i.to_f64() - at) * w.gap / 24.0; if std.f64.abs(off) < 3.0 { w.v[i] = std.f64.clamp(w.v[i] + hard * std.f64.exp(-off * off), -420.0, 420.0) } }
+}
+pub fn Waves.step(mut w: Waves, s: Swing, dt: f64) {
+    if s.lifts <= 0.0 { w.still(); return }
+    let n = std.f64.clamp(std.f64.ceil(dt / 0.004), 1.0, 12.0)
+    let d = std.f64.min(dt / n, 0.006)
+    for _ in 0..n.to_u64() {
+        for i in 0..WAVES {
+            let (a, b) = (w.h[if i > 0 { i - 1 } else { 0 }], w.h[if i + 1 < WAVES { i + 1 } else { i }])
+            w.v[i] = w.v[i] + (s.run * s.run * (a + b - 2.0 * w.h[i]) - 26.0 * w.h[i] - s.tires * w.v[i]) * d
+        }
+        for i in 0..WAVES { w.h[i] = std.f64.clamp(w.h[i] + w.v[i] * d, -WAVE_MOST, WAVE_MOST) }
+    }
+    if w.rests() { w.still() }
+}
+pub fn Waves.still(mut w: Waves) { for i in 0..WAVES { w.h[i] = 0.0; w.v[i] = 0.0 } }
+pub fn Waves.rests(w: Waves) -> bool { for i in 0..WAVES { if std.f64.abs(w.h[i]) > 0.06 || std.f64.abs(w.v[i]) > 1.5 { return false } }; true }
+pub fn Waves.numbers(w: Waves, mut v: Vec<f32>, at: u64) {
+    for i in 0..WAVES { v[at + i] = w.h[i].to_f32() }
+    set_four(mut v, at + WAVES, w.left, w.gap, if w.rests() { 0.0 } else { 1.0 }, 0.0)
+}
+
+test "a push runs along the surface and dies away" {
+    let w = Waves.new()
+    w.lie([Blob { x: 500.0, half: 500.0 }])
+    let s = Swing { run: 34.0, tires: 1.6, lifts: 1.0 }
+    w.push(200.0, 200.0)
+    assert !w.rests() && w.v[63] == 0.0
+    for _ in 0..30 { w.step(s, 0.016) }
+    let far = 0.0f64
+    for i in 30..WAVES { far = std.f64.max(far, std.f64.abs(w.h[i])) }
+    assert far > 0.05
+    for _ in 0..1200 { w.step(s, 0.016) }
+    assert w.rests() && w.h[12] == 0.0
+    // Blood has no such surface.
+    w.push(200.0, 200.0)
+    w.step(Swing {}, 0.016)
+    assert w.rests()
+}

@@ -1,0 +1,21 @@
+Package {
+    name: "bloodbar_unix"
+    version: "0.5.1"
+    entry: "bloodbar.main"
+    toolchain: "0.0.28"
+    ffi: Ffi {
+        symbols: ["bb_*"]
+        macos: Link {
+            c_sources: ["native/mac.m", "native/paint.c"]
+            include_dirs: ["native"]
+            c_flags: ["-fobjc-arc", "-O2", "-std=gnu11"]
+            frameworks: ["Cocoa", "AppKit", "CoreGraphics"]
+        }
+        linux: Link {
+            c_sources: ["native/linux.c", "native/paint.c"]
+            include_dirs: ["native"]
+            c_flags: ["-std=gnu11", "-O2"]
+            libs: ["X11", "m"]
+        }
+    }
+}
