@@ -1,0 +1,154 @@
+/// More apps than the bar has room for: it can be turned with the wheel, and the dots at its end list those that are not seen.
+namespace bloodbar
+
+/// So much of a turn of the wheel moves the bar by one app. One notch is 120.
+priv const ROLL_EACH: f64 = 60.0
+priv const MORE: u64 = 4000
+/// From so many on they stand in two columns, and no more than these are listed. The others are reached with the wheel.
+priv const MORE_TALL: u64 = 12
+priv const MORE_MOST: u64 = 32
+
+/// The first app that is seen, `by` further on, when `room` of `n` fit.
+pub fn rolled(first: u64, by: i64, n: u64, room: u64) -> u64 { if n <= room { 0 } else { std.num.clamp(first.to_i64() + by, 0i64, (n - room).to_i64()).to_u64() } }
+/// The same so that place `at` can be seen, moved no further than it must.
+pub fn roll_shows(first: u64, at: u64, n: u64, room: u64) -> u64 {
+    if n <= room { 0 } else if at < first { at } else if at >= first + room { at + 1 - room } else { first }
+}
+
+/// Is it one of the apps in the island of the apps?
+priv fn in_row(b: Bar, i: u64) -> bool { !apart(b, i) && !op_off(b, i) }
+priv fn row_count(b: Bar) -> u64 { let n: u64 = 0; for i in 0..b.apps.len() { if in_row(b, i) { n = n + 1 } }; n }
+/// Where a menu of app `i` grows from. One that is not seen has it above the dots.
+priv fn app_from(b: Bar, i: u64) -> f64 { let x = app_x(b, i); if x > -4000.0 || !b.more { x } else { more_x(b) } }
+
+priv fn roll_to(mut b: Bar, to: u64) needs { Os, Com, std.Unsafe } {
+    if to == b.first { return }
+    let was = [app_x(b, i) for i in 0..b.apps.len()]
+    let side = if to > b.first { APP } else { -APP }
+    b.first = to
+    for i in 0..b.apps.len() {
+        if !in_row(b, i) { continue }
+        let now = app_x(b, i)
+        // What comes in new follows the others in from the side.
+        b.apps[i].slide.x = if now < -4000.0 { 0.0 } else if was[i] > -4000.0 { b.apps[i].slide.x + was[i] - now } else { side }
+    }
+    b.unwritten = true
+    b.stale = true
+}
+/// True when the wheel turned the apps.
+priv fn apps_wheel(mut b: Bar, turned: f64) -> bool needs { Os, Com, Shell, std.Unsafe } {
+    let (x, w) = b.parts[3]
+    if !b.more || b.dragging || std.f64.abs(b.py - b.goo.y) > HALF || b.px < x || b.px > x + w { return false }
+    if is_open(b) && !(b.sheet.which is .Preview) && !(b.sheet.which is .More) { return false }
+    // A touchpad turns in small steps, which add up. Turning back begins anew.
+    if b.roll * turned < 0.0 { b.roll = 0.0 }
+    b.roll = b.roll + turned
+    let steps = (b.roll / ROLL_EACH).to_i64()
+    if steps == 0i64 { return true }
+    b.roll = b.roll - steps.to_f64() * ROLL_EACH
+    if is_open(b) && b.sheet.which is .Preview { shut(mut b) }
+    let to = rolled(b.first, -steps, row_count(b), b.room)
+    roll_to(mut b, to)
+    let (px, py) = (b.px, b.raw)
+    point(mut b, px, py)
+    more_again(mut b)
+    true
+}
+/// The app whose window came to the front is turned into sight.
+priv fn front_look(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    let (key, at, n) = ("", 0u64, 0u64)
+    for i in 0..b.apps.len() {
+        if !in_row(b, i) { continue }
+        if b.apps[i].windows.any({ w => w.front }) { key = b.apps[i].key.clone(); at = n }
+        n = n + 1
+    }
+    // Not under the hands of who works in the list or moves an app. When nothing is in front for a moment, the bar stays as it was turned.
+    if key == "" || key == b.front || b.dragging || (is_open(b) && b.sheet.which is .More) { return }
+    b.front = key.clone()
+    if b.more { let to = roll_shows(b.first, at, n, b.room); roll_to(mut b, to) }
+}
+/// How clearly an app is seen that is drawn at `cx`: what slides in from the side comes out of nothing.
+priv fn roll_seen(b: Bar, cx: f64) -> f64 {
+    if !b.more { return 1.0 }
+    let low = b.parts[3].0 + 5.0 + START_WIDE + APP / 2.0
+    let out = std.f64.max(low - cx, cx - (low + APP * (b.room.to_f64() - 1.0)))
+    std.f64.clamp(1.0 - out / (APP * 0.55), 0.0, 1.0)
+}
+/// Does one that is not seen want something?
+priv fn more_calls(b: Bar) -> bool { for i in 0..b.apps.len() { if in_row(b, i) && app_x(b, i) < -4000.0 && (b.apps[i].calls || b.apps[i].badge != "") { return true } }; false }
+
+// ---- the list ----
+/// The apps that are not seen on the bar. `level` is how many windows each has.
+priv fn more_sheet(mut b: Bar) -> Sheet {
+    b.hidden.clear()
+    let rows: Vec<Row> = [Row.title(ui_label(b.conf, "More apps"))]
+    for i in 0..b.apps.len() {
+        if !in_row(b, i) || app_x(b, i) > -4000.0 || b.hidden.len() == MORE_MOST { continue }
+        rows.push(Row { on: b.apps[i].windows.any({ w => w.front }), level: b.apps[i].windows.len().to_f64(), ..Row.picture(MORE + b.hidden.len(), b.apps[i].name, b.apps[i].slot) })
+        b.hidden.push(b.apps[i].key.clone())
+    }
+    let n = b.hidden.len()
+    let from = more_x(b)
+    if n > MORE_TALL { Sheet { which: .More, rows, wide: 500.0, from, two: 1 + (n + 1) / 2, beside: 250.0 } } else { Sheet { which: .More, rows, wide: 256.0, from } }
+}
+/// The open list as things are now. When all fit it goes.
+priv fn more_again(mut b: Bar) needs { Os, Com, std.Unsafe } {
+    if !is_open(b) || !(b.sheet.which is .More) { return }
+    let (was, old) = (b.hidden.clone(), b.sheet.clone())
+    let s = more_sheet(mut b)
+    if b.hidden.len() == 0 { shut(mut b); return }
+    let same = was == b.hidden && old.rows.len() == s.rows.len() && old.from == s.from
+    if same { for i in 0..s.rows.len() { if s.rows[i].level != old.rows[i].level || s.rows[i].on != old.rows[i].on { same = false } } }
+    if same { return }
+    b.sheet = move s
+    b.hover = .None
+    b.stale = true
+    arrange(mut b)
+}
+priv fn more_app(b: Bar, i: u64) -> Option<u64> {
+    let id = row_of(b, i).id
+    if id < MORE || id - MORE >= b.hidden.len() { return .None }
+    for k in 0..b.apps.len() { if b.apps[k].key == b.hidden[id - MORE] { return .Some(k) } }
+    .None
+}
+/// Only an app with one window has a cross: with several its menu says how many it closes.
+priv fn on_cross(b: Bar, i: u64) -> bool {
+    if row_of(b, i).level != 1.0 { return false }
+    let q = b.sheet.part(panel_now(b), i)
+    b.px > q.x + q.half - 18.0 - 24.0
+}
+priv fn choose_more(mut b: Bar, i: u64) needs { Os, Com, Shell, std.Unsafe, Inside, Keys } {
+    let .Some(k) = more_app(b, i) else { return }
+    if on_cross(b, i) && b.apps[k].windows.len() == 1 {
+        // The list stays, for the next one.
+        close_window(b.apps[k].windows[0].id)
+        b.rescan = b.s.now() + 0.3
+        return
+    }
+    shut(mut b)
+    use_app(mut b, k, 0i32)
+}
+/// The other buttons do what they do on the bar: the right one opens its menu, the middle one another window.
+priv fn more_menu(mut b: Bar, i: u64, button: i32) needs { Os, Com, Shell, std.Unsafe, Inside, Keys } {
+    let .Some(k) = more_app(b, i) else { return }
+    if button == 2i32 { let s = app_sheet(mut b, k); show_sheet(mut b, move s) } else { shut(mut b); use_app(mut b, k, 1i32) }
+}
+priv fn more_draw(mut b: Bar, r: Row, i: u64, x: f64, y: f64, w: f64, h: f64, over: bool, k: f64) needs { Com, std.Unsafe } {
+    b.s.write(x + 28.0, y, w - 28.0 - 28.0, h, 13.0, 400i32, 0i32, fade(if r.level > 0.0 { BONE } else { DIM }, k), r.text)
+    if over && r.level == 1.0 { b.s.sign(x + w - 14.0, y + h / 2.0 - 6.0, 11.0, fade(if on_cross(b, i) { BONE } else { DIM }, k), 0xE8BBu32); return }
+    if more_app(b, i) is .Some(n) && (b.apps[n].calls || b.apps[n].badge != "") {
+        let t = if b.apps[n].badge == DOT { "" } else { b.apps[n].badge.clone() }
+        if t == "" { b.s.block(x + w - 12.0, y + h / 2.0 - 4.0, 8.0, 8.0, 4.0, fade(0xffffb84du32, k)) } else { b.s.write(x + w - 40.0, y, 40.0, h, 12.5, 600i32, 2i32, fade(0xffffb84du32, k), t) }
+        return
+    }
+    if r.level > 1.0 { b.s.write(x + w - 40.0, y, 40.0, h, 12.5, 400i32, 2i32, fade(DIM, k), "${r.level.to_u64()}") }
+}
+
+test "the apps turn no further than there are some" {
+    assert rolled(0, 2i64, 10, 4) == 2 && rolled(5, 2i64, 10, 4) == 6 && rolled(1, -3i64, 10, 4) == 0
+    assert rolled(3, 1i64, 4, 4) == 0 && rolled(3, 1i64, 0, 0) == 0
+}
+test "the app in front is turned into sight, and no further" {
+    assert roll_shows(0, 3, 10, 4) == 0 && roll_shows(0, 4, 10, 4) == 1 && roll_shows(0, 9, 10, 4) == 6
+    assert roll_shows(6, 2, 10, 4) == 2 && roll_shows(6, 7, 10, 4) == 6 && roll_shows(2, 1, 3, 4) == 0
+}

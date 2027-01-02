@@ -232,6 +232,8 @@ priv const RESET: i32 = 8
 priv const REBORN: i32 = 9
 priv const TRAY: i32 = 10
 priv const WHEEL: i32 = 11
+/// The wheel that turns to the sides.
+priv const TILT: i32 = 97
 priv const TYPED: i32 = 12
 priv const KEY: i32 = 13
 priv const TAP: i32 = 14
@@ -517,6 +519,7 @@ pub fn Screen.next(mut s: Screen, mut e: Vec<i32>) -> bool needs { Os, std.Unsaf
         else if kind == 0x102u32 { e[0] = TYPED; e[3] = (w & 0xFFFF).to_i32() }
         else if kind == 0x100u32 { let _ = Os.translate(m); e[0] = KEY; e[3] = (w & 0xFFFF).to_i32() }
         else if told && code == 0x111u32 { e[0] = SPOKEN; e[3] = word.to_i32() }
+        else if kind == 0x20Eu32 { e[0] = TILT; e[3] = signed((w >> 16) & 0xFFFF).to_i32() }
         else if kind == 0x20Au32 { e[0] = WHEEL; e[3] = signed((w >> 16) & 0xFFFF).to_i32() }
         else if code == 0x208u32 { e[0] = UP; e[3] = 1i32 }
         else if code == 0x205u32 { e[0] = UP; e[3] = 2i32 }

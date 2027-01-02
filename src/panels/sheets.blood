@@ -23,7 +23,6 @@ priv const TABS_SWITCH: u64 = 780
 priv const HIDE_BAR: u64 = 781
 priv const WARN: u64 = 24
 /// Beside the place of an app that did not fit.
-priv const MORE: u64 = 4000
 /// Beside the number of a tray icon.
 priv const TRAY_ROW: u64 = 1000
 /// Beside the number of an island.
@@ -101,7 +100,7 @@ priv fn app_sheet(mut b: Bar, i: u64) -> Sheet {
     if a.pinned { rows.push(Row.button(UNPIN, "Unpin from this bar")) } else { rows.push(Row.button(PIN, "Pin to this bar")) }
     if a.windows.len() > 0 && ba_may_end(a.key) { rows.push(Row.button(BA_END, "End task")) }
     if many > 0 { rows.push(Row.button(CLOSE, if many == 1 { "Close window" } else { "Close all $many windows" })) }
-    Sheet { which: .AppMenu, rows, wide: 256.0, from: app_x(b, i) }
+    Sheet { which: .AppMenu, rows, wide: 256.0, from: app_from(b, i) }
 }
 priv fn bar_sheet(from: f64) -> Sheet { Sheet { which: .BarMenu, rows: [Row { note: "\u{203A}", ..Row.button(SETTINGS, "Settings") }, Row.button(ZO_ALL, "All windows"), Row.button(BR_EDIT, "Onboarding"), Row.button(TASKS, "Task Manager"), Row.button(BA_EXPLORER, "Restart Explorer"), Row.button(QUIT_BAR, "Quit Blood bar")], wide: 224.0, from } }
 priv fn round_row(r: f64) -> Row { Row { text: "Roundness", note: "${r.to_u64()}", ..Row.slider(ROUND, r / HALF) } }
@@ -191,17 +190,6 @@ priv fn choose_tray(mut b: Bar, id: u64, right: bool) needs { Os, Com, Shell, Tr
     b.tip_at = now + 2.0
     b.tray_shut = if right { 0.0 } else if twice { now } else { now + 0.6 }
 }
-/// The apps that did not fit on the bar.
-priv fn more_sheet(mut b: Bar) -> Sheet {
-    b.hidden.clear()
-    let rows: Vec<Row> = [Row.title("More apps")]
-    for i in 0..b.apps.len() {
-        if op_off(b, i) || app_x(b, i) > -4000.0 || b.hidden.len() == 14 { continue }
-        rows.push(Row { on: b.apps[i].windows.any({ w => w.front }), ..Row.picture(MORE + b.hidden.len(), b.apps[i].name, b.apps[i].slot) })
-        b.hidden.push(b.apps[i].key.clone())
-    }
-    Sheet { which: .More, rows, wide: 240.0, from: more_x(b) }
-}
 priv fn keep_sheet(from: f64, left: f64) -> Sheet {
     Sheet { which: .Ask, rows: [Row.title("Keep it this way?"), Row.text("Otherwise the old taskbar returns in", "${std.f64.max(left, 0.0).to_u64()} s"), Row.button(KEEP, "Keep"), Row.button(BACK, "Go back")], wide: 320.0, from }
 }
@@ -228,12 +216,7 @@ priv fn choose_row(mut b: Bar, i: u64) -> bool needs { Os, Com, Shell, Care, std
     if b.sheet.which is .Start && id >= TILE_PINS && id < TILE_ALL + 20 { choose_tile(mut b, id); return true }
     if choose_detail(mut b, id) { return true }
     if b.sheet.which is .Preview { if id >= PREVIEW { choose_preview(mut b, id - PREVIEW) }; return true }
-    if b.sheet.which is .More {
-        let key = b.hidden[id - MORE].clone()
-        shut(mut b)
-        for k in 0..b.apps.len() { if b.apps[k].key == key { use_app(mut b, k, 0i32); break } }
-        return true
-    }
+    if b.sheet.which is .More { choose_more(mut b, i); return true }
     if b.sheet.which is .Start {
         if id == CLIPS_OPEN { b.start.ran = true; clips_begin(mut b); return true }
         if id == POWER { let now = b.s.now(); if on_power(b) { corner_menu(mut b, POWER_MENU, now) } else if on_account(b) { corner_menu(mut b, ACCOUNT_MENU, now) } } else if id >= PROGRAM { start_run(mut b, id - PROGRAM) }
@@ -457,6 +440,7 @@ priv fn draw_rows(mut b: Bar, red: u32, s: Sheet, p: Panel, shown: f64, base: u6
                 if r.on && r.note == "" { b.s.block(x - 10.0, y + 1.0, w + 20.0, h - 2.0, inner_round(b.goo.round, INSET), fade(0x30ffffffu32, k)) }
                 if r.sign != 0u32 { b.s.sign(x - 1.0, y + h / 2.0 - 10.0, 16.0, fade(red, k), r.sign) }
                 if k > 0.5 { b.s.icon(r.slot, x, y + h / 2.0 - 9.0, 18.0, k) }
+                if s.which is .More { let over = b.hover is .Some(n) && n == i + base; more_draw(mut b, r, i, x, y, w, h, over, k); y = y + h; continue }
                 let copied = b.sheet.which is .Clips && r.id >= CLIP && r.id < CLIP + 1000
                 b.s.write(x + 28.0, y, w - 28.0 - if copied { CLIP_BUTTON } else { 0.0 }, h, 13.0, 400i32, 0i32, fade(BONE, k), r.text)
                 if copied { let hover = b.hover is .Some(n) && n == i + base; clip_button(mut b, r.id - CLIP, x + w, y, h, hover, red, k) }

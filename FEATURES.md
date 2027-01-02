@@ -56,7 +56,7 @@ Total: 131 feature lines, 126 planned and 5 left out. Of the 126, 36 are tried, 
 | [x] | A plate behind the icon of the front app, stacked when it has several windows. Not Smooth's |
 | [~] | Drag apps to reorder |
 | [~] | Middle click opens a new window |
-| [x] | Overflow for apps that do not fit |
+| [x] | Overflow for apps that do not fit: the wheel turns them sideways, the dots list them, with close and their menus; the app in front comes into sight by itself |
 | [~] | Right-click: open, new window, run as administrator, file location, pin, change or reset icon, hide, hide the bar while it is in front, close, end task |
 | [x] | Steam games recognised |
 

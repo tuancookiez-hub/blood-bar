@@ -87,7 +87,7 @@ priv fn ba_icons_open(mut b: Bar) needs { Os, Com, Shell, std.Unsafe } {
     b.ba.files = files
     if b.ba.first >= b.ba.files.len() { b.ba.first = 0 }
     let .Some(i) = ba_app(b, b.ba.key) else { shut(mut b); return }
-    let (now, from) = (ba_custom(b.ba.icons, b.ba.key), app_x(b, i))
+    let (now, from) = (ba_custom(b.ba.icons, b.ba.key), app_from(b, i))
     let rows: Vec<Row> = [Row.title("Icon of ${short_text(b.apps[i].name, 22)}"), Row { on: now == "", ..Row.picture(BA_OWN, "Its own icon", 0) }]
     for k in b.ba.first..b.ba.files.len() {
         if k == b.ba.first + BA_SHOWN { break }

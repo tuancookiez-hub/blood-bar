@@ -88,6 +88,8 @@ priv struct Bar {
     told: Vec<Told>, notices: Vec<Notice>, showing: str, notice_until: f64, keys_wait: f64
     // How many apps fit beside each other, whether there are more, and which these are while their list is open.
     room: u64, more: bool, hidden: Vec<str>, narrow: f64
+    // The first app that is seen when not all fit, what is left of the turn of the wheel, and the app that is in front.
+    first: u64, roll: f64, front: str
     sides_next: f64, sides_wait: f64, sides_whole: bool, shared: str
     kept: Vec<str>, pins: u64
     // The tray icon that is held, whether it has moved, and where it was taken.
@@ -190,7 +192,7 @@ priv fn new_bar(move s: Screen) -> Bar needs { Os, Com, Shell, std.sys.Env, std.
         s: move s, desk: Desk.new(), goo: Goo.new(0.0), fluid: Fluid.new(0.0, 0.0), apps
         px: -999.0, py: -999.0, raw: -999.0, my: -999.0, pace: 0.0, disk: "", memory: "", cpu: "", day: "", time: ""
         full: 0.0, load: Vec.filled<f64>(30, 0.0), idle: 0.0, busy: 0.0, parts: Vec.filled<(f64, f64)>(ISLANDS, (0.0, 0.0))
-        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), mail: MailState.new(), sw: Stopwatch.new(), gp: GpState.new(), ly: WoState.new(), waves: Waves.new(), lang_open: false, files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, grok_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
+        home, gone, players, switch: Switch.new(), keys_sent: 0i64, keys_held: 0i64, sink: Spring.at(0.0, 17.0, 1.0), sink_done: true, up_at: 0.0, way: false, way_next: 0.0, keeps_room: true, inbox: Inbox.new(), page: 0, quick: Quick.new(), clips: Clips.new(), todo: Todo.new(), we: WeState.new(), mail: MailState.new(), sw: Stopwatch.new(), gp: GpState.new(), ly: WoState.new(), waves: Waves.new(), lang_open: false, first: 0, roll: 0.0, front: "", files: Files.new(), events: Events.new(), picked_day: 0i64, picked: Picked.new(), net: Net.new(), link: Link {}, hint: Hint {}, slid_up: 0.0, accounts: [], limits_next: 2.0, codex_stamp: 0, grok_stamp: 0, spent: [], time_loaded: false, time_next: 0.0, time_was: 0.0, time_save: 0.0, walk: Walk.new(), carry: Load_.new(), cg: CgState {}, wifi: Wifi.new(), ba: BaState.new(), dy: DyState.new(), mu: MuState.new(), co: CoState.new(), lo: LoState.new(), st: StState.new(), op: OpState.new(), bg: BgState {}, br: BrState.new(), pl: PlState.new(), qe: QeState.new(), walls: [], walls_first: 0, run_at: 0, run_next: 0.0, ear: "", eye: "", use_next: 2.0, parting: Spring.at(0.0, 9.0, 1.0), split: 0, split_wide: 0.0, conf, sheet: Sheet.none(), hover: .None, menu_key: "", menu_windows: [], replaced: false, ask_until: 0.0, ask_from: 0.0, child: Sheet.none(), tray: [], tray_last: 0, tray_window: 0, tray_notes: 0, asked: -9.0, asks: [], tray_was: 0, tray_when: 0.0, tray_before: 0, tray_back: 0.0, tray_own: 0, tray_menu: false, drag: "", drag_x: 0.0, dragging: false, linger: "", linger_at: 0.0, lingered: false, away: 0.0, thumbs: [], thumb_window: 0, glide: Glide.new(), laid: false, detail: Detail.new(), month: 0i64, week_from: 0, plain_day: "", timer_ends: 0.0, timer_for: 0.0, timer_shown: 0, timer_held: 0.0, dial: 600.0, dial_open: false, sound: Sound.new(), sliding: false, slides: 0, start: Start.new(), told: [], notices: [], showing: "", notice_until: 0.0, keys_wait: 0.0, room: 999, more: false, hidden: [], narrow: 0.0, sides_next: 0.0, sides_wait: 0.0, sides_whole: false, shared, kept, pins: 0, tray_drag: 0, tray_moves: false, tray_from: (0.0, 0.0), tray_over: 0, tip: false, tip_at: 0.0, tray_shut: 0.0, menu_at: -9.0, media: Media.new(), claude: Claude.new(), song: "", artist: "", plan: []
         press: -1i64, stale: true, unwritten: true, listed: "?", rescan: 0.0, covered: false
     }
     b.goo.round = b.conf.round
@@ -352,6 +354,7 @@ priv fn arrange(mut b: Bar) needs { Os, Com, std.Unsafe } {
         b.more = n > fit
         // One place is for the button with the others.
         b.room = if b.more { fit - 1 } else { n }
+        b.first = rolled(b.first, 0i64, n, b.room)
         sizes[3] = (if b.more { fit } else { n }).to_f64() * APP + 10.0 + START_WIDE
     }
     let all = -GAP
@@ -392,7 +395,7 @@ priv fn app_x(b: Bar, i: u64) -> f64 {
     let (mine, n) = (apart(b, i), 0u64)
     for k in 0..i { if apart(b, k) == mine && !op_off(b, k) { n = n + 1 } }
     // What did not fit lies outside.
-    if !mine && n >= b.room { return -9000.0 }
+    if !mine { if n < b.first || n >= b.first + b.room { return -9000.0 }; n = n - b.first }
     b.parts[if mine { 4u64 } else { 3u64 }].0 + 5.0 + (if mine { 0.0 } else { START_WIDE }) + APP * (n.to_f64() + 0.5)
 }
 priv fn more_x(b: Bar) -> f64 { b.parts[3].0 + 5.0 + START_WIDE + APP * (b.room.to_f64() + 0.5) }
@@ -468,7 +471,7 @@ priv fn point(mut b: Bar, x: f64, seen_y: f64) {
         if row != b.hover { b.hover = row; b.stale = true }
         // In these it also counts where in the row the pointer is.
         if has_side(b) && b.child.nav > 0.0 { b.stale = true }
-        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue || row_of(b, i).kind is .Limit || row_of(b, i).kind is .Mail || row_of(b, i).kind is .Liquids) { b.stale = true }
+        if row is .Some(i) && (row_of(b, i).kind is .Tiles || row_of(b, i).kind is .Power || row_of(b, i).kind is .Walls || row_of(b, i).kind is .Chips || row_of(b, i).kind is .Dial || row_of(b, i).kind is .Wide || row_of(b, i).kind is .Tune || row_of(b, i).kind is .Shelf || row_of(b, i).kind is .Small || row_of(b, i).kind is .Homes || row_of(b, i).kind is .Hue || row_of(b, i).kind is .Limit || row_of(b, i).kind is .Mail || row_of(b, i).kind is .Liquids || b.sheet.which is .More) { b.stale = true }
         // On the way to the panel nothing is drawn out of the bar. Beside it, and under one that floats, it is.
         if y < b.goo.y - HALF && !pull_free(b, x, y) { b.goo.aim(x, -9999.0, .None); return }
     }
@@ -808,6 +811,9 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
         let held = b.dragging && b.apps[i].key == b.drag
         let (cx, grow, hop, calls) = (if held { b.px } else { app_x(b, i) + b.apps[i].slide.x }, b.apps[i].grow.x, b.apps[i].hop, b.apps[i].calls)
         if cx < -4000.0 || ba_under(b, if apart(b, i) { 4 } else { 3 }, cx) { continue }
+        let seen = if held || apart(b, i) { 1.0 } else { roll_seen(b, cx) }
+        if seen < 0.02 { continue }
+        if seen < 0.98 { b.s.icon(b.apps[i].slot, cx - ICON / 2.0, y - ICON / 2.0, ICON, seen); continue }
         let size = ICON * grow
         let up = 3.0 * (grow - 1.0) / 0.17 + if hop > 0.0 { 8.0 * std.f64.abs(std.f64.sin(hop * 5.5)) } else { 0.0 }
         plate_draw(b, i, cx, y)
@@ -823,7 +829,7 @@ priv fn draw(mut b: Bar, mut v: Vec<f32>) needs { Com, std.Unsafe, Look, Os } {
             b.s.block(cx - w / 2.0, y + 16.5, w, 3.0, 1.5, if calls || b.apps[i].glow.x > 0.3 { 0xffffb84du32 } else if front { red } else { 0xc0b9a7a0u32 })
         }
     }
-    if b.more && !ba_under(b, 3, more_x(b)) { b.s.sign(more_x(b) - 10.0, y - 10.0, 16.0, if b.apps.any({ a => a.calls || a.badge != "" }) { 0xffffb84du32 } else { BONE }, 0xE712u32) }
+    if b.more && !ba_under(b, 3, more_x(b)) { b.s.sign(more_x(b) - 10.0, y - 10.0, 16.0, if more_calls(b) { 0xffffb84du32 } else { BONE }, 0xE712u32) }
     let pins = tray_pins(b)
     for k in 0..pins.len() { if k < b.pins && !ba_under(b, SYSTEM, pin_x(b, k)) { b.s.icon(b.tray[pins[k]].slot, pin_x(b, k) - 9.0, y - 9.0, 18.0, 1.0) } }
     mu_voice_draw(mut b, red)
@@ -867,7 +873,9 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
         else if kind == WHEEL {
             // It turns what is under the pointer now, not what was there when the bar looked last.
             if real && !b.walk.on { let (wx, wy) = b.s.pointer(); if wx != b.px || wy != b.raw { point(mut b, wx, wy) } }
-            if clips_open(b) { clips_move(mut b, if e[3] < 0i32 { 1i64 } else { -1i64 }) } else if is_open(b) && b.sheet.which is .Calendar { if dial_at(b) is .Some(at) && at.0 < 3 { dial_turn(mut b, at.0, e[3] > 0i32) } else { month_wheel(mut b, e[3].to_f64()) } } else if is_open(b) && b.sheet.which is .Walls { walls_wheel(mut b, e[3]) } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else { sound_wheel(mut b, e[3].to_f64()) } }
+            if clips_open(b) { clips_move(mut b, if e[3] < 0i32 { 1i64 } else { -1i64 }) } else if is_open(b) && b.sheet.which is .Calendar { if dial_at(b) is .Some(at) && at.0 < 3 { dial_turn(mut b, at.0, e[3] > 0i32) } else { month_wheel(mut b, e[3].to_f64()) } } else if is_open(b) && b.sheet.which is .Walls { walls_wheel(mut b, e[3]) } else if start_open(b) { start_wheel(mut b, e[3].to_f64()) } else if !apps_wheel(mut b, e[3].to_f64()) { sound_wheel(mut b, e[3].to_f64()) } }
+        // To the right is on, as down is.
+        else if kind == TILT { let _ = apps_wheel(mut b, -(e[3].to_f64())) }
         else if kind == UP { 
             point(mut b, x, y)
             if e[3] == 0i32 { b.carry.held = false; if b.carry.window == 0i64 { let _ = Cargo.uncatch() } }
@@ -890,6 +898,7 @@ priv fn listen(mut b: Bar, real: bool) -> bool needs { Os, Com, Shell, Care, std
                     continue
                 }
                 if e[3] == 2i32 && is_open(b) && b.sheet.which is .Calendar && b.hover is .Some(i) && i < CHILD && row_of(b, i).kind is .Letter && row_of(b, i).id < OF_PARTS { let id = row_of(b, i).id - LETTER; op_quiet_flip(mut b, id); continue }
+                if e[3] != 0i32 && is_open(b) && b.sheet.which is .More && b.hover is .Some(i) { more_menu(mut b, i, e[3]); continue }
                 if e[3] == 2i32 && start_open(b) && b.hover is .Some(i) && i < CHILD { start_menu(mut b, i); continue }
                 if e[3] == 0i32 && is_open(b) && b.hover is .Some(i) && b.press == ON_ROW + i.to_i64() { if !choose_row(mut b, i) { return false } }
                 continue
@@ -969,7 +978,7 @@ priv fn run(mut b: Bar) needs { Drops, Cargo, Os, Com, Shell, Care, Sides, std.s
         drops_look(mut b)
         tray_front(mut b, now)
         if !b.covered && b.media.tick(mut b.s, now) { new_song(mut b) }
-        if b.rescan > 0.0 && now >= b.rescan { b.rescan = 0.0; look_at_windows(mut b); arrange(mut b) }
+        if b.rescan > 0.0 && now >= b.rescan { b.rescan = 0.0; look_at_windows(mut b); arrange(mut b); front_look(mut b); more_again(mut b) }
         ba_always(mut b, now)
         // Films and games count as well.
         if b.covered { time_look(mut b, now); going = false; b.s.sleep(500u32); continue }
