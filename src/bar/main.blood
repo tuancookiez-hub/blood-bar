@@ -678,7 +678,8 @@ priv fn step(mut b: Bar, dt: f64, vx: f64) {
     } else { b.fluid.drops.clear(); b.waves.still() }
     b.goo.torn = false
     let (pace, hold) = (lo_pace(b), lo_hold(b))
-    for a in mut b.apps { a.grow.z = hold; a.grow.step(dt, pace); a.plate.step(dt, pace); a.slide.step(dt, pace); if a.hop > 0.0 { a.hop = std.f64.max(0.0, a.hop - dt) } }
+    // At rest exactly in its place, or the icon would lie between the dots of the screen and be blurred.
+    for a in mut b.apps { a.grow.z = hold; a.grow.step(dt, pace); a.plate.step(dt, pace); a.slide.step(dt, pace); if a.slide.rests() { let to = a.slide.to; a.slide.put(to) }; if a.grow.rests() { let to = a.grow.to; a.grow.put(to) }; if a.hop > 0.0 { a.hop = std.f64.max(0.0, a.hop - dt) } }
 }
 
 /// The numbers on the left and the clock. They change every two seconds at most, so they are written once and copied.
